@@ -233,8 +233,8 @@ Invoke-RestMethod -Uri "http://127.0.0.1:4320/runs?threadId=chat-9" -Headers $h 
     g.table([
         ["Parte", "Contenido", "Estado"],
         ["1", "Conversaciones · bases de conocimiento (RAG) · memoria por cliente", "<b>Hecho</b> (esta guía)"],
-        ["2", "Evaluaciones: medir si un cambio de modelo o de instrucciones mejora o empeora", "Siguiente"],
-        ["3", "Depurador «viaje en el tiempo» y replay sobre el ledger", "Pendiente"],
+        ["2", "Evaluaciones: medir si un cambio de modelo o de instrucciones mejora o empeora", "<b>Hecho</b> (parte 2)"],
+        ["3", "Depurador «viaje en el tiempo» y replay sobre el ledger", "Siguiente"],
         ["4", "MCP, sandbox de código, firma del ledger e interfaz web completa", "Pendiente"],
     ], [1.3, 11.7, 4.0])
 

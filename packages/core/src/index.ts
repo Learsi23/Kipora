@@ -6,3 +6,9 @@ export { safeFetch, isBlockedAddress, BlockedRequestError, type SafeFetchOptions
 export { webFetchTool, htmlToText, type WebFetchToolOptions } from "./web.ts";
 export { workflow, parseDuration, StepError, SignalError, type WorkflowDef, type WorkflowContext, type StepOptions, type StepInfo, type ChildResult, type WaitInfo } from "./workflow.ts";
 export { knowledgeBase, searchTool, rememberTool, chunkText, normalize, type KnowledgeBase, type KnowledgeBaseOptions, type KnowledgeDoc, type KnowledgeHit, type SearchOptions, type SearchToolOptions, type RememberToolOptions } from "./knowledge.ts";
+export {
+  evalSuite, runEval, traceTools, contains, notContains, matches, status, calledTool, notCalledTool, notExecuted, maxCostUsd, maxLatencyMs, maxModelCalls, check, judge,
+  compareReports, gate, saveReport, loadReport, formatReport, formatComparison,
+  type EvalCase, type EvalSuite, type EvalVariant, type EvalContext, type Scorer, type ScoreResult, type ScoreRecord, type ToolTrace,
+  type EvalRunRecord, type EvalCaseReport, type EvalSummary, type EvalReport, type RunEvalOptions, type JudgeOptions, type EvalComparison, type GateOptions,
+} from "./eval.ts";

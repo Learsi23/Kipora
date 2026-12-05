@@ -126,12 +126,7 @@ export class Kipora {
     this.ledger = new Ledger(this.store);
     this.router = new ModelRouter(opts.providers);
     this.notifiers = opts.notifiers ?? [];
-    for (const a of opts.agents) {
-      if (this.agents.has(a.name)) throw new Error(`Duplicate agent: ${a.name}`);
-      // Check the configuration at startup, not in the middle of a run.
-      this.router.candidates(a.model, a.privacy);
-      this.agents.set(a.name, a);
-    }
+    for (const a of opts.agents) this.registerAgent(a);
     for (const w of opts.workflows ?? []) {
       if (this.agents.has(w.name) || this.workflows.has(w.name)) throw new Error(`Duplicate agent/workflow name: ${w.name}`);
       this.workflows.set(w.name, w);
@@ -359,6 +354,22 @@ export class Kipora {
   }
 
   /** Names of the registered agents. */
+  /**
+   * Adds an agent after construction (for example, an eval variant with another model).
+   * `replace: true` swaps an existing agent of the same name: runs already started will resume with the new definition.
+   */
+  registerAgent(a: AgentDef, opts: { replace?: boolean } = {}): void {
+    if (this.workflows.has(a.name) || (this.agents.has(a.name) && !opts.replace)) throw new Error(`Duplicate agent: ${a.name}`);
+    // Check the configuration now, not in the middle of a run.
+    this.router.candidates(a.model, a.privacy);
+    this.agents.set(a.name, a);
+  }
+
+  /** The definition of a registered agent. */
+  agentDef(name: string): AgentDef {
+    return this.getAgent(name);
+  }
+
   agentNames(): string[] {
     return [...this.agents.keys()];
   }
