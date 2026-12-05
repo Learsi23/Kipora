@@ -1,5 +1,5 @@
 import pg from "pg";
-import { clampLimit, sortRows, type CostQuery, type CostRow, type KiporaEvent, type ListRunsFilter, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
+import { checkWhere, clampLimit, sortRows, type MetadataValue, type VectorMatch, type VectorRecord, type VectorStore, type CostQuery, type CostRow, type KiporaEvent, type ListRunsFilter, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
 import { SCHEMA_SQL, grantsSql } from "./schema.ts";
 
 export { SCHEMA_SQL, grantsSql } from "./schema.ts";
@@ -22,17 +22,17 @@ export class PostgresStore implements Store {
 
   async createRun(run: RunRecord): Promise<void> {
     await this.pool.query(
-      `INSERT INTO kipora_runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at, wake_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      `INSERT INTO kipora_runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at, wake_at, thread_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [run.id, run.agent, run.status, json(run.input), json(run.output ?? null), run.costUsd, run.tokensIn, run.tokensOut,
-        run.createdAt, run.updatedAt, run.wakeAt ?? null],
+        run.createdAt, run.updatedAt, run.wakeAt ?? null, run.threadId ?? null],
     );
   }
 
   async updateRun(id: string, patch: Partial<Omit<RunRecord, "id">>): Promise<void> {
     const columns: Record<string, string> = {
       agent: "agent", status: "status", input: "input", output: "output", costUsd: "cost_usd",
-      tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at", wakeAt: "wake_at",
+      tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at", wakeAt: "wake_at", threadId: "thread_id",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -56,8 +56,9 @@ export class PostgresStore implements Store {
   async listRuns(filter: ListRunsFilter = {}): Promise<RunRecord[]> {
     const { rows } = await this.pool.query(
       `SELECT * FROM kipora_runs WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR agent = $2)
+         AND ($4::text IS NULL OR thread_id = $4)
        ORDER BY created_at DESC LIMIT $3`,
-      [filter.status ?? null, filter.agent ?? null, clampLimit(filter.limit)],
+      [filter.status ?? null, filter.agent ?? null, clampLimit(filter.limit), filter.threadId ?? null],
     );
     return rows.map(toRun);
   }
@@ -175,11 +176,79 @@ function toRun(r: any): RunRecord {
   return {
     id: r.id, agent: r.agent, status: r.status, input: r.input, output: r.output,
     costUsd: r.cost_usd, tokensIn: r.tokens_in, tokensOut: r.tokens_out,
-    createdAt: r.created_at, updatedAt: r.updated_at, wakeAt: r.wake_at ?? null,
+    createdAt: r.created_at, updatedAt: r.updated_at, wakeAt: r.wake_at ?? null, threadId: r.thread_id ?? null,
   };
 }
 
 /** node-postgres sends JS values to JSONB columns badly (arrays as Postgres arrays), so we always stringify. */
 function json(value: unknown): string {
   return JSON.stringify(value ?? null);
+}
+
+/**
+ * Postgres vector store without extensions: embeddings in a REAL[] column, exact search in SQL.
+ * Good up to some tens of thousands of chunks per namespace; beyond that, pgvector with an index.
+ */
+export class PostgresVectorStore implements VectorStore {
+  readonly pool: pg.Pool;
+
+  constructor(connection: string | pg.Pool | pg.PoolConfig) {
+    this.pool = connection instanceof pg.Pool ? connection : new pg.Pool(typeof connection === "string" ? { connectionString: connection } : connection);
+  }
+
+  async upsert(records: VectorRecord[]): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      for (const r of records) {
+        await client.query(
+          `INSERT INTO kipora_vectors (namespace, id, text, embedding, metadata, created_at) VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (namespace, id) DO UPDATE SET text = EXCLUDED.text, embedding = EXCLUDED.embedding,
+             metadata = EXCLUDED.metadata, created_at = EXCLUDED.created_at`,
+          [r.namespace, r.id, r.text, r.embedding, json(r.metadata), r.createdAt],
+        );
+      }
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async search(namespace: string, embedding: number[], k: number, where?: Record<string, MetadataValue>): Promise<VectorMatch[]> {
+    const w = pgWhere(where, 4);
+    const { rows } = await this.pool.query(
+      `SELECT id, text, metadata, (SELECT SUM(a * b) FROM unnest(embedding, $2::real[]) AS t(a, b)) AS score
+       FROM kipora_vectors WHERE namespace = $1${w.sql} ORDER BY score DESC NULLS LAST LIMIT $3`,
+      [namespace, embedding, Math.max(1, k), ...w.params],
+    );
+    return rows.map((r) => ({ id: r.id, text: r.text, metadata: r.metadata, score: Number(r.score ?? 0) }));
+  }
+
+  async delete(namespace: string, where?: Record<string, MetadataValue>): Promise<number> {
+    const w = pgWhere(where, 2);
+    const res = await this.pool.query(`DELETE FROM kipora_vectors WHERE namespace = $1${w.sql}`, [namespace, ...w.params]);
+    return res.rowCount ?? 0;
+  }
+
+  async count(namespace: string): Promise<number> {
+    const { rows } = await this.pool.query("SELECT COUNT(*)::int AS n FROM kipora_vectors WHERE namespace = $1", [namespace]);
+    return rows[0]?.n ?? 0;
+  }
+
+  close(): Promise<void> {
+    return this.pool.end();
+  }
+}
+
+function pgWhere(where: Record<string, MetadataValue> | undefined, first: number): { sql: string; params: string[] } {
+  checkWhere(where);
+  const entries = Object.entries(where ?? {});
+  return {
+    // Compared as JSON values, so 1 (number) and "1" (string) are different, like in the other stores.
+    sql: entries.map(([k], i) => ` AND metadata->'${k}' = $${first + i}::jsonb`).join(""),
+    params: entries.map(([, v]) => JSON.stringify(v)),
+  };
 }

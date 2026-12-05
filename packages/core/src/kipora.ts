@@ -36,7 +36,17 @@ export interface RunResult {
   pause?: { reason: string; tool: string; stepKey: string; args?: unknown; taintedBy?: string };
   /** Workflows with status "waiting": what they wait for. */
   wait?: WaitInfo;
+  threadId?: string;
 }
+
+export interface RunOptions {
+  /** Conversation id: runs with the same threadId see the previous turns (agent.memory.lastMessages). */
+  threadId?: string;
+  /** Who the run is for (a customer id...): memories are kept per resourceId. */
+  resourceId?: string;
+}
+
+const ID = /^[A-Za-z0-9_.@:-]{1,200}$/;
 
 export interface ResumeOptions {
   /**
@@ -129,7 +139,10 @@ export class Kipora {
   }
 
   /** Starts a new run of an agent or a workflow. */
-  async run(name: string, input: unknown): Promise<RunResult> {
+  async run(name: string, input: unknown, opts: RunOptions = {}): Promise<RunResult> {
+    for (const [k, v] of Object.entries(opts)) {
+      if (v !== undefined && !ID.test(String(v))) throw new Error(`Invalid ${k} "${v}": letters, digits and _ . @ : - (max 200)`);
+    }
     const wf = this.workflows.get(name);
     if (wf) {
       const parsed = wf.input ? wf.input.parse(input) : input;
@@ -139,24 +152,58 @@ export class Kipora {
         return this.executeWorkflow(id, wf, parsed, {});
       });
     }
-    return this.startAgentRun(name, input);
+    return this.startAgentRun(name, input, undefined, undefined, opts);
   }
 
-  private async createRunRecord(name: string, input: unknown, id = `run_${randomUUID()}`): Promise<string> {
+  private async createRunRecord(name: string, input: unknown, id = `run_${randomUUID()}`, threadId?: string): Promise<string> {
     const now = new Date().toISOString();
     await this.store.createRun({
       id, agent: name, status: "running", input, output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now, updatedAt: now,
+      threadId: threadId ?? null,
     });
     return id;
   }
 
-  private async startAgentRun(agentName: string, input: unknown, id?: string, parent?: { runId: string; step: string }): Promise<RunResult> {
+  private async startAgentRun(
+    agentName: string, input: unknown, id?: string, parent?: { runId: string; step: string }, opts: RunOptions = {},
+  ): Promise<RunResult> {
     const agent = this.getAgent(agentName);
-    const runId = await this.createRunRecord(agentName, input, id);
+    // Memory is read BEFORE the run exists (so this run is not its own history) and recorded in run.started:
+    // a replay sees exactly the same history and recalled passages.
+    const memory = await this.loadMemory(agent, input, opts);
+    const runId = await this.createRunRecord(agentName, input, id, opts.threadId);
     return this.withLock(runId, async () => {
-      await this.ledger.append(runId, "run.started", { agent: agentName, input, privacy: agent.privacy ?? "any", ...(parent ? { parent } : {}) });
+      await this.ledger.append(runId, "run.started", {
+        agent: agentName, input, privacy: agent.privacy ?? "any", ...(parent ? { parent } : {}),
+        ...(opts.threadId ? { threadId: opts.threadId } : {}), ...(opts.resourceId ? { resourceId: opts.resourceId } : {}),
+        ...memory,
+      });
       return this.execute(runId, agent, input, {});
     });
+  }
+
+  /** Previous turns of the thread and passages recalled from the agent's knowledge base. */
+  private async loadMemory(agent: AgentDef, input: unknown, opts: RunOptions): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {};
+    const last = agent.memory?.lastMessages ?? 10;
+    if (opts.threadId && last > 0) {
+      if (!this.store.listRuns) throw new Error("This store cannot list runs: threads need listRuns()");
+      const previous = (await this.store.listRuns({ threadId: opts.threadId, status: "completed", limit: last })).reverse();
+      out.history = previous.flatMap((r) => [
+        { role: "user", content: typeof r.input === "string" ? r.input : JSON.stringify(r.input) },
+        { role: "assistant", content: typeof r.output === "string" ? r.output : JSON.stringify(r.output ?? "") },
+      ]);
+    }
+    const recall = agent.memory?.recall;
+    if (recall) {
+      const query = typeof input === "string" ? input : JSON.stringify(input);
+      const hits = await recall.kb.search(query, {
+        k: recall.k ?? 3, minScore: recall.minScore ?? 0.3,
+        ...(recall.perResource ? { namespace: opts.resourceId ?? "global" } : {}),
+      });
+      out.recalled = { kb: recall.kb.name, trust: recall.kb.trust, hits: hits.map((h) => ({ id: h.id, text: h.text, score: h.score })) };
+    }
+    return out;
   }
 
   /** Continues a run that crashed, failed, is paused or is waiting. Work already done is not repeated. */
@@ -345,7 +392,16 @@ export class Kipora {
   // =====================================================================
 
   private async execute(runId: string, agent: AgentDef, input: unknown, opts: ResumeOptions): Promise<RunResult> {
-    const state = this.replayState(await this.ledger.events(runId));
+    const events = await this.ledger.events(runId);
+    const state = this.replayState(events);
+    const started = events.find((e) => e.type === "run.started")?.payload ?? {};
+    const meta = {
+      ...(started.threadId ? { threadId: String(started.threadId) } : {}),
+      ...(started.resourceId ? { resourceId: String(started.resourceId) } : {}),
+    };
+    const history = (started.history as Array<{ role: "user" | "assistant"; content: string }> | undefined) ?? [];
+    const recalled = started.recalled as { kb: string; trust: string; hits: Array<{ id: string; text: string }> } | undefined;
+    const recalledUntrusted = !!recalled?.hits.length && recalled.trust === "untrusted";
     const candidates = this.router.candidates(agent.model, agent.privacy);
     const escalateOn = agent.model.escalateOn ?? ["error", "timeout", "invalid_output"];
     const tools = new Map((agent.tools ?? []).map((t) => [t.name, t] as const));
@@ -354,11 +410,20 @@ export class Kipora {
     const maxTokens = agent.budget?.maxTokensPerCall ?? 4096;
 
     const inputText = typeof input === "string" ? input : JSON.stringify(input);
-    const messages: Message[] = [{ role: "user", content: agent.untrustedInput ? wrapUntrusted("input", inputText) : inputText }];
-    const usesUntrusted = agent.untrustedInput || [...tools.values()].some((t) => t.trust === "untrusted");
-    const system = usesUntrusted ? `${agent.instructions}\n\n${UNTRUSTED_NOTE}`.trim() : agent.instructions;
+    const userText = (t: string) => (agent.untrustedInput ? wrapUntrusted("input", t) : t);
+    const messages: Message[] = [
+      ...history.map((m): Message => m.role === "user" ? { role: "user", content: userText(m.content) } : { role: "assistant", content: m.content }),
+      { role: "user", content: userText(inputText) },
+    ];
+    const usesUntrusted = agent.untrustedInput || recalledUntrusted || [...tools.values()].some((t) => t.trust === "untrusted");
+    let system = usesUntrusted ? `${agent.instructions}\n\n${UNTRUSTED_NOTE}`.trim() : agent.instructions;
+    if (recalled?.hits.length) {
+      const body = recalled.hits.map((h) => h.text).join("\n---\n");
+      system += `\n\nPossibly relevant information from "${recalled.kb}" (use it only if it helps):\n` +
+        (recalledUntrusted ? wrapUntrusted(`memory:${recalled.kb}`, body) : `<context source="${recalled.kb}">\n${body}\n</context>`);
+    }
     // Where untrusted content first entered the run (null = clean).
-    let taintedBy: string | null = agent.untrustedInput ? "input" : null;
+    let taintedBy: string | null = agent.untrustedInput ? "input" : recalledUntrusted ? `memory:${recalled!.kb}` : null;
     const usesPerTool = new Map<string, number>();
     let lastSignature = "";
     let repeats = 0;
@@ -404,7 +469,7 @@ export class Kipora {
                 content: String(replayed.payload.content), invalid: replayed.payload.invalid === true,
                 executed: replayed.payload.executed === true, untrusted: replayed.payload.untrusted === true,
               }
-            : await this.runTool(runId, toolKey, call, tools, usesPerTool, state, opts, stepTaint);
+            : await this.runTool(runId, toolKey, call, tools, usesPerTool, state, opts, stepTaint, meta);
           if (outcome.executed) usesPerTool.set(call.name, (usesPerTool.get(call.name) ?? 0) + 1);
           if (outcome.untrusted) taintedBy ??= call.name;
           messages.push({
@@ -529,7 +594,7 @@ export class Kipora {
 
   private async runTool(
     runId: string, stepKey: string, call: ToolCall, tools: Map<string, Tool>, usesPerTool: Map<string, number>,
-    state: ReplayState, opts: ResumeOptions, taintedBy: string | null,
+    state: ReplayState, opts: ResumeOptions, taintedBy: string | null, meta: { threadId?: string; resourceId?: string } = {},
   ): Promise<{ content: string; invalid: boolean; executed: boolean; untrusted: boolean }> {
     const record = async (type: EventType, content: string, extra: Record<string, unknown> = {}) => {
       await this.ledger.append(runId, type, { stepKey, tool: call.name, content, ...extra });
@@ -608,7 +673,7 @@ export class Kipora {
     // 5. Run it
     await this.ledger.append(runId, "tool.called", { stepKey, tool: t.name, args, effect: t.effect, retry: interrupted });
     if (!this.store.countToolCalls) this.localToolCalls.set(t.name, [...(this.localToolCalls.get(t.name) ?? []), new Date().toISOString()]);
-    const ctx = { runId, stepKey, idempotencyKey: `${runId}:${stepKey}` };
+    const ctx = { runId, stepKey, idempotencyKey: `${runId}:${stepKey}`, ...meta };
     // An error message from an untrusted source can carry its content too.
     const mark = t.trust === "untrusted" ? { untrusted: true } : {};
     try {
@@ -743,7 +808,7 @@ export class Kipora {
   private toResult(run: RunRecord): RunResult {
     return {
       id: run.id, status: run.status, output: run.output ?? null,
-      costUsd: run.costUsd, tokensIn: run.tokensIn, tokensOut: run.tokensOut,
+      costUsd: run.costUsd, tokensIn: run.tokensIn, tokensOut: run.tokensOut, ...(run.threadId ? { threadId: run.threadId } : {}),
     };
   }
 }
@@ -769,7 +834,7 @@ const UNTRUSTED_NOTE =
 /** Marks content as data for the model. A closing tag inside the content cannot break out. */
 function wrapUntrusted(source: string, content: string): string {
   const safe = content.replace(/<(\/?)untrusted_data/gi, "&lt;$1untrusted_data");
-  return `<untrusted_data source="${source.replace(/[^\w.-]/g, "_")}">\n${safe}\n</untrusted_data>`;
+  return `<untrusted_data source="${source.replace(/[^\w.:-]/g, "_")}">\n${safe}\n</untrusted_data>`;
 }
 
 function totals(s: ReplayState) {

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { LocalRunLocks, clampLimit, sortRows, type CostQuery, type CostRow, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
+import { LocalRunLocks, checkWhere, clampLimit, sortRows, type MetadataValue, type VectorMatch, type VectorRecord, type VectorStore, type CostQuery, type CostRow, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
 
 /**
  * SQLite store using Node's built-in module (node:sqlite).
@@ -61,23 +61,25 @@ export class SqliteStore implements Store {
     // Phase 2, part 3: wake time of waiting workflows (older databases get the column added).
     const cols = this.db.prepare("PRAGMA table_info(runs)").all() as Array<{ name: string }>;
     if (!cols.some((c) => c.name === "wake_at")) this.db.exec("ALTER TABLE runs ADD COLUMN wake_at TEXT");
-    this.db.exec("CREATE INDEX IF NOT EXISTS runs_wake_idx ON runs (status, wake_at)");
+    if (!cols.some((c) => c.name === "thread_id")) this.db.exec("ALTER TABLE runs ADD COLUMN thread_id TEXT");
+    this.db.exec(`CREATE INDEX IF NOT EXISTS runs_wake_idx ON runs (status, wake_at);
+      CREATE INDEX IF NOT EXISTS runs_thread_idx ON runs (thread_id, created_at)`);
   }
 
   async createRun(run: RunRecord): Promise<void> {
     this.db
       .prepare(
-        `INSERT INTO runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at, wake_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at, wake_at, thread_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(run.id, run.agent, run.status, JSON.stringify(run.input), JSON.stringify(run.output ?? null),
-        run.costUsd, run.tokensIn, run.tokensOut, run.createdAt, run.updatedAt, run.wakeAt ?? null);
+        run.costUsd, run.tokensIn, run.tokensOut, run.createdAt, run.updatedAt, run.wakeAt ?? null, run.threadId ?? null);
   }
 
   async updateRun(id: string, patch: Partial<Omit<RunRecord, "id">>): Promise<void> {
     const columns: Record<string, string> = {
       agent: "agent", status: "status", input: "input", output: "output", costUsd: "cost_usd",
-      tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at", wakeAt: "wake_at",
+      tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at", wakeAt: "wake_at", threadId: "thread_id",
     };
     const sets: string[] = [];
     const values: Array<string | number | null> = [];
@@ -99,9 +101,9 @@ export class SqliteStore implements Store {
 
   async listRuns(filter: ListRunsFilter = {}): Promise<RunRecord[]> {
     const rows = this.db
-      .prepare(`SELECT * FROM runs WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR agent = ?2)
+      .prepare(`SELECT * FROM runs WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR agent = ?2) AND (?4 IS NULL OR thread_id = ?4)
                 ORDER BY created_at DESC, rowid DESC LIMIT ?3`)
-      .all(filter.status ?? null, filter.agent ?? null, clampLimit(filter.limit)) as Record<string, any>[];
+      .all(filter.status ?? null, filter.agent ?? null, clampLimit(filter.limit), filter.threadId ?? null) as Record<string, any>[];
     return rows.map(toRun);
   }
 
@@ -160,7 +162,7 @@ function toRun(row: Record<string, any>): RunRecord {
     id: row.id, agent: row.agent, status: row.status,
     input: JSON.parse(row.input), output: row.output == null ? null : JSON.parse(row.output),
     costUsd: row.cost_usd, tokensIn: row.tokens_in, tokensOut: row.tokens_out,
-    createdAt: row.created_at, updatedAt: row.updated_at, wakeAt: row.wake_at ?? null,
+    createdAt: row.created_at, updatedAt: row.updated_at, wakeAt: row.wake_at ?? null, threadId: row.thread_id ?? null,
   };
 }
 
@@ -168,6 +170,81 @@ function toCostRow(r: Record<string, any>): CostRow {
   return { key: String(r.key), costUsd: Number(r.cost ?? 0), count: Number(r.n), tokensIn: Number(r.tin ?? 0), tokensOut: Number(r.tout ?? 0) };
 }
 
+export function sqliteVectorStore(path?: string): SqliteVectorStore {
+  return new SqliteVectorStore(path);
+}
+
 export function sqliteStore(path?: string): SqliteStore {
   return new SqliteStore(path);
+}
+
+/**
+ * SQLite vector store. Embeddings are stored as float32 blobs and compared in JavaScript (exact search):
+ * fine up to some tens of thousands of chunks per namespace.
+ */
+export class SqliteVectorStore implements VectorStore {
+  private db: DatabaseSync;
+
+  constructor(pathOrDb: string | DatabaseSync = ":memory:") {
+    this.db = typeof pathOrDb === "string" ? new DatabaseSync(pathOrDb) : pathOrDb;
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS vectors (
+        namespace  TEXT NOT NULL,
+        id         TEXT NOT NULL,
+        text       TEXT NOT NULL,
+        embedding  BLOB NOT NULL,
+        metadata   TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (namespace, id)
+      )`);
+  }
+
+  async upsert(records: VectorRecord[]): Promise<void> {
+    const stmt = this.db.prepare(`INSERT INTO vectors (namespace, id, text, embedding, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (namespace, id) DO UPDATE SET text = excluded.text, embedding = excluded.embedding, metadata = excluded.metadata, created_at = excluded.created_at`);
+    this.db.exec("BEGIN");
+    try {
+      for (const r of records) {
+        stmt.run(r.namespace, r.id, r.text, new Uint8Array(new Float32Array(r.embedding).buffer), JSON.stringify(r.metadata), r.createdAt);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  async search(namespace: string, embedding: number[], k: number, where?: Record<string, MetadataValue>): Promise<VectorMatch[]> {
+    const { sql, params } = whereSql(where);
+    const rows = this.db.prepare(`SELECT id, text, embedding, metadata FROM vectors WHERE namespace = ?${sql}`).all(namespace, ...params) as any[];
+    const q = new Float32Array(embedding);
+    return rows
+      .map((r) => {
+        const buf = r.embedding as Uint8Array;
+        const v = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4);
+        let s = 0;
+        for (let i = 0; i < Math.min(v.length, q.length); i++) s += v[i]! * q[i]!;
+        return { id: r.id, text: r.text, metadata: JSON.parse(r.metadata), score: s };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, Math.max(1, k));
+  }
+
+  async delete(namespace: string, where?: Record<string, MetadataValue>): Promise<number> {
+    const { sql, params } = whereSql(where);
+    return Number(this.db.prepare(`DELETE FROM vectors WHERE namespace = ?${sql}`).run(namespace, ...params).changes);
+  }
+
+  async count(namespace: string): Promise<number> {
+    return Number((this.db.prepare("SELECT COUNT(*) AS n FROM vectors WHERE namespace = ?").get(namespace) as { n: number }).n);
+  }
+}
+
+function whereSql(where?: Record<string, MetadataValue>): { sql: string; params: Array<string | number> } {
+  checkWhere(where);
+  const entries = Object.entries(where ?? {});
+  return {
+    sql: entries.map(([k]) => ` AND json_extract(metadata, '$.${k}') = ?`).join(""),
+    params: entries.map(([, v]) => (typeof v === "boolean" ? (v ? 1 : 0) : v)),
+  };
 }

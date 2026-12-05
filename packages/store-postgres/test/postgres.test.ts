@@ -6,9 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { z } from "zod";
 import { Ledger, encryptedStore, generateEncryptionKey, parseEncryptionKeys, type KiporaEvent } from "@kipora/ledger";
-import { callTool, mockProvider, router, say } from "@kipora/models";
-import { Kipora, RunLockedError, agent, tool, workflow } from "@kipora/core";
-import { PostgresStore, migrate } from "../src/index.ts";
+import { callTool, mockEmbedder, mockProvider, router, say } from "@kipora/models";
+import { Kipora, RunLockedError, agent, knowledgeBase, tool, workflow } from "@kipora/core";
+import { PostgresStore, PostgresVectorStore, migrate } from "../src/index.ts";
 
 const APP_URL = process.env.KIPORA_PG_URL ?? "postgres://kipora_app:kipora_app_dev@127.0.0.1:5434/kipora";
 const ADMIN_URL = process.env.KIPORA_PG_ADMIN_URL ?? "postgres://kipora_admin:kipora_admin_dev@127.0.0.1:5434/kipora";
@@ -110,6 +110,25 @@ describe.skipIf(!available)("PostgresStore", () => {
     expect(await store.countToolCalls(toolName, before)).toBe(2);
     expect(await store.countToolCalls(toolName, new Date(Date.now() + 60_000).toISOString())).toBe(0);
     expect(await store.countToolCalls("other_tool_that_never_ran", before)).toBe(0);
+  });
+
+  it("vector store: search in SQL, metadata filters, replace and forget; the app role can delete vectors", async () => {
+    const vectors = new PostgresVectorStore(newStore().pool);
+    const name = `kb_${crypto.randomUUID().slice(0, 8)}`;
+    const kb = knowledgeBase({ name, embedder: mockEmbedder(), store: vectors, trust: "trusted" });
+    await kb.add([
+      { id: "devoluciones", text: "Aceptamos devoluciones durante 30 días con el ticket.", metadata: { idioma: "es", version: 2 } },
+      { id: "envios", text: "Los pedidos se envían con Correos en 48 horas.", metadata: { idioma: "es", version: 1 } },
+    ]);
+    const [top] = await kb.search("plazo para devoluciones con ticket", { k: 1 });
+    expect(top).toMatchObject({ docId: "devoluciones" });
+    expect(top!.score).toBeGreaterThan(0.3);
+    expect((await kb.search("pedidos correos", { where: { version: 1 } })).map((h) => h.docId)).toEqual(["envios"]);
+    expect(await kb.search("pedidos correos", { where: { version: "1" } })).toEqual([]); // 1 and "1" are different
+    await kb.add([{ id: "envios", text: "Ahora enviamos con SEUR." }]);
+    expect(await kb.count()).toBe(2);
+    expect(await kb.remove()).toBe(2);
+    await expect(kb.search("x", { where: { "a'; DROP TABLE x; --": 1 } })).rejects.toThrow(/Invalid metadata key/);
   });
 
   it("advisory lock: only one holder at a time, across separate pools (like separate processes)", async () => {

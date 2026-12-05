@@ -254,7 +254,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:4320/runs/$($run.id)/signa
         ["2", "Datos no confiables (prompt injection) · peticiones web seguras (anti-SSRF)", "<b>Hecho</b>"],
         ["3", "Workflows durables · cifrado en reposo · panel de costos y aprobaciones", "<b>Hecho</b> (esta guía)"],
     ], [1.3, 11.7, 4.0])
-    P("Lo que queda para más adelante (Fase 3 y siguientes): memoria entre conversaciones, evaluaciones automáticas de los agentes, "
+    P("Lo que queda para más adelante (Fase 3 y siguientes): memoria entre conversaciones (hecho en la Fase 3, parte 1), evaluaciones automáticas de los agentes, "
       "varios usuarios/empresas en la misma instalación (multi-tenant) y el borrado de datos personales (RGPD) compatible con un ledger que no se borra.")
 
     g.build(out, "Kipora · Fase 2 · Parte 3", "Workflows durables, cifrado en reposo y panel de costos")

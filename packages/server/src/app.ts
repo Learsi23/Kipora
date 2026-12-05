@@ -18,7 +18,11 @@ export interface ApiOptions {
 type Env = { Variables: { apiKey: ApiKey } };
 
 // `agent` is the name of an agent OR a workflow (`workflow` is accepted as an alias).
-const runBody = z.object({ agent: z.string().min(1).optional(), workflow: z.string().min(1).optional(), input: z.unknown() })
+const id = z.string().regex(/^[A-Za-z0-9_.@:-]{1,200}$/, "letters, digits and _ . @ : - (max 200)");
+const runBody = z.object({
+  agent: z.string().min(1).optional(), workflow: z.string().min(1).optional(), input: z.unknown(),
+  threadId: id.optional(), resourceId: id.optional(),
+})
   .refine((b) => b.input !== undefined, { message: "input is required", path: ["input"] })
   .refine((b) => !!(b.agent ?? b.workflow), { message: "agent (or workflow) is required", path: ["agent"] });
 const signalBody = z.object({ data: z.unknown().optional() });
@@ -29,6 +33,7 @@ const decideBody = z.object({ approved: z.boolean(), note: z.string().max(2000).
 const listQuery = z.object({
   status: z.enum(["running", "completed", "failed", "paused", "waiting"]).optional(),
   agent: z.string().optional(),
+  threadId: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
 });
 
@@ -94,7 +99,7 @@ export function createApi(opts: ApiOptions): Hono<Env> {
     const name = (body.agent ?? body.workflow)!;
     if (!kipora.agentNames().includes(name) && !kipora.workflowNames().includes(name)) throw new HttpError(404, `Agent or workflow "${name}" not found`);
     try {
-      return c.json(await kipora.run(name, body.input), 201);
+      return c.json(await kipora.run(name, body.input, { threadId: body.threadId, resourceId: body.resourceId }), 201);
     } catch (err) {
       if (err instanceof z.ZodError) throw new HttpError(400, issues(err)); // workflow input schema
       throw err;

@@ -431,6 +431,23 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
             "La defensa está en el código: marca esas herramientas con " + C('trust: "untrusted"') + " y, desde que el modelo las lee, "
             "las acciones " + C("unsafe") + " esperan a un humano (o se bloquean con " + C('whenTainted: "block"') + ")."], "El riesgo más importante")
 
+    H2("7.7 Memoria: conversaciones, documentos y clientes")
+    g.code('''const embedder = openaiEmbedder({ baseURL: "http://localhost:11434/v1", model: "bge-m3", id: "ollama" });
+const vectores = sqliteVectorStore("vectores.db");          // o new PostgresVectorStore(url)
+const manual = knowledgeBase({ name: "manual", embedder, store: vectores, trust: "trusted" });
+await manual.add([{ id: "devoluciones", text: "Aceptamos devoluciones durante 30 días..." }]);
+const memoria = knowledgeBase({ name: "memoria", embedder, store: vectores, trust: "trusted" });
+
+agent({ ..., tools: [rememberTool(memoria)], memory: { recall: { kb: manual } } });
+await kipora.run("soporte", "¿Puedo devolverlo?", { threadId: "chat-1", resourceId: "cliente-42" });
+await memoria.remove({ namespace: "cliente-42" });          // derecho al olvido''', "Memoria y RAG")
+    g.bullets([
+        C("threadId") + ": el run ve los turnos anteriores de esa conversación. " + C("resourceId") + ": para quién es (memoria por cliente).",
+        "Una base de conocimiento es " + C("untrusted") + " por defecto: lo recuperado contamina el run. Marca " + C("trusted") + " solo tus textos.",
+        "El modelo de embeddings debe entender tu idioma: para español, uno multilingüe (" + C("bge-m3") + "), no " + C("all-minilm") + ".",
+        "Pruébalo: " + C("pnpm demo:rag") + " (sin conexión) o " + C("pnpm demo:rag --ollama") + ".",
+    ])
+
     # =================================================================
     H1("10. Preguntas frecuentes")
     faq = [
@@ -440,7 +457,8 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
                                                                   "prueba un modelo mayor o añade un nivel en la nube."),
         ("¿Por qué la primera respuesta tarda tanto?", "Ollama carga el modelo en la tarjeta gráfica la primera vez (unos 40 s con qwen2.5:14b). Después es rápido."),
         ("¿Puedo borrar un run?", "No desde Kipora: el registro es para siempre por diseño. El borrado de datos personales (RGPD) llega en la Fase 4."),
-        ("¿El agente recuerda conversaciones anteriores?", "No en la Fase 1: cada run empieza de cero. La memoria llega en la Fase 3."),
+        ("¿El agente recuerda conversaciones anteriores?", "Sí, si le pasas el mismo " + C("threadId") + " (ve los últimos 10 mensajes). "
+         "Para recordar cosas entre conversaciones distintas, usa " + C("rememberTool") + " con " + C("resourceId") + " (sección 7.7)."),
         ("¿Puedo tener varios agentes?", "Sí: pásalos todos en " + C("agents: [...]") + " y elige con " + C('kipora.run("nombre", ...)') + "."),
         ("¿Funciona con OpenAI, Groq, LM Studio...?", "Sí, con " + C("openaiCompatible({ id, baseURL, apiKey })") + "."),
         ("¿Por qué a veces el modelo local falla o responde algo raro?", "Los modelos locales fallan al azar de vez en cuando (en las pruebas, ~1 de cada 5 "
@@ -472,6 +490,12 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         [C("kipora.signal(id, nombre, datos)") + " · " + C("kipora.wakeDue()") + " · " + C("startScheduler()"), "Señales y planificador."],
         [C("encryptedStore(store, parseEncryptionKeys(env))"), "Cifrado en reposo."],
         [C("kipora.costReport({ groupBy })"), "Gasto por día, agente o modelo."],
+        [C("kipora.run(agente, entrada, { threadId?, resourceId? })"), "Conversación y cliente del run."],
+        [C("knowledgeBase({ name, embedder, store, trust? })"), "Base de conocimiento: " + C("add · search · remove · count") + "."],
+        [C("openaiEmbedder({ baseURL, model })") + " · " + C("mockEmbedder()"), "Modelos de embeddings."],
+        [C("sqliteVectorStore(ruta)") + " · " + C("PostgresVectorStore(url)") + " · " + C("encryptedVectorStore"), "Dónde se guardan los vectores."],
+        [C("memory: { lastMessages?, recall?: { kb, k?, minScore?, perResource? } }"), "Memoria de un agente."],
+        [C("searchTool(kb)") + " · " + C("rememberTool(kb)"), "Herramientas para buscar y para recordar."],
         [C("sqliteStore(ruta)"), "Guardar en un archivo SQLite."],
         [C("postgresStore(url)") + " · " + C("migrate(adminUrl, { appRole })"), "Guardar en Postgres · crear el esquema."],
         [C("new Kipora({ agents, providers, store? })"), "Crea el motor."],
@@ -485,7 +509,7 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
     ], [9.5, 7.5])
     g.table([
         ["Comando", "Qué hace"],
-        [C("pnpm test"), "Ejecuta los 118 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
+        [C("pnpm test"), "Ejecuta los 134 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
         [C("pnpm api:key nombre [permisos]"), "Crea una clave de API (se muestra una sola vez)."],
         [C("pnpm api"), "API HTTP del ejemplo de soporte, con aprobación de emails (puerto 4320)."],
         [C("pnpm test:live"), "Prueba real con Claude (necesita " + C("ANTHROPIC_API_KEY") + ")."],
@@ -496,6 +520,7 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         [C("pnpm demo"), "Demo sin conexión (modelos de mentira)."],
         [C("pnpm demo:inyeccion"), "Demo: una reseña con una orden escondida; Kipora frena el email."],
         [C("pnpm demo:workflow"), "Demo: workflow con espera, agente hijo con aprobación, señal y base cifrada."],
+        [C("pnpm demo:rag [--ollama]"), "Demo: conversación, manual (RAG), memoria por cliente y olvido."],
         [C("pnpm enc:key [id]"), "Crea una clave de cifrado (se muestra una sola vez)."],
         [C("pnpm demo:ollama \"pregunta\""), "Demo real con Ollama."],
         [C("pnpm --filter soporte-basico servidor"), "Servidor HTTP en el puerto 4310."],

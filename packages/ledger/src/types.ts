@@ -65,6 +65,8 @@ export interface RunRecord {
   updatedAt: string;
   /** When a "waiting" run must be woken up (ISO), or null if only a signal or child can wake it. */
   wakeAt?: string | null;
+  /** Conversation this run belongs to (runs with the same threadId share history). */
+  threadId?: string | null;
 }
 
 /**
@@ -116,6 +118,7 @@ export interface CostRow {
 export interface ListRunsFilter {
   status?: RunStatus;
   agent?: string;
+  threadId?: string;
   /** Default 50, maximum 500. */
   limit?: number;
 }
@@ -142,4 +145,57 @@ export class LocalRunLocks {
 /** Days in date order; agents and models by spend (highest first). */
 export function sortRows(rows: CostRow[], groupBy: CostQuery["groupBy"]): CostRow[] {
   return rows.sort((a, b) => groupBy === "day" ? a.key.localeCompare(b.key) : b.costUsd - a.costUsd || a.key.localeCompare(b.key));
+}
+
+// ---------------------------------------------------------------------------
+//  Vector storage (Phase 3): the memory and the knowledge bases.
+//  Unlike the ledger it is mutable on purpose: knowledge gets updated and memories must be forgettable.
+// ---------------------------------------------------------------------------
+
+export type MetadataValue = string | number | boolean;
+
+export interface VectorRecord {
+  id: string;
+  /** Separates knowledge bases and users ("docs", "memory:cliente-42"...). */
+  namespace: string;
+  text: string;
+  /** Normalized (length 1) by the knowledge base, so the dot product is the cosine similarity. */
+  embedding: number[];
+  metadata: Record<string, MetadataValue>;
+  createdAt: string;
+}
+
+export interface VectorMatch {
+  id: string;
+  text: string;
+  metadata: Record<string, MetadataValue>;
+  /** Cosine similarity, -1..1 (higher = closer). */
+  score: number;
+}
+
+export interface VectorStore {
+  /** Inserts or replaces (same namespace + id). */
+  upsert(records: VectorRecord[]): Promise<void>;
+  /** The k closest records in the namespace; `where` filters on metadata (exact match). */
+  search(namespace: string, embedding: number[], k: number, where?: Record<string, MetadataValue>): Promise<VectorMatch[]>;
+  /** Deletes the matching records (all of the namespace if `where` is omitted). Returns how many. */
+  delete(namespace: string, where?: Record<string, MetadataValue>): Promise<number>;
+  count(namespace: string): Promise<number>;
+}
+
+export function dot(a: number[], b: number[]): number {
+  let s = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) s += a[i]! * b[i]!;
+  return s;
+}
+
+export function matchesWhere(metadata: Record<string, MetadataValue>, where?: Record<string, MetadataValue>): boolean {
+  return !where || Object.entries(where).every(([k, v]) => metadata[k] === v);
+}
+
+/** Keys allowed in `where` (they end up in SQL as JSON paths). */
+export function checkWhere(where?: Record<string, MetadataValue>): void {
+  for (const k of Object.keys(where ?? {})) {
+    if (!/^[A-Za-z0-9_]{1,64}$/.test(k)) throw new Error(`Invalid metadata key "${k}": use letters, digits or _`);
+  }
 }

@@ -30,6 +30,21 @@ ALTER TABLE kipora_runs ADD CONSTRAINT kipora_runs_status_check
   CHECK (status IN ('running', 'completed', 'failed', 'paused', 'waiting'));
 CREATE INDEX IF NOT EXISTS kipora_runs_wake_idx ON kipora_runs (wake_at) WHERE status = 'waiting';
 
+-- Phase 3: conversations and vector memory.
+ALTER TABLE kipora_runs ADD COLUMN IF NOT EXISTS thread_id TEXT;
+CREATE INDEX IF NOT EXISTS kipora_runs_thread_idx ON kipora_runs (thread_id, created_at) WHERE thread_id IS NOT NULL;
+
+-- Embeddings are normalized, so the dot product is the cosine similarity (exact search, no extension needed).
+CREATE TABLE IF NOT EXISTS kipora_vectors (
+  namespace  TEXT NOT NULL,
+  id         TEXT NOT NULL,
+  text       TEXT NOT NULL,
+  embedding  REAL[] NOT NULL,
+  metadata   JSONB NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (namespace, id)
+);
+
 CREATE TABLE IF NOT EXISTS kipora_events (
   id        TEXT PRIMARY KEY,
   run_id    TEXT NOT NULL REFERENCES kipora_runs(id),
@@ -67,8 +82,10 @@ CREATE TRIGGER kipora_events_no_truncate BEFORE TRUNCATE ON kipora_events
 export function grantsSql(appRole: string): string {
   if (!/^[a-z_][a-z0-9_]{0,62}$/.test(appRole)) throw new Error(`Invalid role name: ${appRole}`);
   return `
-REVOKE ALL ON kipora_runs, kipora_events FROM ${appRole};
+REVOKE ALL ON kipora_runs, kipora_events, kipora_vectors FROM ${appRole};
 GRANT SELECT, INSERT, UPDATE ON kipora_runs TO ${appRole};
 GRANT SELECT, INSERT ON kipora_events TO ${appRole};
+-- Memory must be forgettable: the app role may delete vectors (never events).
+GRANT SELECT, INSERT, UPDATE, DELETE ON kipora_vectors TO ${appRole};
 `;
 }

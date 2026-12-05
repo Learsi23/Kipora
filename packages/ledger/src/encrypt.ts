@@ -11,7 +11,7 @@
  *  - Several keys: encrypt with the first, decrypt with any. To rotate, put a new key first and keep the old ones.
  */
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import type { KiporaEvent, RunRecord, Store } from "./types.ts";
+import type { KiporaEvent, RunRecord, Store, VectorStore } from "./types.ts";
 
 export interface EncryptionKeys {
   /** Id of the key used to encrypt (the first one given). */
@@ -121,4 +121,20 @@ export function encryptedStore(inner: Store, keys: EncryptionKeys): Store {
   if (inner.listDueRuns) wrapped.listDueRuns = async (now, limit) => (await inner.listDueRuns!(now, limit)).map(openRun);
   if (inner.costReport) wrapped.costReport = (q) => inner.costReport!(q);
   return wrapped;
+}
+
+/**
+ * Wraps a vector store so the stored text is encrypted. The embeddings and the metadata stay readable
+ * (they are needed to search and filter): never put secrets in metadata. Embeddings can leak a little
+ * about the text (topics), so treat the vector database as sensitive anyway.
+ */
+export function encryptedVectorStore(inner: VectorStore, keys: EncryptionKeys): VectorStore {
+  const cipher = new Cipher(keys);
+  return {
+    upsert: (records) => inner.upsert(records.map((r) => ({ ...r, text: cipher.seal(r.text, `${r.namespace}:${r.id}`) as string }))),
+    search: async (namespace, embedding, k, where) =>
+      (await inner.search(namespace, embedding, k, where)).map((m) => ({ ...m, text: cipher.open(m.text, `${namespace}:${m.id}`) as string })),
+    delete: (namespace, where) => inner.delete(namespace, where),
+    count: (namespace) => inner.count(namespace),
+  };
 }

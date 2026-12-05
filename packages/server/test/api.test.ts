@@ -142,6 +142,15 @@ describe("HTTP API: workflows, costs and panel", () => {
     expect((await call("GET", "/runs?status=waiting", reader.key)).body).toEqual([]);
   });
 
+  it("runs in a thread see the previous turns; GET /runs filters by threadId", async () => {
+    const { call } = setup([say("Hola Ana"), say("Te llamas Ana")]);
+    await call("POST", "/runs", admin.key, { agent: "soporte", input: "Soy Ana", threadId: "chat-9" });
+    const r2 = await call("POST", "/runs", admin.key, { agent: "soporte", input: "¿Cómo me llamo?", threadId: "chat-9" });
+    expect(r2.body).toMatchObject({ output: "Te llamas Ana", threadId: "chat-9" });
+    expect((await call("GET", "/runs?threadId=chat-9", reader.key)).body).toHaveLength(2);
+    expect((await call("POST", "/runs", admin.key, { agent: "soporte", input: "x", threadId: "con espacios" })).status).toBe(400);
+  });
+
   it("reports costs by agent and model", async () => {
     const { call } = setup([callTool("reembolsar", { monto: 30 }), say("ok")]);
     await call("POST", "/runs", admin.key, { agent: "soporte", input: "x" });

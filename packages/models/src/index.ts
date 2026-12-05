@@ -6,3 +6,4 @@ export {
   type RouterConfig, type EscalateReason, type Privacy, type Candidate, type CallResult,
 } from "./router.ts";
 export { mockProvider, say, callTool, type MockStep } from "./mock.ts";
+export { openaiEmbedder, mockEmbedder, type Embedder, type OpenAIEmbedderOptions } from "./embed.ts";

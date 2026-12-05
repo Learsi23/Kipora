@@ -1,4 +1,4 @@
-import { LocalRunLocks, clampLimit, sortRows, type CostQuery, type CostRow, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "./types.ts";
+import { LocalRunLocks, clampLimit, checkWhere, dot, matchesWhere, sortRows, type MetadataValue, type VectorMatch, type VectorRecord, type VectorStore, type CostQuery, type CostRow, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "./types.ts";
 
 /** In-memory store: for tests and prototypes. Everything is lost when the process exits. */
 export class MemoryStore implements Store {
@@ -49,7 +49,8 @@ export class MemoryStore implements Store {
 
   async listRuns(filter: ListRunsFilter = {}): Promise<RunRecord[]> {
     return [...this.runs.values()]
-      .filter((r) => (!filter.status || r.status === filter.status) && (!filter.agent || r.agent === filter.agent))
+      .filter((r) => (!filter.status || r.status === filter.status) && (!filter.agent || r.agent === filter.agent) &&
+        (!filter.threadId || r.threadId === filter.threadId))
       .reverse()
       .slice(0, clampLimit(filter.limit))
       .map((r) => structuredClone(r));
@@ -95,5 +96,39 @@ export class MemoryStore implements Store {
   tamperForTests(runId: string, seq: number, payload: Record<string, unknown>): void {
     const e = this.events.get(runId)?.find((x) => x.seq === seq);
     if (e) e.payload = payload;
+  }
+}
+
+/** In-memory vector store: for tests, prototypes and small knowledge bases. */
+export class MemoryVectorStore implements VectorStore {
+  private records = new Map<string, VectorRecord>();
+
+  async upsert(records: VectorRecord[]): Promise<void> {
+    for (const r of records) this.records.set(`${r.namespace}\u0000${r.id}`, structuredClone(r));
+  }
+
+  async search(namespace: string, embedding: number[], k: number, where?: Record<string, MetadataValue>): Promise<VectorMatch[]> {
+    checkWhere(where);
+    return [...this.records.values()]
+      .filter((r) => r.namespace === namespace && matchesWhere(r.metadata, where))
+      .map((r) => ({ id: r.id, text: r.text, metadata: structuredClone(r.metadata), score: dot(r.embedding, embedding) }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, Math.max(1, k));
+  }
+
+  async delete(namespace: string, where?: Record<string, MetadataValue>): Promise<number> {
+    checkWhere(where);
+    let n = 0;
+    for (const [key, r] of this.records) {
+      if (r.namespace === namespace && matchesWhere(r.metadata, where)) {
+        this.records.delete(key);
+        n++;
+      }
+    }
+    return n;
+  }
+
+  async count(namespace: string): Promise<number> {
+    return [...this.records.values()].filter((r) => r.namespace === namespace).length;
   }
 }

@@ -16,6 +16,10 @@ export interface ToolContext {
   stepKey: string;
   /** Same value on every retry of the same step: pass it to the external API so it does not duplicate. */
   idempotencyKey: string;
+  /** Conversation of the run (kipora.run(..., { threadId })). */
+  threadId?: string;
+  /** Who the run is for (a customer, a user): used to keep memories per person. */
+  resourceId?: string;
 }
 
 export interface ToolPolicy<I> {
