@@ -16,7 +16,11 @@ AI agent framework with a **durable, auditable ledger**.
 - **Encryption at rest**: `encryptedStore()` wraps any store with AES-256-GCM (key rotation, hash chain still verifies).
 - **Memory and RAG**: conversation threads (`threadId`), knowledge bases with any OpenAI-compatible embedder (Ollama included), automatic recall or a search tool, per-customer long-term memory (`rememberTool`, secrets redacted) that can be forgotten; untrusted knowledge taints the run. Vector stores: memory, SQLite, Postgres, encrypted.
 - **Evals**: `evalSuite` cases with deterministic scorers (`contains`, `calledTool`, `notExecuted`, `status`, cost/steps) and an LLM judge; variants (another model or prompt), repeats to find flaky cases, `compareReports` and a `gate` for CI (required safety cases, no regressions against a saved baseline).
-- **Web panel** (`/panel`): spend by day, agent or model, one-click approvals, runs.
+- **Time travel**: `timeline()` turns a run's ledger into readable steps with the conversation at each point; `fork()` branches a run from any clean step with another model or other instructions, replaying the prefix from the ledger (no repeated model calls, tools or spend).
+- **MCP**: `mcpTools(McpClient.stdio(...) | McpClient.http(...))` turns any MCP server's tools into Kipora tools with the same policies, approvals and tainting (untrusted and unsafe by default; stdio servers get a minimal environment, never your secrets).
+- **Code sandbox**: `codeTool()` / `runCode()` run agent-written JavaScript in a throwaway process (Node permission model, no eval, empty vm context, network blocked, time/memory/output limits); `runtime: "docker"` adds `--network none`, read-only FS and no capabilities.
+- **Signed ledger**: with `signer`, every execution ends with an Ed25519 signature over the chain head (`run.signed`), so rewriting history needs a key that is not in the database; `exportRun()` + `pnpm ledger:verify run.json --keys ...` checks a run offline.
+- **Web panel** (`/panel`): spend by day, agent or model, one-click approvals, runs, and a run inspector (timeline slider, fork from any step, signature badge, export).
 - **Stores**: memory, SQLite (`node:sqlite`) and Postgres (with a per-run lock across processes).
 
 ## Getting started
@@ -71,6 +75,7 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 - [docs/Kipora_Fase3_Parte1_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte1_Guia_Construccion.pdf): Phase 3, part 1: conversation threads, knowledge bases (RAG) and long-term memory.
 - [docs/Kipora_Fase3_Parte2_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte2_Guia_Construccion.pdf): Phase 3, part 2: evals (scorers, LLM judge, variants, comparison and gates).
 - [docs/Kipora_Fase3_Parte3_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte3_Guia_Construccion.pdf): Phase 3, part 3: every popular cloud provider, prices that update themselves, cheapest and best model.
+- [docs/Kipora_Fase3_Parte4_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte4_Guia_Construccion.pdf): Phase 3, parts 4 and 5: time travel and forks, MCP, code sandbox, ledger signing and the run inspector.
 - [docs/Kipora_Guia_de_Uso.pdf](docs/Kipora_Guia_de_Uso.pdf): what it is for, how and where to use it.
 - Rebuild the PDFs: `pnpm guides` (needs Python with `reportlab`).
 
@@ -78,12 +83,12 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 
 | Package | Contents |
 |---|---|
-| `@kipora/ledger` | Events, hash chain, redaction, `Store` and `VectorStore` interfaces, `MemoryStore`, `MemoryVectorStore`, `encryptedStore`, `encryptedVectorStore` |
+| `@kipora/ledger` | Events, hash chain, redaction, `Store` and `VectorStore` interfaces, `MemoryStore`, `MemoryVectorStore`, `encryptedStore`, `encryptedVectorStore`, Ed25519 signing (`parseSigningKey`, `verifyBundle`), `pnpm sign:key`, `pnpm ledger:verify` |
 | `@kipora/store-sqlite` | SQLite `Store` (`node:sqlite`) with append-only triggers; `SqliteVectorStore` |
 | `@kipora/store-postgres` | Postgres `Store`: triggers + grants, advisory lock per run, `migrate()`; `PostgresVectorStore` |
 | `@kipora/models` | Anthropic (thinking blocks preserved, refusals handled, `ANTHROPIC_PRICING`) and OpenAI-compatible (Ollama) adapters, router, mock; embedders; provider catalog (`providersFromEnv`, `cloudProvider`) and price catalog (`loadPriceCatalog`, `startPriceUpdates`), `pnpm models` |
-| `@kipora/core` | `Kipora`, `agent()`, `tool()`, approvals (`decide`, `pendingApprovals`), notifiers, tainting, `safeFetch`, `webFetchTool`, `workflow()` and scheduler, `knowledgeBase()`, `searchTool`, `rememberTool`, evals (`runEval`, scorers, `judge`, `gate`) |
-| `@kipora/server` | Authenticated HTTP API (Hono): runs, workflows, signals, approvals, costs, web panel; `pnpm api:key` |
+| `@kipora/core` | `Kipora`, `agent()`, `tool()`, approvals (`decide`, `pendingApprovals`), notifiers, tainting, `safeFetch`, `webFetchTool`, `workflow()` and scheduler, `knowledgeBase()`, `searchTool`, `rememberTool`, evals (`runEval`, scorers, `judge`, `gate`), time travel (`timeline`, `fork`), MCP client (`mcpTools`), code sandbox (`codeTool`, `runCode`) |
+| `@kipora/server` | Authenticated HTTP API (Hono): runs, workflows, signals, approvals, costs, timeline, fork, export, web panel with run inspector; `pnpm api:key` |
 
 ## Conventions
 

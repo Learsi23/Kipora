@@ -36,7 +36,8 @@ export type EventType =
   | "signal.timeout"
   | "child.started"
   | "child.finished"
-  | "budget.exceeded";
+  | "budget.exceeded"
+  | "run.signed";
 
 export interface KiporaEvent {
   id: string;

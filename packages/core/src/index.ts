@@ -1,4 +1,4 @@
-export { Kipora, RunLockedError, ApprovalError, type Decision, type KiporaOptions, type RunResult, type ResumeOptions, type RunOptions } from "./kipora.ts";
+export { Kipora, RunLockedError, ApprovalError, ForkError, type Decision, type KiporaOptions, type RunResult, type ResumeOptions, type RunOptions, type ForkOptions } from "./kipora.ts";
 export { agent, type AgentDef, type Budget, type MemoryConfig } from "./agent.ts";
 export { tool, toToolSpec, parseRateLimit, type Tool, type Effect, type ToolContext, type ToolPolicy } from "./tool.ts";
 export { consoleNotifier, webhookNotifier, type ApprovalRequest, type Notifier, type WebhookNotifierOptions } from "./notify.ts";
@@ -12,3 +12,6 @@ export {
   type EvalCase, type EvalSuite, type EvalVariant, type EvalContext, type Scorer, type ScoreResult, type ScoreRecord, type ToolTrace,
   type EvalRunRecord, type EvalCaseReport, type EvalSummary, type EvalReport, type RunEvalOptions, type JudgeOptions, type EvalComparison, type GateOptions, type BenchmarkRow, type BenchmarkResult, type BenchmarkOptions,
 } from "./eval.ts";
+export { buildTimeline, conversationAt, type Timeline, type TimelineStep, type TimelineMessage } from "./timeline.ts";
+export { McpClient, McpError, mcpTools, MCP_PROTOCOL_VERSION, type McpToolInfo, type McpCallResult, type McpContent, type McpToolsOptions } from "./mcp.ts";
+export { runCode, codeTool, sandboxCommand, RUNNER, type SandboxOptions, type SandboxResult } from "./sandbox.ts";

@@ -1,5 +1,5 @@
 /**
- * The web panel: costs, approvals and runs, in one page served by the API itself (GET /panel).
+ * The web panel: costs, approvals, runs and the run inspector (time travel, fork, verify, export), in one page served by the API itself (GET /panel).
  * The page holds no data: it asks for an API key, keeps it in sessionStorage (gone when the tab closes)
  * and calls the same authenticated routes as any other client. Strict CSP: no inline scripts, same origin only.
  */
@@ -68,6 +68,37 @@ export const PANEL_HTML = `<!DOCTYPE html>
         </div>
       </div>
       <table id="runs"><thead><tr><th>Creado</th><th>Agente / workflow</th><th>Estado</th><th class="num">Gasto (USD)</th><th>Id</th></tr></thead><tbody></tbody></table>
+    </section>
+
+    <section id="inspector" hidden>
+      <div class="row">
+        <h2>Run <span id="i-id" class="mono"></span></h2>
+        <div class="actions">
+          <span id="i-verify" class="badge"></span>
+          <button id="i-export" class="ghost">Descargar export</button>
+          <button id="i-close" class="ghost">Cerrar</button>
+        </div>
+      </div>
+      <p id="i-meta" class="meta"></p>
+      <label class="slider">Viaje en el tiempo: paso <span id="i-pos"></span>
+        <input id="i-slider" type="range" min="0" value="0">
+      </label>
+      <div class="split">
+        <ol id="i-steps" class="steps"></ol>
+        <div>
+          <div id="i-step" class="step-detail"></div>
+          <h3>Conversación en este punto</h3>
+          <div id="i-conv" class="conv"></div>
+          <form id="i-fork" class="fork" hidden>
+            <h3>Bifurcar desde aquí</h3>
+            <p class="meta">Lo anterior se reutiliza del ledger (sin volver a llamar al modelo ni a las herramientas); solo se ejecuta lo nuevo.</p>
+            <label>Modelo <input id="f-model" placeholder="proveedor/modelo (vacío = el mismo)"></label>
+            <label>Etiqueta <input id="f-label" placeholder="fork" maxlength="40"></label>
+            <label class="wide">Instrucciones <textarea id="f-instr" placeholder="Vacío = las mismas" maxlength="20000"></textarea></label>
+            <button type="submit">Bifurcar</button>
+          </form>
+        </div>
+      </div>
     </section>
   </main>
 </div>
@@ -143,6 +174,30 @@ code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .badge::before { content: "● "; }
 .badge.completed::before { color: var(--good); } .badge.failed::before { color: var(--critical); }
 .badge.paused::before, .badge.waiting::before, .badge.running::before { color: var(--text-secondary); }
+.badge.ok::before { color: var(--good); } .badge.bad::before { color: var(--critical); }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.linklike { background: none; color: var(--series-1); padding: 0; border-radius: 0; text-decoration: underline; }
+.meta { color: var(--text-secondary); margin: 6px 0; }
+h3 { font-size: 13px; margin: 14px 0 6px; color: var(--text-secondary); font-weight: 500; }
+.slider { display: flex; gap: 10px; align-items: center; margin: 10px 0; color: var(--text-secondary); }
+.slider input { flex: 1; }
+.split { display: grid; grid-template-columns: minmax(260px, 38%) 1fr; gap: 16px; }
+@media (max-width: 800px) { .split { grid-template-columns: 1fr; } }
+.steps { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.steps li { padding: 5px 10px; border-bottom: 1px solid var(--border); cursor: pointer; display: flex; gap: 8px; }
+.steps li .seq { color: var(--text-secondary); font-variant-numeric: tabular-nums; min-width: 2.5em; }
+.steps li.future { opacity: .45; }
+.steps li.current { background: var(--surface-0); outline: 2px solid var(--series-1); outline-offset: -2px; }
+.step-detail { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.step-detail pre, .conv pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.conv { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow: auto; }
+.msg { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.msg .who { font-size: 12px; color: var(--text-secondary); }
+.msg.user { border-left: 3px solid var(--series-1); } .msg.tool { background: var(--surface-0); }
+.fork { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; border-top: 1px solid var(--border); margin-top: 14px; }
+.fork h3, .fork p { flex-basis: 100%; }
+.fork label { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); font-size: 12px; }
+.fork label.wide { flex-basis: 100%; } .fork textarea { min-height: 60px; }
 `;
 
 export const PANEL_JS = `
@@ -259,11 +314,93 @@ async function loadApprovals() {
 async function loadRuns() {
   const s = $("runStatus").value;
   const runs = await api("/runs?limit=50" + (s ? "&status=" + s : ""));
-  $("runs").tBodies[0].replaceChildren(...runs.map((r) => el("tr", {},
-    el("td", {}, new Date(r.createdAt).toLocaleString("es")), el("td", {}, r.agent),
-    el("td", {}, el("span", { class: "badge " + r.status }, r.status)),
-    el("td", { class: "num" }, r.costUsd.toFixed(6)), el("td", { class: "mono" }, r.id))));
+  $("runs").tBodies[0].replaceChildren(...runs.map((r) => {
+    const open = el("button", { class: "linklike mono", title: "Abrir en el inspector" }, r.id);
+    open.onclick = () => inspect(r.id).catch((e) => status(e.message, true));
+    return el("tr", {},
+      el("td", {}, new Date(r.createdAt).toLocaleString("es")), el("td", {}, r.agent),
+      el("td", {}, el("span", { class: "badge " + r.status }, r.status)),
+      el("td", { class: "num" }, r.costUsd.toFixed(6)), el("td", {}, open));
+  }));
 }
+
+// ---------- run inspector: time travel, fork, verify, export ----------
+let current = null; // { id, run, steps }
+
+async function inspect(id) {
+  const path = "/runs/" + encodeURIComponent(id);
+  const [run, timeline, check] = await Promise.all([api(path), api(path + "/timeline"), api(path + "/verify")]);
+  current = { id, run, steps: timeline.steps };
+  $("inspector").hidden = false;
+  $("i-id").textContent = id;
+  const v = $("i-verify");
+  const sig = check.signatures;
+  v.className = "badge " + (check.ok ? "ok" : "bad");
+  v.textContent = !check.ok ? "Ledger NO íntegro: " + (check.reason || "") :
+    sig.count ? "Íntegro · firmado hasta el evento " + sig.lastSignedSeq : "Íntegro (cadena de hashes) · sin firma";
+  $("i-meta").textContent = run.status + " · " + usd(run.costUsd) + " · " + int(run.tokensIn) + " / " + int(run.tokensOut) + " tokens" +
+    (timeline.forkedFrom ? " · bifurcado de " + timeline.forkedFrom.runId + " (evento " + timeline.forkedFrom.seq + ")" : "");
+  const slider = $("i-slider");
+  slider.max = String(Math.max(0, current.steps.length - 1));
+  $("i-steps").replaceChildren(...current.steps.map((s, i) => {
+    const li = el("li", {}, el("span", { class: "seq" }, s.seq), el("span", {}, s.title));
+    li.onclick = () => { slider.value = String(i); showStep(i); };
+    return li;
+  }));
+  slider.value = slider.max;
+  showStep(Number(slider.max));
+  $("inspector").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function showStep(i) {
+  const s = current.steps[i];
+  if (!s) return;
+  $("i-pos").textContent = (i + 1) + " de " + current.steps.length;
+  [...$("i-steps").children].forEach((li, j) => { li.className = j === i ? "current" : j > i ? "future" : ""; });
+  $("i-steps").children[i].scrollIntoView({ block: "nearest" });
+  $("i-step").replaceChildren(
+    el("div", {}, el("b", {}, s.title)),
+    el("div", { class: "meta" }, "Evento " + s.seq + " · " + s.type + " · " + new Date(s.at).toLocaleString("es") +
+      " · acumulado " + usd(s.costUsd) + " · " + int(s.tokensIn) + " / " + int(s.tokensOut) + " tokens"),
+    ...(s.detail ? [el("pre", {}, s.detail)] : []));
+  const conv = current.steps.slice(0, i + 1).filter((x) => x.message).map((x) => x.message);
+  $("i-conv").replaceChildren(...(conv.length ? conv.map((m) => el("div", { class: "msg " + m.role },
+    el("div", { class: "who" }, m.role === "user" ? "Usuario" : m.role === "assistant" ? "Modelo" : "Herramienta " + (m.name || "")),
+    ...(m.content ? [el("pre", {}, m.content)] : []),
+    ...(m.toolCalls ? m.toolCalls.map((c) => el("pre", {}, "→ " + c.name + " " + JSON.stringify(c.args))) : []))) :
+    [el("div", { class: "empty" }, "Todavía nada.")]));
+  $("i-fork").hidden = !s.forkable;
+  $("i-fork").dataset.seq = String(s.seq);
+}
+
+$("i-slider").addEventListener("input", (e) => showStep(Number(e.target.value)));
+$("i-close").onclick = () => { $("inspector").hidden = true; current = null; };
+$("i-export").onclick = async () => {
+  try {
+    const bundle = await api("/runs/" + encodeURIComponent(current.id) + "/export");
+    const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" })), download: current.id + ".json" });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    status("Export descargado. Compruébalo sin servidor: pnpm ledger:verify " + current.id + ".json");
+  } catch (err) { status(err.message, true); }
+};
+$("i-fork").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector("button");
+  btn.disabled = true;
+  const body = { atSeq: Number(e.target.dataset.seq) };
+  const model = $("f-model").value.trim(), label = $("f-label").value.trim(), instr = $("f-instr").value.trim();
+  if (model) body.model = model;
+  if (label) body.label = label;
+  if (instr) body.instructions = instr;
+  status("Bifurcando…");
+  try {
+    const r = await api("/runs/" + encodeURIComponent(current.id) + "/fork", { method: "POST", body: JSON.stringify(body) });
+    status("Nueva rama " + r.id + ": " + r.status);
+    await refresh();
+    await inspect(r.id);
+  } catch (err) { status(err.message, true); } finally { btn.disabled = false; }
+});
 
 async function refresh() {
   try {

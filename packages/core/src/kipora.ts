@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { Ledger, MemoryStore, type EventType, type KiporaEvent, type RunRecord, type RunStatus, type Store, type VerifyResult } from "@kipora/ledger";
-import { CallError, ModelRouter, ProviderError, type Candidate, type Message, type ModelProvider, type ModelResponse, type ToolCall } from "@kipora/models";
+import {
+  Ledger, MemoryStore, exportBundle, parsePublicKeys, verifySignatures,
+  type EventType, type KiporaEvent, type RunBundle, type RunRecord, type RunStatus, type SignatureCheck, type Signer, type Store, type VerifyResult,
+} from "@kipora/ledger";
+import { CallError, ModelRouter, ProviderError, type Candidate, type Message, type ModelProvider, type ModelResponse, type RouterConfig, type ToolCall } from "@kipora/models";
+import { buildTimeline, type Timeline } from "./timeline.ts";
 import type { AgentDef } from "./agent.ts";
 import { parseRateLimit, toToolSpec, type Tool } from "./tool.ts";
 import type { ApprovalRequest, Notifier } from "./notify.ts";
@@ -15,7 +19,28 @@ export interface KiporaOptions {
   notifiers?: Notifier[];
   /** Durable workflows (see workflow()). Names are shared with agents: they must be unique. */
   workflows?: WorkflowDef[];
+  /**
+   * Signs the head of the ledger (Ed25519) every time an execution stops (completed, failed, paused, waiting).
+   * The private key never goes into the database: rewriting history then needs it. See parseSigningKey().
+   */
+  signer?: Signer;
+  /** Public keys to check signatures in verify(): "k2:base64,k1:base64" (KIPORA_VERIFY_KEYS). */
+  verifyKeys?: string;
 }
+
+export interface ForkOptions {
+  /** Branch right after this event (a forkable step of timeline()). Default: right after run.started. */
+  atSeq?: number;
+  /** Try another model from that point on (same format as the agent: router config or "provider/model"). */
+  model?: RouterConfig | string;
+  /** Try other instructions from that point on. */
+  instructions?: string;
+  /** Name of the variant: the fork runs as agent "<agent>~<label>". Default "fork". */
+  label?: string;
+}
+
+/** Events that describe how an execution ended: a fork drops them and goes on from there. */
+const END_EVENTS = new Set<string>(["run.completed", "run.failed", "run.paused", "run.resumed", "run.signed", "budget.exceeded", "notification.sent", "notification.failed"]);
 
 export interface Decision {
   approved: boolean;
@@ -63,6 +88,14 @@ export class RunLockedError extends Error {
   constructor(readonly runId: string) {
     super(`Run ${runId} is already executing in another process`);
     this.name = "RunLockedError";
+  }
+}
+
+/** Thrown by fork() when the request cannot be done (wrong point, unknown model...). */
+export class ForkError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ForkError";
   }
 }
 
@@ -120,12 +153,18 @@ export class Kipora {
   private notifiers: Notifier[];
   /** Fallback for stores without countToolCalls(): call times per tool, this process only. */
   private localToolCalls = new Map<string, string[]>();
+  private signer?: Signer;
+  private verifyKeys?: ReturnType<typeof parsePublicKeys>;
 
   constructor(opts: KiporaOptions) {
     this.store = opts.store ?? new MemoryStore();
     this.ledger = new Ledger(this.store);
     this.router = new ModelRouter(opts.providers);
     this.notifiers = opts.notifiers ?? [];
+    this.signer = opts.signer;
+    // The signer's own public key always counts, so verify() works without extra configuration.
+    const keys = [opts.verifyKeys, opts.signer?.publicKey].filter(Boolean).join(",");
+    this.verifyKeys = keys ? parsePublicKeys(keys) : undefined;
     for (const a of opts.agents) this.registerAgent(a);
     for (const w of opts.workflows ?? []) {
       if (this.agents.has(w.name) || this.workflows.has(w.name)) throw new Error(`Duplicate agent/workflow name: ${w.name}`);
@@ -299,14 +338,21 @@ export class Kipora {
 
   /** Runs fn while holding the run's lock (if the store supports locks). */
   private async withLock<T>(runId: string, fn: () => Promise<T>): Promise<T> {
-    if (!this.store.acquireRunLock) return fn();
+    if (!this.store.acquireRunLock) return this.signAfter(runId, await fn());
     const lock = await this.store.acquireRunLock(runId);
     if (!lock) throw new RunLockedError(runId);
     try {
-      return await fn();
+      return await this.signAfter(runId, await fn());
     } finally {
       await lock.release();
     }
+  }
+
+  /** Signs the ledger head when an execution stops (still inside the lock: nothing can slip in between). */
+  private async signAfter<T>(runId: string, r: T): Promise<T> {
+    const status = (r as { status?: unknown } | undefined)?.status;
+    if (this.signer && typeof status === "string" && status !== "running") await this.ledger.sign(runId, this.signer);
+    return r;
   }
 
   /**
@@ -389,8 +435,87 @@ export class Kipora {
     return this.ledger.events(runId);
   }
 
-  verify(runId: string): Promise<VerifyResult> {
-    return this.ledger.verify(runId);
+  /** Checks the hash chain and the signatures (with the signer's key and `verifyKeys`). */
+  async verify(runId: string): Promise<VerifyResult & { signatures: SignatureCheck }> {
+    const chain = await this.ledger.verify(runId);
+    const signatures = verifySignatures(await this.store.listEvents(runId), this.verifyKeys);
+    const ok = chain.ok && signatures.valid;
+    return { ...chain, ok, ...(chain.ok && !signatures.valid ? { reason: signatures.errors.join("; ") } : {}), signatures };
+  }
+
+  /** A self-contained copy of the run (record + events) to archive or hand to an auditor: `pnpm ledger:verify`. */
+  async exportRun(runId: string): Promise<RunBundle> {
+    const run = await this.store.getRun(runId);
+    if (!run) throw new Error(`Run ${runId} does not exist`);
+    return exportBundle(run, await this.store.listEvents(runId));
+  }
+
+  /** The run step by step, with the conversation as the model saw it at each point (time travel). */
+  async timeline(runId: string): Promise<Timeline> {
+    if (!(await this.store.getRun(runId))) throw new Error(`Run ${runId} does not exist`);
+    return buildTimeline(await this.ledger.events(runId));
+  }
+
+  /**
+   * Branches a finished (or stuck) agent run: a new run that starts with the same events up to `atSeq` and goes on
+   * from there, optionally with another model or other instructions. What happened before that point is replayed
+   * from the ledger (no model calls, no tools run again); only what comes after is new.
+   * Typical use: "with qwen it answered badly at step 3: what would llama have said?".
+   */
+  async fork(runId: string, opts: ForkOptions = {}): Promise<RunResult> {
+    const source = await this.store.getRun(runId);
+    if (!source) throw new ForkError(`Run ${runId} does not exist`);
+    if (source.status === "running") throw new ForkError(`Run ${runId} is still running: fork it when it stops`);
+    const events = await this.ledger.events(runId);
+    const started = events[0];
+    if (started?.type !== "run.started" || started.payload.workflow) throw new ForkError("Only agent runs can be forked");
+    const atSeq = opts.atSeq ?? started.seq;
+    const point = buildTimeline(events).steps.find((s) => s.seq === atSeq);
+    if (!point?.forkable) throw new ForkError(`Event ${atSeq} is not a point a run can branch from (see timeline(): forkable steps)`);
+
+    // The agent that goes on: the original one, or a variant with the changes.
+    const baseName = String(started.payload.agent).split("~")[0]!;
+    if (!this.agents.has(baseName)) throw new ForkError(`Agent "${baseName}" is not registered in this process`);
+    // A fork of a fork starts from the variant that ran (if it is still registered).
+    const base = this.agents.get(String(started.payload.agent)) ?? this.getAgent(baseName);
+    let agent = base;
+    if (opts.model !== undefined || opts.instructions !== undefined) {
+      const label = opts.label ?? "fork";
+      if (!/^[A-Za-z0-9_.-]{1,40}$/.test(label)) throw new ForkError(`Invalid fork label "${label}"`);
+      agent = {
+        ...base, name: `${baseName}~${label}`,
+        ...(opts.model !== undefined ? { model: typeof opts.model === "string" ? { ...base.model, tiers: [opts.model], fallback: [] } : opts.model } : {}),
+        ...(opts.instructions !== undefined ? { instructions: opts.instructions } : {}),
+      };
+      try {
+        this.registerAgent(agent, { replace: true });
+      } catch (err) {
+        throw new ForkError(err instanceof Error ? err.message : String(err));
+      }
+    }
+    const modelChanged = opts.model !== undefined;
+
+    // Copy the prefix. Endings are dropped, and so are steps left open at the cut (they will be done again).
+    let prefix = events.filter((e) => e.seq <= atSeq && !END_EVENTS.has(e.type) && !(modelChanged && e.type === "model.escalated"));
+    const closed = new Set(prefix.filter((e) => /^tool\.(completed|failed|blocked)$/.test(e.type)).map((e) => e.payload.stepKey));
+    const decided = new Set(prefix.filter((e) => e.type.startsWith("approval.") && e.type !== "approval.requested").map((e) => e.payload.stepKey));
+    prefix = prefix.filter((e) => !(e.type === "tool.called" && !closed.has(e.payload.stepKey)) && !(e.type === "approval.requested" && !decided.has(e.payload.stepKey)));
+
+    const input = started.payload.input;
+    const threadId = typeof started.payload.threadId === "string" ? started.payload.threadId : undefined;
+    const id = await this.createRunRecord(agent.name, input, undefined, threadId);
+    return this.withLock(id, async () => {
+      for (const e of prefix) {
+        let payload = e.payload;
+        if (e.type === "run.started") payload = { ...payload, agent: agent.name, forkedFrom: { runId, seq: atSeq } };
+        // Money spent by the original run is not spent again: the copy keeps it apart so costs are not counted twice.
+        if (e.type === "model.responded") {
+          payload = { ...payload, costUsd: 0, tokensIn: 0, tokensOut: 0, copied: { costUsd: payload.costUsd ?? 0, tokensIn: payload.tokensIn ?? 0, tokensOut: payload.tokensOut ?? 0 } };
+        }
+        await this.ledger.append(id, e.type, payload);
+      }
+      return this.execute(id, agent, input, {});
+    });
   }
 
   async getRun(runId: string): Promise<RunResult | undefined> {
@@ -778,8 +903,11 @@ export class Kipora {
         case "model.responded": {
           const usage = (e.payload.response as ModelResponse).usage;
           s.costUsd += Number(e.payload.costUsd ?? 0);
-          s.tokensIn += usage.inputTokens;
-          s.tokensOut += usage.outputTokens;
+          // A step copied by fork() was paid for by the original run.
+          if (!e.payload.copied) {
+            s.tokensIn += usage.inputTokens;
+            s.tokensOut += usage.outputTokens;
+          }
           // A rejected response does not count as a finished step: it has to be requested again.
           if (key && !e.payload.rejected) s.done.set(key, e);
           break;

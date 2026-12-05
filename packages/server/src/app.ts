@@ -2,7 +2,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
-import { ApprovalError, RunLockedError, SignalError, type Kipora } from "@kipora/core";
+import { ApprovalError, ForkError, RunLockedError, SignalError, type Kipora } from "@kipora/core";
 import { findApiKey, type ApiKey, type Scope } from "./auth.ts";
 import { PANEL_CSP, PANEL_CSS, PANEL_HTML, PANEL_JS } from "./panel.ts";
 
@@ -29,6 +29,12 @@ const signalBody = z.object({ data: z.unknown().optional() });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/, "use YYYY-MM-DD or an ISO date");
 const costQuery = z.object({ groupBy: z.enum(["day", "agent", "model"]).default("day"), from: isoDate.optional(), to: isoDate.optional() });
 const resumeBody = z.object({ unsafe: z.enum(["retry", "skip"]).optional() });
+const forkBody = z.object({
+  atSeq: z.number().int().min(1).optional(),
+  model: z.string().regex(/^[A-Za-z0-9_.-]+\/[^\s]{1,200}$/, 'use "provider/model"').optional(),
+  instructions: z.string().max(20_000).optional(),
+  label: z.string().regex(/^[A-Za-z0-9_.-]{1,40}$/, "letters, digits and _ . - (max 40)").optional(),
+});
 const decideBody = z.object({ approved: z.boolean(), note: z.string().max(2000).optional() });
 const listQuery = z.object({
   status: z.enum(["running", "completed", "failed", "paused", "waiting"]).optional(),
@@ -125,6 +131,26 @@ export function createApi(opts: ApiOptions): Hono<Env> {
     return c.json(await kipora.verify(c.req.param("id")));
   });
 
+  // ---------- time travel ----------
+  app.get("/runs/:id/timeline", need("runs:read"), async (c) => {
+    await runOr404(c.req.param("id"));
+    return c.json(await kipora.timeline(c.req.param("id")));
+  });
+
+  app.post("/runs/:id/fork", need("runs:write"), async (c) => {
+    await runOr404(c.req.param("id"));
+    const body = await parse(c, forkBody, true);
+    return c.json(await kipora.fork(c.req.param("id"), body), 201);
+  });
+
+  // A self-contained copy to archive or give to an auditor: `pnpm ledger:verify run.json`.
+  app.get("/runs/:id/export", need("runs:read"), async (c) => {
+    const id = c.req.param("id");
+    await runOr404(id);
+    c.header("Content-Disposition", `attachment; filename="${id.replace(/[^\w.-]/g, "_")}.json"`);
+    return c.json(await kipora.exportRun(id));
+  });
+
   app.post("/runs/:id/resume", need("runs:write"), async (c) => {
     await runOr404(c.req.param("id"));
     const body = await parse(c, resumeBody, true);
@@ -165,6 +191,7 @@ export function createApi(opts: ApiOptions): Hono<Env> {
     if (err instanceof HttpError) return c.json({ error: codeFor(err.status), message: err.message }, err.status);
     if (err instanceof RunLockedError) return c.json({ error: "conflict", message: err.message }, 409);
     if (err instanceof ApprovalError || err instanceof SignalError) return c.json({ error: "conflict", message: err.message }, 409);
+    if (err instanceof ForkError) return c.json({ error: "bad_request", message: err.message }, 400);
     (opts.onError ?? console.error)(err);
     return c.json({ error: "internal", message: "Internal error" }, 500);
   });

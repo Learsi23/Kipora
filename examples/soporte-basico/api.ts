@@ -9,12 +9,14 @@
  * KIPORA_PG_URL (Postgres en lugar de SQLite), KIPORA_WEBHOOK_URL y KIPORA_WEBHOOK_FORMAT ("json" o "slack"),
  * KIPORA_PUBLIC_URL (para que el aviso incluya el enlace para decidir),
  * KIPORA_WEB_HOSTS (dominios que el agente puede leer, separados por comas: "midominio.com,*.midominio.com"),
- * KIPORA_ENCRYPTION_KEYS (cifra el ledger y los runs; créala con `pnpm enc:key`).
+ * KIPORA_ENCRYPTION_KEYS (cifra el ledger y los runs; créala con `pnpm enc:key`),
+ * KIPORA_SIGNING_KEY (firma Ed25519 del ledger al final de cada ejecución; créala con `pnpm sign:key`)
+ * y KIPORA_VERIFY_KEYS (claves públicas antiguas, tras rotar).
  *
  * Panel web: http://127.0.0.1:4320/panel (pide una clave de API).
  */
 import { Kipora, consoleNotifier, webhookNotifier, type Notifier } from "@kipora/core";
-import { encryptedStore, parseEncryptionKeys, type Store } from "@kipora/ledger";
+import { encryptedStore, parseEncryptionKeys, parseSigningKey, type Store } from "@kipora/ledger";
 import { router, startPriceUpdates } from "@kipora/models";
 import { parseApiKeys, startServer } from "@kipora/server";
 import { sqliteStore } from "@kipora/store-sqlite";
@@ -41,9 +43,12 @@ if (process.env.KIPORA_WEBHOOK_URL) {
 const base: Store = process.env.KIPORA_PG_URL ? postgresStore(process.env.KIPORA_PG_URL) : sqliteStore("kipora.db");
 const cifrado = !!process.env.KIPORA_ENCRYPTION_KEYS;
 const store = cifrado ? encryptedStore(base, parseEncryptionKeys(process.env.KIPORA_ENCRYPTION_KEYS)) : base;
+const firma = process.env.KIPORA_SIGNING_KEY ? parseSigningKey(process.env.KIPORA_SIGNING_KEY) : undefined;
 const kipora = new Kipora({
   store,
   providers,
+  signer: firma,
+  verifyKeys: process.env.KIPORA_VERIFY_KEYS,
   notifiers,
   workflows: [seguimientoPedido],
   agents: [crearAgenteSoporte(router({ tiers, timeoutMs: 120_000 }), {
@@ -54,7 +59,7 @@ const kipora = new Kipora({
 
 const port = Number(process.env.KIPORA_API_PORT ?? 4320);
 await startServer({ kipora, keys, port });
-console.log(`Kipora API en http://127.0.0.1:${port} · modelos ${tiers.join(" → ")} · ledger ${process.env.KIPORA_PG_URL ? "Postgres" : "SQLite"}${cifrado ? " cifrado" : ""}`);
+console.log(`Kipora API en http://127.0.0.1:${port} · modelos ${tiers.join(" → ")} · ledger ${process.env.KIPORA_PG_URL ? "Postgres" : "SQLite"}${cifrado ? " cifrado" : ""}${firma ? ` y firmado (clave ${firma.keyId})` : ""}`);
 console.log(`Panel: http://127.0.0.1:${port}/panel`);
 console.log(`Precios: ${precios.catalog().size} modelos, de ${precios.catalog().updatedAt.slice(0, 10)}`);
 console.log(`Claves cargadas: ${keys.map((k) => `${k.name} [${k.scopes.join(", ")}]`).join(" · ")}`);

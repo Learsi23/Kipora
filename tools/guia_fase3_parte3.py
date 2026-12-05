@@ -162,6 +162,9 @@ pnpm eval --bench local/qwen2.5:14b,gemini/gemini-2.5-flash,openai/gpt-5-mini   
     if BENCH.exists():
         P("Con tres modelos locales (gratis), cada caso dos veces:")
         g.code(BENCH.read_text(encoding="utf-8").strip())
+        g.why("Los modelos pequeños son más rápidos, pero no llegan al 85 % de aciertos que pide la puerta. Por eso qwen2.5:14b sale "
+              "como el mejor, el más barato y el más rápido <b>de los que aprueban</b>: un modelo rápido que falla no cuenta.",
+              "Cómo leerlo")
 
     # =================================================================
     H1("7. Si algo falla")
@@ -182,8 +185,8 @@ pnpm eval --bench local/qwen2.5:14b,gemini/gemini-2.5-flash,openai/gpt-5-mini   
         ["1", "Conversaciones · bases de conocimiento (RAG) · memoria por cliente", "<b>Hecho</b>"],
         ["2", "Evaluaciones: casos, comprobaciones, juez, comparar y la puerta", "<b>Hecho</b>"],
         ["3", "Todos los proveedores · precios al día · el más barato y el mejor", "<b>Hecho</b> (esta guía)"],
-        ["4", "Depurador «viaje en el tiempo» y replay sobre el ledger", "Siguiente"],
-        ["5", "MCP, sandbox de código, firma del ledger e interfaz web completa", "Pendiente"],
+        ["4", "Depurador «viaje en el tiempo» y bifurcaciones sobre el ledger", "<b>Hecho</b> (guía de las partes 4 y 5)"],
+        ["5", "MCP, sandbox de código, firma del ledger e inspector web", "<b>Hecho</b> (guía de las partes 4 y 5)"],
     ], [1.3, 11.7, 4.0])
 
     g.build(out, "Kipora · Fase 3 · Parte 3", "Proveedores de la nube, precios al día y elegir modelo")

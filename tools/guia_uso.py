@@ -471,6 +471,22 @@ gate(otro, { baseline: base, required: ["seguridad"] });     // { ok, reasons }'
         "Cada caso es un run normal (en el ledger, con su coste). El juez LLM (" + C("judge") + ") puntúa tono y exactitud; su coste va aparte.",
     ])
 
+    H2("7.10 Viajar en el tiempo, MCP, código y firma")
+    g.code('''const t = await kipora.timeline(runId);                       // pasos + conversación en cada punto
+const rama = await kipora.fork(runId, { atSeq: 5, model: "ollama/llama3.1:8b", label: "llama" });
+
+const fs = McpClient.stdio({ command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "C:/docs"] });
+agent({ ..., tools: [...await mcpTools(fs, { prefix: "fs", include: ["read_file"] }), codeTool()] });
+
+new Kipora({ ..., signer: parseSigningKey(process.env.KIPORA_SIGNING_KEY) });   // firma al final de cada ejecución''', "Fase 3, partes 4 y 5")
+    g.bullets([
+        "En el panel, el id de un run abre el <b>inspector</b>: deslizador por los pasos, conversación en ese punto, bifurcar, firma y export.",
+        "Bifurcar reutiliza lo ya hecho (sin llamadas ni herramientas repetidas) y sigue con otro modelo u otras instrucciones. El original no se toca.",
+        "Las herramientas MCP son " + C("untrusted") + " y " + C("unsafe") + " por defecto, y el servidor no hereda tus variables de entorno.",
+        C("codeTool()") + ": JavaScript en un proceso aislado (sin red ni ficheros, con límites). Para código de gente que no conoces: " + C("runtime: \"docker\"") + ".",
+        C("pnpm sign:key") + " crea la clave de firma; " + C("pnpm ledger:verify run.json --keys ...") + " comprueba un export sin servidor.",
+    ])
+
     # =================================================================
     H1("10. Preguntas frecuentes")
     faq = [
@@ -518,6 +534,10 @@ gate(otro, { baseline: base, required: ["seguridad"] });     // { ok, reasons }'
         [C("kipora.costReport({ groupBy })"), "Gasto por día, agente o modelo."],
         [C("kipora.run(agente, entrada, { threadId?, resourceId? })"), "Conversación y cliente del run."],
         [C("knowledgeBase({ name, embedder, store, trust? })"), "Base de conocimiento: " + C("add · search · remove · count") + "."],
+        [C("kipora.timeline(id)") + " · " + C("kipora.fork(id, { atSeq?, model?, instructions? })"), "Viaje en el tiempo y ramas."],
+        [C("mcpTools(McpClient.stdio({...}) | McpClient.http({...}), opts)"), "Herramientas de un servidor MCP."],
+        [C("codeTool(opts)") + " · " + C("runCode(code, input, opts)"), "Ejecutar JavaScript en un sandbox."],
+        [C("signer: parseSigningKey(...)") + " · " + C("kipora.verify(id)") + " · " + C("kipora.exportRun(id)"), "Firma Ed25519, verificación y export."],
         [C("openaiEmbedder({ baseURL, model })") + " · " + C("mockEmbedder()"), "Modelos de embeddings."],
         [C("sqliteVectorStore(ruta)") + " · " + C("PostgresVectorStore(url)") + " · " + C("encryptedVectorStore"), "Dónde se guardan los vectores."],
         [C("memory: { lastMessages?, recall?: { kb, k?, minScore?, perResource? } }"), "Memoria de un agente."],

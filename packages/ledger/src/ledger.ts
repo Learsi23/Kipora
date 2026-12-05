@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { GENESIS, computeHash } from "./hash.ts";
 import { redact } from "./redact.ts";
+import { signHead, type Signer } from "./sign.ts";
 import type { EventType, KiporaEvent, Store } from "./types.ts";
 
 export interface VerifyResult {
@@ -50,6 +51,19 @@ export class Ledger {
       prev = e.hash;
     }
     return { ok: true, events: events.length };
+  }
+
+  /** Last event of the run: { seq, hash } ({ 0, "GENESIS" } if it has none). */
+  async headOf(runId: string): Promise<{ seq: number; hash: string }> {
+    return this.head(runId);
+  }
+
+  /** Signs the current head of the run with a key that is not in the database (appends a "run.signed" event). */
+  async sign(runId: string, signer: Signer): Promise<KiporaEvent | undefined> {
+    this.forget(runId); // read the real head from the store
+    const head = await this.head(runId);
+    if (!head.seq) return undefined;
+    return this.append(runId, "run.signed", signHead(runId, head, signer));
   }
 
   /** Forgets a run's cached head (on resume it is read again from the database). */

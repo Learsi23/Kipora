@@ -54,6 +54,8 @@ export interface Tool<I = any, O = unknown> {
   name: string;
   description: string;
   input: z.ZodType<I>;
+  /** JSON Schema given to the model instead of the one derived from `input` (MCP tools keep the server's own). */
+  jsonSchema?: Record<string, unknown>;
   effect: Effect;
   policy?: ToolPolicy<I>;
   /**
@@ -104,6 +106,6 @@ export function tool<S extends z.ZodType, O>(def: {
 
 /** Converts the tool to the format models understand (JSON Schema of the arguments). */
 export function toToolSpec(t: Tool): ToolSpec {
-  const { $schema: _ignored, ...parameters } = z.toJSONSchema(t.input) as Record<string, unknown>;
+  const { $schema: _ignored, ...parameters } = (t.jsonSchema ?? z.toJSONSchema(t.input)) as Record<string, unknown>;
   return { name: t.name, description: t.description, parameters };
 }

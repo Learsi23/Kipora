@@ -175,3 +175,30 @@ describe("HTTP API: workflows, costs and panel", () => {
     expect((await call("GET", "/runs")).status).toBe(401); // the data still needs a key
   });
 });
+
+describe("HTTP API: time travel, fork and export", () => {
+  it("serves the timeline, forks from a step and exports a verifiable bundle", async () => {
+    const { call, pagos } = setup([say("hola"), say("hola otra vez")]);
+    const run = await call("POST", "/runs", admin.key, { agent: "soporte", input: "hola" });
+    const id = run.body.id as string;
+
+    const t = await call("GET", `/runs/${id}/timeline`, reader.key);
+    expect(t.status).toBe(200);
+    expect(t.body.steps[0]).toMatchObject({ kind: "start", forkable: true, message: { role: "user", content: "hola" } });
+
+    expect((await call("POST", `/runs/${id}/fork`, reader.key, {})).status).toBe(403);
+    expect((await call("POST", `/runs/${id}/fork`, admin.key, { atSeq: 2 })).body).toMatchObject({ error: "bad_request" });
+    expect((await call("POST", `/runs/${id}/fork`, admin.key, { model: "no slash" })).status).toBe(400);
+    expect((await call("POST", `/runs/${id}/fork`, admin.key, { model: "zz/x" })).status).toBe(400); // unknown provider
+    const f = await call("POST", `/runs/${id}/fork`, admin.key, { label: "otra", instructions: "Sé breve." });
+    expect(f).toMatchObject({ status: 201, body: { status: "completed", output: "hola otra vez" } });
+    expect((await call("GET", `/runs/${f.body.id}`, admin.key)).body.status).toBe("completed");
+
+    const ex = await call("GET", `/runs/${id}/export`, reader.key);
+    expect(ex.headers.get("content-disposition")).toMatch(/attachment; filename="run_/);
+    expect(ex.body).toMatchObject({ format: "kipora-run/1", run: { id } });
+    const v = await call("GET", `/runs/${id}/verify`, reader.key);
+    expect(v.body).toMatchObject({ ok: true, signatures: { count: 0, valid: true } });
+    expect(pagos).toEqual([]);
+  });
+});

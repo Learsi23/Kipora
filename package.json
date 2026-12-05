@@ -23,6 +23,8 @@
     "api": "pnpm --filter soporte-basico api",
     "api:key": "tsx packages/server/src/keygen-cli.ts",
     "enc:key": "tsx packages/ledger/src/enc-key-cli.ts",
+    "sign:key": "tsx packages/ledger/src/sign-key-cli.ts",
+    "ledger:verify": "tsx --env-file-if-exists=.env packages/ledger/src/verify-cli.ts",
     "models": "tsx --env-file-if-exists=.env packages/models/src/models-cli.ts"
   },
   "engines": {

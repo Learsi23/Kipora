@@ -25,6 +25,7 @@ export const CLEAR_FIELDS = new Set([
   "taintedBy", "rejected", "costUsd", "tokensIn", "tokensOut", "latencyMs", "code", "previousStatus", "decision", "by",
   "notifier", "agent", "workflow", "privacy", "name", "until", "attempt", "final", "childRunId", "status", "parent",
   "rateLimited", "deniedBy", "skippedByHuman", "retry", "unsafe", "signal",
+  "upToSeq", "signedHash", "signedAt", "keyId", "signature",
 ]);
 
 const PREFIX = "kenc1";
