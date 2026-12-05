@@ -159,6 +159,27 @@ describe.skipIf(!available)("Kipora on Postgres", () => {
     expect((await k2.verify(r1.id)).ok).toBe(true);
   });
 
+  it("approval: one instance pauses, listRuns/pendingApprovals see it, another instance decides", async () => {
+    const pagos: number[] = [];
+    const reembolsar = tool({
+      name: "reembolsar", description: "Devuelve dinero", input: z.object({ monto: z.number() }), effect: "unsafe",
+      policy: { approval: true }, run: ({ monto }) => void pagos.push(monto),
+    });
+    const name = `aprobador_${crypto.randomUUID().slice(0, 8)}`;
+    const def2 = agent({ name, instructions: "", tools: [reembolsar], model: router({ tiers: ["m/x"] }) });
+    const kA = new Kipora({ store: newStore(), providers: [mockProvider({ id: "m", script: [callTool("reembolsar", { monto: 30 })] })], agents: [def2] });
+    const r1 = await kA.run(name, "devuélveme 30");
+    expect(r1.status).toBe("paused");
+
+    const storeB = newStore();
+    expect((await storeB.listRuns({ status: "paused", agent: name })).map((r) => r.id)).toEqual([r1.id]);
+    const kB = new Kipora({ store: storeB, providers: [mockProvider({ id: "m", script: [say("hecho")] })], agents: [def2] });
+    expect((await kB.pendingApprovals({ agent: name })).map((p) => p.stepKey)).toEqual(["tool:0:0"]);
+    expect(await kB.decide(r1.id, "tool:0:0", { approved: true, by: "ana" })).toMatchObject({ status: "completed", output: "hecho" });
+    expect(pagos).toEqual([30]);
+    expect((await kB.verify(r1.id)).ok).toBe(true);
+  });
+
   it("two instances resuming the same run at once: one wins, the other gets RunLockedError", async () => {
     const llm0 = mockProvider({ id: "m", script: [{ throw: "down" }] });
     const r0 = await new Kipora({ store: newStore(), providers: [llm0], agents: [def] }).run("soporte", "hola");

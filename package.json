@@ -15,7 +15,9 @@
     "guides": "python tools/build_guides.py .",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
-    "db:migrate": "tsx --env-file-if-exists=.env packages/store-postgres/src/migrate-cli.ts"
+    "db:migrate": "tsx --env-file-if-exists=.env packages/store-postgres/src/migrate-cli.ts",
+    "api": "pnpm --filter soporte-basico api",
+    "api:key": "tsx packages/server/src/keygen-cli.ts"
   },
   "engines": {
     "node": ">=22.5"

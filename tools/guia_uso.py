@@ -10,7 +10,7 @@ def build(root: Path, out: Path):
 
     g.cover("Kipora",
             "Guía de uso: para qué sirve,<br/>cómo se usa y dónde",
-            "Agentes de IA que recuerdan cada paso, controlan el gasto<br/>y protegen tus datos · Fase 1",
+            "Agentes de IA que recuerdan cada paso, controlan el gasto<br/>y protegen tus datos · Fase 1 y Fase 2 (parte 1)",
             "Para usarlo en tus propios sistemas")
 
     # =================================================================
@@ -293,13 +293,47 @@ const colgados = store.raw.prepare(
 ).all() as { id: string }[];
 for (const { id } of colgados) await kipora.resume(id);''')
 
+    H2("7.3 Aprobar acciones antes de que ocurran")
+    P("Marca con " + C("approval") + " las herramientas que un humano debe revisar. El run se detiene, te avisa, y espera:")
+    g.code('''const enviarEmail = tool({
+  name: "enviar_email",
+  ...
+  effect: "unsafe",
+  policy: { approval: true },                          // siempre
+  // policy: { approval: (a) => a.monto > 50 },        // o solo a partir de 50 €
+  run: ...,
+});
+
+const kipora = new Kipora({
+  store, providers, agents,
+  notifiers: [webhookNotifier({ url: process.env.KIPORA_WEBHOOK_URL!, format: "slack" })],
+});
+
+const r = await kipora.run("soporte", "...");
+// r.status === "paused", r.pause = { reason: "approval_required", tool, stepKey, args }
+
+await kipora.pendingApprovals();                                    // todo lo que espera
+await kipora.decide(r.id, r.pause!.stepKey, { approved: true, by: "ana" });
+await kipora.decide(r.id, r.pause!.stepKey, { approved: false, by: "ana", note: "el monto no cuadra" });''', "Aprobación humana")
+    g.bullets([
+        "Si apruebas, la herramienta se ejecuta y el run continúa. Si rechazas, no se ejecuta y el modelo recibe tu nota.",
+        "Una nota útil («consulta primero el pedido») hace que el modelo prepare una versión mejor y vuelva a pedir permiso.",
+        "Puede esperar todo lo que haga falta: la pausa está en la base de datos. Otro proceso u otro servidor puede decidir.",
+        "Todo queda en el ledger: quién pidió, a quién se avisó, quién decidió, cuándo y por qué.",
+    ])
+    g.tip("¿Qué herramientas aprobar? Las que mueven dinero, envían algo a un cliente o borran datos. Empieza aprobándolo todo y relaja "
+          "con reglas (" + C("(a) => a.monto > 50") + ") cuando veas que el agente acierta.")
+
     # =================================================================
     H1("8. Usarlo desde C# (LoRA Studio y otros)")
-    P("Arranca el servidor de ejemplo y llámalo con " + C("HttpClient") + ". " + C("JsonContent") + " envía UTF-8, así que los acentos llegan bien.")
-    g.code("pnpm --filter soporte-basico servidor\n# Kipora escuchando en http://127.0.0.1:4310", "PowerShell")
+    P("Usa la <b>API HTTP</b> (" + C("@kipora/server") + "): cada petición lleva una clave en " + C("Authorization: Bearer ...") + ". "
+      "Crea una clave para LoRA Studio con solo los permisos que necesita y guárdala en una variable de entorno de esa aplicación.")
+    g.code("pnpm api:key lora-studio runs:read runs:write    # pega la entrada en KIPORA_API_KEYS de .env\npnpm api\n# Kipora API en http://127.0.0.1:4320", "PowerShell")
     g.code('''using System.Net.Http.Json;
 
-var http = new HttpClient { BaseAddress = new Uri("http://127.0.0.1:4310"), Timeout = TimeSpan.FromMinutes(3) };
+var http = new HttpClient { BaseAddress = new Uri("http://127.0.0.1:4320"), Timeout = TimeSpan.FromMinutes(3) };
+http.DefaultRequestHeaders.Authorization =
+    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", Environment.GetEnvironmentVariable("KIPORA_API_KEY"));
 
 var resp = await http.PostAsJsonAsync("/runs", new { agent = "soporte", input = "¿Dónde está mi pedido 1234?" });
 var run = await resp.Content.ReadFromJsonAsync<KiporaRun>();
@@ -318,9 +352,13 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         [C("GET /runs/{id}/events"), "El ledger completo del run."],
         [C("GET /runs/{id}/verify"), "Comprueba la cadena de hashes."],
         [C("POST /runs/{id}/resume") + " " + C('{ unsafe? }'), "Reanuda un run."],
+        [C("GET /runs?status=paused"), "Lista runs (filtros: status, agent, limit)."],
+        [C("GET /approvals"), "Acciones esperando a un humano."],
+        [C("POST /runs/{id}/approvals/{stepKey}") + " " + C('{ approved, note? }'), "Aprueba o rechaza (permiso " + C("approvals:decide") + ")."],
     ], [6.5, 10.5])
-    g.warn("El servidor de ejemplo <b>no tiene autenticación</b> y solo escucha en " + C("127.0.0.1") + ". No lo expongas a internet ni a "
-           "tu red hasta la Fase 2 (claves de acceso y roles).")
+    g.warn(["La API solo escucha en " + C("127.0.0.1") + ". Para usarla desde otra máquina, ponla detrás de un proxy con <b>HTTPS</b> "
+            "(Caddy, nginx): las claves nunca deben viajar por HTTP plano.",
+            "El servidor de la Fase 1 (" + C("pnpm --filter soporte-basico servidor") + ", puerto 4310) sigue sin autenticación: úsalo solo para pruebas."])
 
     # =================================================================
     H1("9. Seguridad: lo que ya hace y lo que debes hacer tú")
@@ -332,6 +370,8 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         ["Políticas " + C("maxPerRun") + ", " + C("args") + " y " + C("rateLimit") + ".", "Poner límites a todo lo que mueva dinero o datos, o cueste por uso."],
         ["Presupuesto, máximo de pasos, bucles.", "Configurar precios reales y presupuestos con margen."],
         ["Nunca repite a ciegas una acción " + C("unsafe") + ".", "Marcar como " + C("unsafe") + " todo lo que no se pueda deshacer."],
+        ["Pausa hasta que un humano apruebe (" + C("approval") + ").", "Pedir aprobación para todo lo que mueva dinero o llegue a un cliente."],
+        ["API con claves (solo se guarda el hash) y permisos.", "Una clave por persona o aplicación, con los permisos mínimos; HTTPS si sale de tu PC."],
         [C("local-only") + " para datos sensibles.", "Decidir qué agentes tratan datos personales."],
         ["Ledger solo-añadir y verificable.", "Hacer copias de seguridad de " + C("kipora.db") + "."],
     ], [8.5, 8.5])
@@ -357,7 +397,7 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
          "con qwen2.5:14b). Kipora reintenta una vez, recupera llamadas escritas como texto y, si sigue fallando, escala o marca el run como " + C("failed") +
          ". Nunca entrega basura como respuesta. Para más fiabilidad, añade un nivel en la nube."),
         ("¿El agente puede hacer cosas que no le pedí?", "Sí: en las pruebas, el modelo envió un email que el cliente no había pedido. Las instrucciones "
-         "ayudan pero no garantizan nada. Protege las herramientas " + C("unsafe") + " con políticas (" + C("maxPerRun") + ", " + C("args") + "); en la Fase 2 llega la aprobación humana."),
+         "ayudan pero no garantizan nada. Protege las herramientas " + C("unsafe") + " con políticas (" + C("maxPerRun") + ", " + C("args") + ") y, sobre todo, con " + C("approval: true") + ": así el email no sale sin que una persona lo vea."),
         ("¿Cómo pruebo con Claude de verdad?", "Pon tu clave en " + C(".env") + " (" + C("ANTHROPIC_API_KEY=...") + ") y ejecuta " + C("pnpm test:live") + ". "
          "Hace una consulta real con Claude Haiku 5.5 (cuesta una fracción de céntimo). " + C("pnpm test") + " nunca gasta dinero."),
         ("¿Necesito Docker?", "Solo para Postgres. Con SQLite no hace falta nada más que Node."),
@@ -381,10 +421,16 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         [C("kipora.run(agente, entrada)"), "Ejecuta."],
         [C("kipora.resume(id, { unsafe? })"), "Reanuda."],
         [C("kipora.getRun(id)") + " · " + C("kipora.events(id)") + " · " + C("kipora.verify(id)"), "Consulta y verifica."],
+        [C("kipora.decide(id, stepKey, { approved, by, note? })"), "Aprueba o rechaza una acción en pausa."],
+        [C("kipora.pendingApprovals()"), "Lo que espera a un humano."],
+        [C("consoleNotifier()") + " · " + C("webhookNotifier({ url, format? })"), "Avisos (en " + C("notifiers: [...]") + ")."],
+        [C("startServer({ kipora, keys, port? })") + " · " + C("parseApiKeys(json)"), "API HTTP con claves."],
     ], [9.5, 7.5])
     g.table([
         ["Comando", "Qué hace"],
-        [C("pnpm test"), "Ejecuta los 66 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
+        [C("pnpm test"), "Ejecuta los 86 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
+        [C("pnpm api:key nombre [permisos]"), "Crea una clave de API (se muestra una sola vez)."],
+        [C("pnpm api"), "API HTTP del ejemplo de soporte, con aprobación de emails (puerto 4320)."],
         [C("pnpm test:live"), "Prueba real con Claude (necesita " + C("ANTHROPIC_API_KEY") + ")."],
         [C("pnpm build"), "Compila los paquetes a " + C("packages/*/dist") + "."],
         [C("pnpm db:up") + " / " + C("pnpm db:down"), "Arranca / para Postgres en Docker."],

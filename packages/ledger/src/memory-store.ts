@@ -1,4 +1,4 @@
-import { LocalRunLocks, type KiporaEvent, type RunLock, type RunRecord, type Store } from "./types.ts";
+import { LocalRunLocks, clampLimit, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "./types.ts";
 
 /** In-memory store: for tests and prototypes. Everything is lost when the process exits. */
 export class MemoryStore implements Store {
@@ -45,6 +45,14 @@ export class MemoryStore implements Store {
       for (const e of list) if (e.type === "tool.called" && e.payload.tool === tool && e.at >= since) n++;
     }
     return n;
+  }
+
+  async listRuns(filter: ListRunsFilter = {}): Promise<RunRecord[]> {
+    return [...this.runs.values()]
+      .filter((r) => (!filter.status || r.status === filter.status) && (!filter.agent || r.agent === filter.agent))
+      .reverse()
+      .slice(0, clampLimit(filter.limit))
+      .map((r) => structuredClone(r));
   }
 
   /** Ids of every stored run (in creation order). */

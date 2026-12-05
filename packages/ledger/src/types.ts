@@ -21,6 +21,11 @@ export type EventType =
   | "tool.completed"
   | "tool.failed"
   | "tool.blocked"
+  | "approval.requested"
+  | "approval.granted"
+  | "approval.denied"
+  | "notification.sent"
+  | "notification.failed"
   | "budget.exceeded";
 
 export interface KiporaEvent {
@@ -70,6 +75,19 @@ export interface Store {
    * (ISO string). Used by the rateLimit tool policy; without it Kipora counts in-process only.
    */
   countToolCalls?(tool: string, since: string): Promise<number>;
+  /** Optional: runs, newest first. Used to list pending approvals and by the HTTP API. */
+  listRuns?(filter?: ListRunsFilter): Promise<RunRecord[]>;
+}
+
+export interface ListRunsFilter {
+  status?: RunStatus;
+  agent?: string;
+  /** Default 50, maximum 500. */
+  limit?: number;
+}
+
+export function clampLimit(limit?: number): number {
+  return Math.min(Math.max(Math.trunc(limit ?? 50), 1), 500);
 }
 
 export interface RunLock {

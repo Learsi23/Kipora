@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Genera las dos guías PDF de Kipora.   Uso: python tools/build_guides.py <carpeta de Kipora>"""
+"""Genera las guías PDF de Kipora.   Uso: python tools/build_guides.py <carpeta de Kipora>"""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import guia_construccion, guia_uso
+import guia_construccion, guia_fase2, guia_uso
 
 root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 guia_construccion.build(root, root / "docs" / "Kipora_Fase1_Guia_Construccion.pdf")
+guia_fase2.build(root, root / "docs" / "Kipora_Fase2_Parte1_Guia_Construccion.pdf")
 guia_uso.build(root, root / "docs" / "Kipora_Guia_de_Uso.pdf")

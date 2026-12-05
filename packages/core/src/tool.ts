@@ -29,6 +29,12 @@ export interface ToolPolicy<I> {
   rateLimit?: string;
   /** Rule on the arguments. Return true to allow, or a string with the reason for blocking. */
   args?: (args: I) => true | string;
+  /**
+   * Human approval before running. `true`: always. A function: only when it returns true
+   * (for example `(a) => a.monto > 50`). The run pauses with reason "approval_required"
+   * until someone calls kipora.decide(); the notifiers are told.
+   */
+  approval?: boolean | ((args: I) => boolean);
 }
 
 export interface Tool<I = any, O = unknown> {

@@ -1,0 +1,123 @@
+/** HTTP API tests through app.request(): no port is opened. */
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { MemoryStore } from "@kipora/ledger";
+import { callTool, mockProvider, router, say } from "@kipora/models";
+import { Kipora, agent, tool } from "@kipora/core";
+import { createApi, findApiKey, generateApiKey, parseApiKeys } from "../src/index.ts";
+
+const admin = generateApiKey("admin");
+const reader = generateApiKey("dashboard", ["runs:read"]);
+const ana = generateApiKey("ana", ["runs:read", "approvals:decide"]);
+
+function setup(script: Parameters<typeof mockProvider>[0]["script"]) {
+  const pagos: number[] = [];
+  const reembolsar = tool({
+    name: "reembolsar",
+    description: "Devuelve dinero",
+    input: z.object({ monto: z.number() }),
+    effect: "unsafe",
+    policy: { approval: true },
+    run: ({ monto }) => void pagos.push(monto),
+  });
+  const kipora = new Kipora({
+    store: new MemoryStore(),
+    providers: [mockProvider({ id: "m", script })],
+    agents: [agent({ name: "soporte", instructions: "", tools: [reembolsar], model: router({ tiers: ["m/x"] }) })],
+  });
+  const app = createApi({ kipora, keys: [admin.entry, reader.entry, ana.entry], onError: () => {} });
+  const call = async (method: string, path: string, key?: string, body?: unknown) => {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (key) headers.authorization = `Bearer ${key}`;
+    const res = await app.request(path, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
+    return { status: res.status, body: await res.json() as any, headers: res.headers };
+  };
+  return { call, pagos, kipora };
+}
+
+describe("HTTP API: auth", () => {
+  it("/health is public; everything else needs a valid Bearer key", async () => {
+    const { call } = setup([]);
+    expect((await call("GET", "/health")).status).toBe(200);
+    expect((await call("GET", "/runs")).status).toBe(401);
+    const bad = await call("GET", "/runs", "kip_not-a-real-key");
+    expect(bad).toMatchObject({ status: 401, body: { error: "unauthorized" } });
+    expect((await call("GET", "/runs", admin.key)).status).toBe(200);
+  });
+
+  it("scopes are enforced (403)", async () => {
+    const { call } = setup([say("hola")]);
+    const r = await call("POST", "/runs", reader.key, { agent: "soporte", input: "hola" });
+    expect(r).toMatchObject({ status: 403, body: { error: "forbidden" } });
+    expect(r.body.message).toMatch(/runs:write/);
+  });
+
+  it("sends security headers", async () => {
+    const { call } = setup([]);
+    const r = await call("GET", "/health");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+});
+
+describe("HTTP API: runs and approvals", () => {
+  it("full flow: run → paused → pending approval → decide (by = key name) → completed", async () => {
+    const { call, pagos } = setup([callTool("reembolsar", { monto: 30 }), say("Reembolso hecho")]);
+
+    const started = await call("POST", "/runs", admin.key, { agent: "soporte", input: "devuélveme 30" });
+    expect(started.status).toBe(201);
+    expect(started.body).toMatchObject({ status: "paused", pause: { reason: "approval_required", stepKey: "tool:0:0" } });
+    const id = started.body.id as string;
+
+    const pending = await call("GET", "/approvals", reader.key);
+    expect(pending.body).toEqual([expect.objectContaining({ runId: id, tool: "reembolsar", args: { monto: 30 } })]);
+
+    const decided = await call("POST", `/runs/${id}/approvals/${encodeURIComponent("tool:0:0")}`, ana.key, { approved: true, note: "ok, cliente VIP" });
+    expect(decided).toMatchObject({ status: 200, body: { status: "completed", output: "Reembolso hecho" } });
+    expect(pagos).toEqual([30]);
+
+    const events = await call("GET", `/runs/${id}/events`, reader.key);
+    expect(events.body.find((e: any) => e.type === "approval.granted").payload).toEqual({ stepKey: "tool:0:0", by: "ana", note: "ok, cliente VIP" });
+    expect((await call("GET", `/runs/${id}/verify`, reader.key)).body).toMatchObject({ ok: true });
+    expect((await call("GET", "/runs?status=completed", reader.key)).body.map((r: any) => r.id)).toEqual([id]);
+  });
+
+  it("deciding twice is a 409; the `by` field in the body is ignored", async () => {
+    const { call, kipora } = setup([callTool("reembolsar", { monto: 30 }), say("ok")]);
+    const { body } = await call("POST", "/runs", admin.key, { agent: "soporte", input: "x" });
+    const path = `/runs/${body.id}/approvals/tool:0:0`;
+    expect((await call("POST", path, ana.key, { approved: false, by: "someone-else" })).status).toBe(200);
+    expect((await call("POST", path, ana.key, { approved: true })).status).toBe(409);
+    const denied = (await kipora.events(body.id)).find((e) => e.type === "approval.denied");
+    expect(denied?.payload.by).toBe("ana");
+  });
+
+  it("validation and not-found errors are clear JSON", async () => {
+    const { call } = setup([]);
+    expect(await call("POST", "/runs", admin.key, "{not json")).toMatchObject({ status: 400, body: { error: "bad_request" } });
+    expect((await call("POST", "/runs", admin.key, { agent: "soporte" })).body.message).toMatch(/input/);
+    expect((await call("POST", "/runs", admin.key, { agent: "nadie", input: "x" })).status).toBe(404);
+    expect((await call("GET", "/runs/run_nope", admin.key)).status).toBe(404);
+    expect((await call("POST", "/runs/run_nope/approvals/tool:0:0", admin.key, { approved: true })).status).toBe(404);
+    expect((await call("GET", "/runs?limit=9999", admin.key)).status).toBe(400);
+    expect((await call("GET", "/nothing-here", admin.key)).status).toBe(404);
+  });
+});
+
+describe("API keys", () => {
+  it("only the hash is stored, and the key matches it", () => {
+    const k = generateApiKey("x");
+    expect(k.key).toMatch(/^kip_[A-Za-z0-9_-]{43}$/);
+    expect(k.entry.hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(JSON.stringify(k.entry)).not.toContain(k.key);
+    expect(findApiKey([k.entry], k.key)?.name).toBe("x");
+    expect(findApiKey([k.entry], k.key + "x")).toBeUndefined();
+  });
+
+  it("parseApiKeys validates the configuration", () => {
+    expect(parseApiKeys(JSON.stringify([admin.entry]))).toEqual([admin.entry]);
+    expect(() => parseApiKeys("")).toThrow(/No API keys/);
+    expect(() => parseApiKeys("[{")).toThrow(/not valid JSON/);
+    expect(() => parseApiKeys(JSON.stringify([{ ...admin.entry, scopes: ["root"] }]))).toThrow(/scopes/);
+    expect(() => parseApiKeys(JSON.stringify([admin.entry, admin.entry]))).toThrow(/duplicate/);
+  });
+});

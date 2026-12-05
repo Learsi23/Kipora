@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { LocalRunLocks, type KiporaEvent, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
+import { LocalRunLocks, clampLimit, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
 
 /**
  * SQLite store using Node's built-in module (node:sqlite).
@@ -90,13 +90,15 @@ export class SqliteStore implements Store {
 
   async getRun(id: string): Promise<RunRecord | undefined> {
     const row = this.db.prepare("SELECT * FROM runs WHERE id = ?").get(id) as Record<string, any> | undefined;
-    if (!row) return undefined;
-    return {
-      id: row.id, agent: row.agent, status: row.status,
-      input: JSON.parse(row.input), output: row.output == null ? null : JSON.parse(row.output),
-      costUsd: row.cost_usd, tokensIn: row.tokens_in, tokensOut: row.tokens_out,
-      createdAt: row.created_at, updatedAt: row.updated_at,
-    };
+    return row ? toRun(row) : undefined;
+  }
+
+  async listRuns(filter: ListRunsFilter = {}): Promise<RunRecord[]> {
+    const rows = this.db
+      .prepare(`SELECT * FROM runs WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR agent = ?2)
+                ORDER BY created_at DESC, rowid DESC LIMIT ?3`)
+      .all(filter.status ?? null, filter.agent ?? null, clampLimit(filter.limit)) as Record<string, any>[];
+    return rows.map(toRun);
   }
 
   async appendEvent(e: KiporaEvent): Promise<void> {
@@ -128,6 +130,15 @@ export class SqliteStore implements Store {
   close(): void {
     this.db.close();
   }
+}
+
+function toRun(row: Record<string, any>): RunRecord {
+  return {
+    id: row.id, agent: row.agent, status: row.status,
+    input: JSON.parse(row.input), output: row.output == null ? null : JSON.parse(row.output),
+    costUsd: row.cost_usd, tokensIn: row.tokens_in, tokensOut: row.tokens_out,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  };
 }
 
 export function sqliteStore(path?: string): SqliteStore {

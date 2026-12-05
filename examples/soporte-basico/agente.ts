@@ -37,13 +37,16 @@ export const enviarEmail = tool({
   },
 });
 
-export function crearAgenteSoporte(model: RouterConfig) {
+// La misma herramienta, pero un humano debe aprobar cada email antes de enviarlo (Fase 2).
+export const enviarEmailConAprobacion = tool({ ...enviarEmail, policy: { maxPerRun: 1, approval: true } });
+
+export function crearAgenteSoporte(model: RouterConfig, opciones: { aprobarEmails?: boolean } = {}) {
   return agent({
     name: "soporte",
     instructions:
       "Eres el agente de soporte de una tienda online. Responde en español, breve y amable. " +
       "Usa consultar_pedido para saber el estado de un pedido. Solo envía un email si el cliente lo pide.",
-    tools: [consultarPedido, enviarEmail],
+    tools: [consultarPedido, opciones.aprobarEmails ? enviarEmailConAprobacion : enviarEmail],
     model,
     budget: { maxUsd: 0.05, maxSteps: 6 },
   });

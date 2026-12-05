@@ -5,12 +5,14 @@
   "scripts": {
     "demo": "tsx demo-offline.ts",
     "demo:ollama": "tsx --env-file-if-exists=../../.env demo-ollama.ts",
-    "servidor": "tsx --env-file-if-exists=../../.env servidor.ts"
+    "servidor": "tsx --env-file-if-exists=../../.env servidor.ts",
+    "api": "tsx --env-file-if-exists=../../.env api.ts"
   },
   "dependencies": {
     "@kipora/core": "workspace:*",
     "@kipora/ledger": "workspace:*",
     "@kipora/models": "workspace:*",
+    "@kipora/server": "workspace:*",
     "@kipora/store-postgres": "workspace:*",
     "@kipora/store-sqlite": "workspace:*",
     "zod": "^4.6.7"

@@ -1,0 +1,65 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+
+/**
+ * What an API key may do:
+ *  - runs:read          list and read runs, events, ledger verification, pending approvals
+ *  - runs:write         start and resume runs
+ *  - approvals:decide   approve or deny tool calls waiting for a human
+ */
+export const SCOPES = ["runs:read", "runs:write", "approvals:decide"] as const;
+export type Scope = (typeof SCOPES)[number];
+
+export interface ApiKey {
+  /** Who uses the key ("lora-studio", "ana"...). Recorded in the ledger as `by` when deciding. */
+  name: string;
+  /** "sha256:<hex>" of the key. The key itself is never stored. */
+  hash: string;
+  scopes: Scope[];
+}
+
+const apiKeySchema = z.object({
+  name: z.string().regex(/^[a-zA-Z0-9_.@-]{1,64}$/, "letters, digits, _ . @ - (max 64)"),
+  hash: z.string().regex(/^sha256:[0-9a-f]{64}$/, 'must be "sha256:" + 64 hex characters'),
+  scopes: z.array(z.enum(SCOPES)).min(1),
+});
+
+/** Parses KIPORA_API_KEYS (a JSON array of { name, hash, scopes }). Throws a clear error if it is wrong. */
+export function parseApiKeys(json: string | undefined): ApiKey[] {
+  if (!json?.trim()) throw new Error("No API keys configured (KIPORA_API_KEYS is empty). Create one with `pnpm api:key <name>`.");
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new Error("KIPORA_API_KEYS is not valid JSON");
+  }
+  const parsed = z.array(apiKeySchema).min(1).safeParse(raw);
+  if (!parsed.success) throw new Error(`KIPORA_API_KEYS is invalid: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+  const names = new Set<string>();
+  for (const k of parsed.data) {
+    if (names.has(k.name)) throw new Error(`KIPORA_API_KEYS: duplicate key name "${k.name}"`);
+    names.add(k.name);
+  }
+  return parsed.data;
+}
+
+export function hashApiKey(key: string): string {
+  return `sha256:${createHash("sha256").update(key, "utf8").digest("hex")}`;
+}
+
+/** A new random key ("kip_" + 43 characters, 256 bits) and the entry to put in KIPORA_API_KEYS. */
+export function generateApiKey(name: string, scopes: Scope[] = [...SCOPES]): { key: string; entry: ApiKey } {
+  const key = `kip_${randomBytes(32).toString("base64url")}`;
+  return { key, entry: apiKeySchema.parse({ name, hash: hashApiKey(key), scopes }) as ApiKey };
+}
+
+/** Finds the key matching a presented token. Compares every hash in constant time. */
+export function findApiKey(keys: ApiKey[], token: string): ApiKey | undefined {
+  const presented = Buffer.from(hashApiKey(token));
+  let found: ApiKey | undefined;
+  for (const k of keys) {
+    const stored = Buffer.from(k.hash);
+    if (stored.length === presented.length && timingSafeEqual(stored, presented)) found ??= k;
+  }
+  return found;
+}

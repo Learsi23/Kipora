@@ -1,5 +1,5 @@
 import pg from "pg";
-import type { KiporaEvent, RunLock, RunRecord, Store } from "@kipora/ledger";
+import { clampLimit, type KiporaEvent, type ListRunsFilter, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
 import { SCHEMA_SQL, grantsSql } from "./schema.ts";
 
 export { SCHEMA_SQL, grantsSql } from "./schema.ts";
@@ -50,13 +50,16 @@ export class PostgresStore implements Store {
 
   async getRun(id: string): Promise<RunRecord | undefined> {
     const { rows } = await this.pool.query("SELECT * FROM kipora_runs WHERE id = $1", [id]);
-    const r = rows[0];
-    if (!r) return undefined;
-    return {
-      id: r.id, agent: r.agent, status: r.status, input: r.input, output: r.output,
-      costUsd: r.cost_usd, tokensIn: r.tokens_in, tokensOut: r.tokens_out,
-      createdAt: r.created_at, updatedAt: r.updated_at,
-    };
+    return rows[0] ? toRun(rows[0]) : undefined;
+  }
+
+  async listRuns(filter: ListRunsFilter = {}): Promise<RunRecord[]> {
+    const { rows } = await this.pool.query(
+      `SELECT * FROM kipora_runs WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR agent = $2)
+       ORDER BY created_at DESC LIMIT $3`,
+      [filter.status ?? null, filter.agent ?? null, clampLimit(filter.limit)],
+    );
+    return rows.map(toRun);
   }
 
   async appendEvent(e: KiporaEvent): Promise<void> {
@@ -143,6 +146,14 @@ export async function migrate(adminConnection: string, opts: { appRole?: string 
   } finally {
     await client.end();
   }
+}
+
+function toRun(r: any): RunRecord {
+  return {
+    id: r.id, agent: r.agent, status: r.status, input: r.input, output: r.output,
+    costUsd: r.cost_usd, tokensIn: r.tokens_in, tokensOut: r.tokens_out,
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  };
 }
 
 /** node-postgres sends JS values to JSONB columns badly (arrays as Postgres arrays), so we always stringify. */

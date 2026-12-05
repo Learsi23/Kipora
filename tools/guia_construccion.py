@@ -550,7 +550,7 @@ def build(root: Path, out: Path):
         "<b>Políticas</b> (también " + C("rateLimit") + "), <b>presupuestos</b>, detección de <b>bucles</b>, reintentos y <b>66 tests</b> que lo demuestran.",
         "Paquetes <b>compilados</b> listos para publicar y un <b>CI</b> que lo comprueba todo en cada cambio.",
     ])
-    P("Siguiente lectura: la <b>Guía de uso de Kipora</b>, que explica para qué, cómo y dónde usarlo en tus sistemas.", "h3")
+    P("Siguiente lectura: la <b>Guía de la Fase 2, parte 1</b> (aprobación humana y API HTTP), y la <b>Guía de uso</b>.", "h3")
 
     g.build(out, "Kipora · Fase 1 · Guía de construcción", "Cómo construir un framework de agentes durable, paso a paso")
 

@@ -3,12 +3,22 @@ import { Ledger, MemoryStore, type EventType, type KiporaEvent, type RunRecord, 
 import { CallError, ModelRouter, ProviderError, type Candidate, type Message, type ModelProvider, type ModelResponse, type ToolCall } from "@kipora/models";
 import type { AgentDef } from "./agent.ts";
 import { parseRateLimit, toToolSpec, type Tool } from "./tool.ts";
+import type { ApprovalRequest, Notifier } from "./notify.ts";
 
 export interface KiporaOptions {
   agents: AgentDef[];
   providers: ModelProvider[];
   /** Where runs and the ledger are stored. Default: in memory (lost when the process exits). */
   store?: Store;
+  /** Who is told when a run needs a human (Slack, webhook, console...). */
+  notifiers?: Notifier[];
+}
+
+export interface Decision {
+  approved: boolean;
+  /** Who decided (a user, or the API key name). Recorded in the ledger. */
+  by: string;
+  note?: string;
 }
 
 export interface RunResult {
@@ -19,7 +29,7 @@ export interface RunResult {
   tokensIn: number;
   tokensOut: number;
   error?: string;
-  pause?: { reason: string; tool: string; stepKey: string };
+  pause?: { reason: string; tool: string; stepKey: string; args?: unknown };
 }
 
 export interface ResumeOptions {
@@ -40,9 +50,23 @@ export class RunLockedError extends Error {
   }
 }
 
+/** Thrown by decide() when there is no pending approval for that step. */
+export class ApprovalError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ApprovalError";
+  }
+}
+
 /** Internal signal to stop the run without it being an error. */
 class PauseSignal {
-  constructor(readonly reason: string, readonly tool: string, readonly stepKey: string) {}
+  constructor(
+    readonly reason: string,
+    readonly tool: string,
+    readonly stepKey: string,
+    /** The approval.requested event, when this pause has just created it (so notifiers must be told). */
+    readonly newRequest?: KiporaEvent,
+  ) {}
 }
 
 /** Error that ends the run in a controlled way (budget, loop, every model failed...). */
@@ -61,6 +85,10 @@ interface ReplayState {
   done: Map<string, KiporaEvent>;
   /** Tools that were started (tool.called). */
   called: Set<string>;
+  /** stepKey → approval.requested event. */
+  approvalRequested: Map<string, KiporaEvent>;
+  /** stepKey → human decision. */
+  approvals: Map<string, Decision>;
   tier: number;
   costUsd: number;
   tokensIn: number;
@@ -72,6 +100,7 @@ export class Kipora {
   readonly ledger: Ledger;
   readonly router: ModelRouter;
   private agents = new Map<string, AgentDef>();
+  private notifiers: Notifier[];
   /** Fallback for stores without countToolCalls(): call times per tool, this process only. */
   private localToolCalls = new Map<string, string[]>();
 
@@ -79,6 +108,7 @@ export class Kipora {
     this.store = opts.store ?? new MemoryStore();
     this.ledger = new Ledger(this.store);
     this.router = new ModelRouter(opts.providers);
+    this.notifiers = opts.notifiers ?? [];
     for (const a of opts.agents) {
       if (this.agents.has(a.name)) throw new Error(`Duplicate agent: ${a.name}`);
       // Check the configuration at startup, not in the middle of a run.
@@ -128,6 +158,50 @@ export class Kipora {
     } finally {
       await lock.release();
     }
+  }
+
+  /**
+   * Approves or denies a tool call that is waiting for a human, then continues the run.
+   * Denied: the tool does not run and the model is told why.
+   */
+  async decide(runId: string, stepKey: string, decision: Decision): Promise<RunResult> {
+    const by = decision.by?.trim();
+    if (!by) throw new ApprovalError("decide(): `by` is required (who decided)");
+    const run = await this.store.getRun(runId);
+    if (!run) throw new Error(`Run ${runId} does not exist`);
+    const agent = this.getAgent(run.agent);
+    return this.withLock(runId, async () => {
+      const current = (await this.store.getRun(runId))!;
+      this.ledger.forget(runId);
+      const state = this.replayState(await this.ledger.events(runId));
+      if (current.status !== "paused" || !state.approvalRequested.has(stepKey) || state.approvals.has(stepKey)) {
+        throw new ApprovalError(`No pending approval for step "${stepKey}" of run ${runId}`);
+      }
+      const note = decision.note?.trim() || undefined;
+      await this.ledger.append(runId, decision.approved ? "approval.granted" : "approval.denied", { stepKey, by, ...(note ? { note } : {}) });
+      await this.ledger.append(runId, "run.resumed", { previousStatus: current.status, decision: decision.approved ? "approved" : "denied" });
+      await this.store.updateRun(runId, { status: "running" });
+      return this.execute(runId, agent, current.input, {});
+    });
+  }
+
+  /** Tool calls waiting for a human, newest runs first. Needs a store with listRuns(). */
+  async pendingApprovals(filter: { agent?: string; limit?: number } = {}): Promise<ApprovalRequest[]> {
+    if (!this.store.listRuns) throw new Error("This store cannot list runs (listRuns is missing)");
+    const pending: ApprovalRequest[] = [];
+    for (const run of await this.store.listRuns({ status: "paused", ...filter })) {
+      const state = this.replayState(await this.ledger.events(run.id));
+      for (const [stepKey, e] of state.approvalRequested) {
+        if (state.approvals.has(stepKey)) continue;
+        pending.push({ runId: run.id, agent: run.agent, stepKey, tool: String(e.payload.tool), args: e.payload.args, requestedAt: e.at });
+      }
+    }
+    return pending;
+  }
+
+  /** Names of the registered agents. */
+  agentNames(): string[] {
+    return [...this.agents.keys()];
   }
 
   events(runId: string): Promise<KiporaEvent[]> {
@@ -216,7 +290,12 @@ export class Kipora {
       if (err instanceof PauseSignal) {
         await this.ledger.append(runId, "run.paused", { reason: err.reason, tool: err.tool, stepKey: err.stepKey });
         await this.store.updateRun(runId, { status: "paused", ...totals(state) });
-        return { ...this.toResult((await this.store.getRun(runId))!), pause: { reason: err.reason, tool: err.tool, stepKey: err.stepKey } };
+        const request = err.newRequest ?? state.approvalRequested.get(err.stepKey);
+        if (err.newRequest) await this.notify(runId, agent.name, err.newRequest);
+        return {
+          ...this.toResult((await this.store.getRun(runId))!),
+          pause: { reason: err.reason, tool: err.tool, stepKey: err.stepKey, ...(request ? { args: request.payload.args } : {}) },
+        };
       }
       if (err instanceof RunFailure) {
         if (err.code === "budget") {
@@ -346,6 +425,24 @@ export class Kipora {
       }
     }
 
+    // 3b. Human approval. A call that was already started (interrupted) was approved before.
+    const approval = t.policy?.approval;
+    const needsApproval = typeof approval === "function" ? approval(args) : approval === true;
+    if (needsApproval && !interrupted) {
+      const decision = state.approvals.get(stepKey);
+      if (!decision) {
+        if (state.approvalRequested.has(stepKey)) throw new PauseSignal("approval_required", t.name, stepKey);
+        const requested = await this.ledger.append(runId, "approval.requested", { stepKey, tool: t.name, args });
+        state.approvalRequested.set(stepKey, requested);
+        throw new PauseSignal("approval_required", t.name, stepKey, requested);
+      }
+      if (!decision.approved) {
+        return record("tool.blocked",
+          `Denied by a human reviewer (${decision.by})${decision.note ? `: ${decision.note}` : ""}. ` +
+          "Do not try this action again; tell the user it was not approved.", { deniedBy: decision.by });
+      }
+    }
+
     // 4. Was it left half-done in an earlier execution?
     if (interrupted && t.effect === "unsafe") {
       if (opts.unsafe === "skip") {
@@ -368,6 +465,23 @@ export class Kipora {
     }
   }
 
+  /** Tells every notifier; each result is recorded, a failure never breaks the run. */
+  private async notify(runId: string, agent: string, requested: KiporaEvent): Promise<void> {
+    if (!this.notifiers.length) return;
+    const stepKey = String(requested.payload.stepKey);
+    const req: ApprovalRequest = {
+      runId, agent, stepKey, tool: String(requested.payload.tool), args: requested.payload.args, requestedAt: requested.at,
+    };
+    for (const n of this.notifiers) {
+      try {
+        await n.approvalRequested(structuredClone(req));
+        await this.ledger.append(runId, "notification.sent", { notifier: n.name, stepKey });
+      } catch (err) {
+        await this.ledger.append(runId, "notification.failed", { notifier: n.name, stepKey, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  }
+
   private async countToolCalls(tool: string, since: string): Promise<number> {
     if (this.store.countToolCalls) return this.store.countToolCalls(tool, since);
     const recent = (this.localToolCalls.get(tool) ?? []).filter((at) => at >= since);
@@ -377,7 +491,9 @@ export class Kipora {
 
   /** Reads the ledger and rebuilds which steps are done, which model tier we are on and how much was spent. */
   private replayState(events: KiporaEvent[]): ReplayState {
-    const s: ReplayState = { done: new Map(), called: new Set(), tier: 0, costUsd: 0, tokensIn: 0, tokensOut: 0 };
+    const s: ReplayState = {
+      done: new Map(), called: new Set(), approvalRequested: new Map(), approvals: new Map(), tier: 0, costUsd: 0, tokensIn: 0, tokensOut: 0,
+    };
     for (const e of events) {
       const key = e.payload.stepKey as string | undefined;
       switch (e.type) {
@@ -400,6 +516,16 @@ export class Kipora {
         case "tool.failed":
         case "tool.blocked":
           if (key) s.done.set(key, e);
+          break;
+        case "approval.requested":
+          if (key) s.approvalRequested.set(key, e);
+          break;
+        case "approval.granted":
+        case "approval.denied":
+          if (key) s.approvals.set(key, {
+            approved: e.type === "approval.granted", by: String(e.payload.by),
+            ...(e.payload.note ? { note: String(e.payload.note) } : {}),
+          });
           break;
       }
     }
