@@ -1,0 +1,159 @@
+/**
+ * Integration tests against a real Postgres (docker compose up -d && pnpm db:migrate).
+ * Skipped automatically if the database is not reachable.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import pg from "pg";
+import { z } from "zod";
+import { Ledger, type KiporaEvent } from "@kipora/ledger";
+import { callTool, mockProvider, router, say } from "@kipora/models";
+import { Kipora, RunLockedError, agent, tool } from "@kipora/core";
+import { PostgresStore, migrate } from "../src/index.ts";
+
+const APP_URL = process.env.KIPORA_PG_URL ?? "postgres://kipora_app:kipora_app_dev@127.0.0.1:5434/kipora";
+const ADMIN_URL = process.env.KIPORA_PG_ADMIN_URL ?? "postgres://kipora_admin:kipora_admin_dev@127.0.0.1:5434/kipora";
+
+async function reachable(): Promise<boolean> {
+  const c = new pg.Client({ connectionString: ADMIN_URL, connectionTimeoutMillis: 1500 });
+  try {
+    await c.connect();
+    await c.end();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const available = await reachable();
+if (!available) console.warn("[store-postgres] Postgres not reachable: skipping. Run `pnpm db:up && pnpm db:migrate`.");
+
+const stores: PostgresStore[] = [];
+const newStore = () => {
+  const s = new PostgresStore(APP_URL);
+  stores.push(s);
+  return s;
+};
+const now = () => new Date().toISOString();
+const newRunId = () => `run_test_${crypto.randomUUID()}`;
+
+describe.skipIf(!available)("PostgresStore", () => {
+  beforeAll(async () => {
+    await migrate(ADMIN_URL, { appRole: "kipora_app" });
+  });
+  afterAll(async () => {
+    await Promise.all(stores.map((s) => s.close()));
+  });
+
+  it("migrate() can run several times", async () => {
+    await migrate(ADMIN_URL, { appRole: "kipora_app" });
+  });
+
+  it("stores runs and events; the hash chain survives the JSONB round trip", async () => {
+    const store = newStore();
+    const id = newRunId();
+    await store.createRun({ id, agent: "a", status: "running", input: { mensaje: "¿Dónde está mi pedido?", n: [1, 2.5, -3] },
+      output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now(), updatedAt: now() });
+    const ledger = new Ledger(store);
+    // Keys deliberately out of order, nested values, unicode, floats, booleans, null
+    await ledger.append(id, "run.started", { zeta: 1, alpha: { b: [3, { y: 2, x: 1 }], a: "ñandú 🦙" }, ok: true, nada: null });
+    await ledger.append(id, "model.responded", { costUsd: 0.000123, latencyMs: 4412, response: { text: "hola", toolCalls: [] } });
+    await ledger.append(id, "run.completed", { output: "adiós" });
+    await store.updateRun(id, { status: "completed", output: "adiós", costUsd: 0.000123, tokensIn: 10 });
+
+    const run = await store.getRun(id);
+    expect(run).toMatchObject({ status: "completed", output: "adiós", costUsd: 0.000123, tokensIn: 10 });
+    expect(run?.input).toEqual({ mensaje: "¿Dónde está mi pedido?", n: [1, 2.5, -3] });
+    expect(await new Ledger(store).verify(id)).toEqual({ ok: true, events: 3 });
+  });
+
+  it("rejects a duplicated seq", async () => {
+    const store = newStore();
+    const id = newRunId();
+    await store.createRun({ id, agent: "a", status: "running", input: "", output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now(), updatedAt: now() });
+    const e = await new Ledger(store).append(id, "run.started", {});
+    await expect(store.appendEvent({ ...e, id: crypto.randomUUID() } as KiporaEvent)).rejects.toThrow(/duplicate key/);
+  });
+
+  it("the app role cannot UPDATE, DELETE or TRUNCATE events", async () => {
+    const store = newStore();
+    await expect(store.pool.query("UPDATE kipora_events SET type = 'x'")).rejects.toThrow(/permission denied/);
+    await expect(store.pool.query("DELETE FROM kipora_events")).rejects.toThrow(/permission denied/);
+    await expect(store.pool.query("TRUNCATE kipora_events CASCADE")).rejects.toThrow(/permission denied/);
+  });
+
+  it("even the admin is stopped by the append-only triggers", async () => {
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    await admin.connect();
+    try {
+      await expect(admin.query("UPDATE kipora_events SET type = 'x'")).rejects.toThrow(/append-only/);
+      await expect(admin.query("DELETE FROM kipora_events")).rejects.toThrow(/append-only/);
+      await expect(admin.query("TRUNCATE kipora_events CASCADE")).rejects.toThrow(/append-only/);
+    } finally {
+      await admin.end();
+    }
+  });
+
+  it("advisory lock: only one holder at a time, across separate pools (like separate processes)", async () => {
+    const a = newStore();
+    const b = newStore();
+    const id = newRunId();
+    const lock = await a.acquireRunLock(id);
+    expect(lock).not.toBeNull();
+    expect(await b.acquireRunLock(id)).toBeNull();
+    await lock!.release();
+    const again = await b.acquireRunLock(id);
+    expect(again).not.toBeNull();
+    await again!.release();
+  });
+});
+
+describe.skipIf(!available)("Kipora on Postgres", () => {
+  afterAll(async () => {
+    await Promise.all(stores.map((s) => s.close()));
+  });
+
+  const consultas = { n: 0 };
+  const consultarPedido = tool({
+    name: "consultar_pedido",
+    description: "Estado de un pedido",
+    input: z.object({ pedidoId: z.string() }),
+    effect: "read",
+    run: ({ pedidoId }) => {
+      consultas.n++;
+      return { pedidoId, estado: "enviado" };
+    },
+  });
+  const def = agent({ name: "soporte", instructions: "", tools: [consultarPedido], model: router({ tiers: ["m/x"] }) });
+
+  it("a run that failed in one instance is finished by another one", async () => {
+    consultas.n = 0;
+    const llm1 = mockProvider({ id: "m", script: [callTool("consultar_pedido", { pedidoId: "1234" }), { throw: "down" }] });
+    const r1 = await new Kipora({ store: newStore(), providers: [llm1], agents: [def] }).run("soporte", "¿Y mi pedido?");
+    expect(r1.status).toBe("failed");
+
+    const llm2 = mockProvider({ id: "m", script: [say("Está enviado")] });
+    const k2 = new Kipora({ store: newStore(), providers: [llm2], agents: [def] });
+    const r2 = await k2.resume(r1.id);
+    expect(r2).toMatchObject({ status: "completed", output: "Está enviado" });
+    expect(llm2.calls).toHaveLength(1);
+    expect(consultas.n).toBe(1);
+    expect((await k2.verify(r1.id)).ok).toBe(true);
+  });
+
+  it("two instances resuming the same run at once: one wins, the other gets RunLockedError", async () => {
+    const llm0 = mockProvider({ id: "m", script: [{ throw: "down" }] });
+    const r0 = await new Kipora({ store: newStore(), providers: [llm0], agents: [def] }).run("soporte", "hola");
+    expect(r0.status).toBe("failed");
+
+    const slow = () => mockProvider({ id: "m", script: [async () => { await new Promise((r) => setTimeout(r, 300)); return say("ok"); }] });
+    const kA = new Kipora({ store: newStore(), providers: [slow()], agents: [def] });
+    const kB = new Kipora({ store: newStore(), providers: [slow()], agents: [def] });
+    const results = await Promise.allSettled([kA.resume(r0.id), kB.resume(r0.id)]);
+
+    const ok = results.filter((r) => r.status === "fulfilled");
+    const locked = results.filter((r) => r.status === "rejected" && r.reason instanceof RunLockedError);
+    expect(ok).toHaveLength(1);
+    expect(locked).toHaveLength(1);
+    expect((await kA.verify(r0.id)).ok).toBe(true);
+  });
+});

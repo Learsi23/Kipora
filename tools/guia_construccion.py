@@ -35,6 +35,14 @@ def build(root: Path, out: Path):
         "Los recuadros azules (<i>¿Por qué?</i>) explican las decisiones de diseño. Los amarillos son advertencias.",
         "Todo el código aparece completo. También está en la carpeta " + C("C:\\Source\\Kipora") + ".",
     ])
+    H2("Idiomas del proyecto")
+    P("Kipora es un proyecto latino, pero sigue las convenciones internacionales del software:")
+    g.bullets([
+        "<b>En inglés</b>: nombres en el código (variables, funciones, tipos), comentarios nuevos, mensajes de commit y nombres de ramas. "
+        "Así cualquier desarrollador del mundo puede leer y contribuir.",
+        "<b>En español</b>: estas guías, la documentación para usuarios y los ejemplos de negocio (" + C("consultar_pedido") + ", " + C("pedidos") + "...).",
+        "El código de la primera versión tiene comentarios en español; se irán pasando a inglés.",
+    ])
     H2("Vocabulario mínimo")
     g.table([
         ["Palabra", "Qué significa"],
@@ -178,6 +186,7 @@ def build(root: Path, out: Path):
         ["<b>pnpm</b>", "Instala librerías y gestiona el monorepo. Más rápido y estricto que npm.", C("npm install -g pnpm")],
         ["<b>Git</b>", "Guarda el historial de cambios del código.", "git-scm.com"],
         ["<b>Ollama</b>", "Ejecuta modelos de IA en tu PC, gratis y sin enviar datos fuera.", "ollama.com → Download"],
+        ["<b>Docker Desktop</b>", "Ejecuta Postgres en un contenedor, sin instalarlo en Windows (capítulo 11).", "docker.com → Docker Desktop"],
     ], [2.6, 8.6, 5.8])
     P("Después descarga un modelo que sepa usar herramientas. Con una tarjeta de 16 GB, " + C("qwen2.5:14b") + " va muy bien:")
     g.code("ollama pull qwen2.5:14b\nollama list                 # debe aparecer en la lista", "PowerShell")
@@ -303,7 +312,16 @@ def build(root: Path, out: Path):
     g.code_file("packages/models/src/mock.ts")
     g.code_file("packages/models/src/index.ts")
     g.code_file("packages/models/test/router.test.ts")
-    g.check(C("pnpm test") + " → pasan también los 7 tests del router.")
+    H2("7.6 Cuando el modelo local escribe la llamada como texto")
+    P("Al probar con Ollama de verdad apareció un fallo real: a veces " + C("qwen2.5") + " no usa el campo " + C("tool_calls") + " de la API, "
+      "sino que <b>escribe</b> la llamada dentro del texto, rodeada de basura:")
+    g.code('SCII\n{"name": "consultar_pedido", "arguments": {"pedidoId": "1234"}}\nSCII')
+    P("La función " + C("recoverTextToolCalls") + " (al final de " + C("openai-compatible.ts") + ") busca en el texto objetos JSON con la forma " +
+      C('{"name": ..., "arguments": {...}}') + " y los convierte en llamadas reales, <b>solo</b> si el nombre es el de una herramienta que se "
+      "ofreció en esa petición. Para no tocar respuestas de la nube, solo se activa por defecto con proveedores locales. Los tests usan " +
+      C("vi.stubGlobal(\"fetch\", ...)") + " para simular la respuesta del servidor sin red:")
+    g.code_file("packages/models/test/openai-compatible.test.ts")
+    g.check(C("pnpm test") + " → pasan también los tests del router y del adaptador.")
 
     # =================================================================
     H1("8. Paso 5: el núcleo")
@@ -344,7 +362,10 @@ def build(root: Path, out: Path):
     P(C("callModel") + " prueba el modelo del nivel actual. Si falla por un motivo incluido en " + C("escalateOn") + " y hay otro nivel, "
       "apunta " + C("model.failed") + " y " + C("model.escalated") + " y lo intenta con el siguiente. El nivel alcanzado se mantiene "
       "durante el resto del run. Si la respuesta llega <b>cortada</b> (se agotaron los tokens y no pidió herramientas), "
-      "se trata como salida inválida: se escala o el run falla, pero nunca se entrega texto a medias como respuesta final.")
+      "se trata como salida inválida, igual que una <b>llamada mal formada</b> en el texto (por ejemplo " + C('spNeticiar_pedido {"pedidoId": "1234"}') + ", "
+      "otro caso real). En ambos casos, y ante errores transitorios del proveedor (500, 429, red), Kipora <b>reintenta una vez con el mismo "
+      "modelo</b>; si vuelve a fallar, escala; y si no hay más niveles, el run falla. Nunca se entrega basura como respuesta final. "
+      "La respuesta rechazada queda en el ledger marcada con " + C("rejected: true") + ", y el replay la ignora.")
     g.why(["<b>¿Por qué los errores de base de datos no se capturan?</b> Si el ledger no se puede escribir, no podemos garantizar nada. "
            "Lo más seguro es detenerse en seco: el run queda en " + C("running") + " y " + C("resume()") + " lo continuará después. "
            "Es exactamente lo que pasaría con un corte de luz.",
@@ -366,14 +387,17 @@ def build(root: Path, out: Path):
         ["unsafe + retry", "Al repetir, la clave de idempotencia es <b>la misma</b>."],
         ["SQLite + otro proceso", "Una instancia nueva de Kipora, con el mismo archivo, continúa el run de otra."],
         ["escalado", "Proveedor caído → nube. Timeout → siguiente. Argumentos mal 2 veces → modelo mayor."],
-        ["respuesta cortada", "Si el modelo agota los tokens sin terminar (a veces genera basura en bucle), no se da por buena: se escala o el run falla."],
+        ["respuesta cortada / mal formada", "No se da por buena: reintento con el mismo modelo, luego escalado o fallo controlado."],
+        ["error transitorio", "Un 500 del proveedor se reintenta una vez sin subir a la nube."],
+        ["bloqueo por run", "Dos " + C("resume()") + " a la vez del mismo run: uno gana, el otro recibe " + C("RunLockedError") + "."],
         ["local-only", "Aunque lo local falle, la nube no recibe ni una llamada."],
         ["políticas", "Monto > 100 bloqueado, " + C("maxPerRun") + ", herramienta inventada bloqueada."],
         ["límites", "Bucles, presupuesto, " + C("maxSteps") + " y que los secretos no llegan al ledger."],
     ], [4.2, 12.8])
     g.code_file("packages/core/test/kipora.test.ts")
     g.check(["Ejecuta " + C("pnpm typecheck") + " (sin errores) y " + C("pnpm test") + ". Resultado esperado:",
-             C("Test Files  4 passed (4)") + "<br/>" + C("Tests  33 passed (33)")])
+             C("Test Files  6 passed (6)") + "<br/>" + C("Tests  50 passed (50)"),
+             "Si Postgres no está arrancado, sus 8 tests aparecen como <i>skipped</i> (saltados): es normal."])
 
     # =================================================================
     H1("10. Paso 7: el ejemplo de soporte")
@@ -408,14 +432,55 @@ def build(root: Path, out: Path):
       + C("node:http") + " de Node. Solo escucha en " + C("127.0.0.1") + " porque aún no tiene autenticación.")
     g.code_file("examples/soporte-basico/servidor.ts")
     g.code("pnpm --filter soporte-basico servidor", "PowerShell")
-    g.warn(["Una lección real de esta fase: al probar el servidor con " + C("curl") + " desde Git Bash, el texto con acentos llegó "
-            "<b>mal codificado</b> y el modelo respondió basura hasta agotar los tokens. Por eso:",
-            "1) el servidor rechaza con error 400 cualquier cuerpo que no sea UTF-8, y 2) el motor ya no acepta respuestas cortadas como "
-            "respuesta final. Siempre envía JSON en UTF-8 (" + C("HttpClient") + " con " + C("JsonContent") + " en C# lo hace por defecto)."],
-           "Codificación de caracteres")
+    g.warn(["Siempre envía JSON en <b>UTF-8</b>: si no, los acentos llegan corruptos. El servidor rechaza con error 400 cualquier cuerpo que no "
+            "sea UTF-8 (" + C("HttpClient") + " con " + C("JsonContent") + " en C# ya usa UTF-8).",
+            "Lección de las pruebas reales: con " + C("qwen2.5:14b") + " en Ollama, aproximadamente 1 de cada 5 ejecuciones el modelo producía "
+            "basura (tokens corruptos o bucles). Con el reintento automático, en las pruebas finales se completaron 6 de 6. Y en una de ellas el modelo "
+            "<b>envió un email que nadie había pedido</b>: las instrucciones no bastan, hacen falta controles en el código (la aprobación humana de la Fase 2)."],
+           "Lecciones de las pruebas reales")
 
     # =================================================================
-    H1("11. Si algo falla")
+    H1("11. Paso 8: Postgres con Docker")
+    P("SQLite es perfecto para empezar, pero un solo archivo no sirve para <b>varios procesos o servidores</b> a la vez. Para eso usamos "
+      "<b>Postgres</b>, una base de datos profesional, ejecutada dentro de <b>Docker</b> para no tener que instalarla en Windows.")
+    g.analogy("Docker es como una caja de transporte estándar: dentro va Postgres ya configurado. La misma caja funciona igual en tu PC "
+              "y en cualquier servidor.", "¿Qué es Docker?")
+    H2("11.1 El contenedor")
+    g.code_file("docker-compose.yml")
+    P("La primera vez que se crea el volumen de datos, Postgres ejecuta los scripts de " + C("docker/postgres/init") + ". El nuestro crea un "
+      "<b>segundo usuario</b>, " + C("kipora_app") + ", con permisos mínimos:")
+    g.code_file("docker/postgres/init/01-app-role.sh")
+    g.why(["<b>Dos usuarios.</b> " + C("kipora_admin") + " crea las tablas (solo se usa en " + C("pnpm db:migrate") + "). La aplicación se conecta como " +
+           C("kipora_app") + ", que puede <b>leer y añadir</b> eventos, pero <b>no tiene permiso</b> para modificarlos ni borrarlos. "
+           "Si alguien roba la contraseña de la aplicación, tampoco puede alterar el ledger.",
+           "<b>Puerto 5434 y solo localhost.</b> En este PC los puertos 5432 y 5433 ya los usan otros proyectos. " + C("127.0.0.1") +
+           " hace que la base de datos no sea accesible desde la red.",
+           "<b>Ollama no va en Docker:</b> en Windows, dar acceso a la tarjeta gráfica desde Docker requiere configuración extra. Funciona mejor nativo."])
+    P("Las contraseñas de desarrollo están en " + C(".env.example") + ". Cópialo a " + C(".env") + " (que Git ignora):")
+    g.code_file(".env.example")
+    g.code("copy .env.example .env\npnpm db:up          # docker compose up -d --wait\npnpm db:migrate     # crea tablas, triggers y permisos", "PowerShell")
+    H2("11.2 El esquema")
+    g.code_file("packages/store-postgres/src/schema.ts")
+    g.warn(["<b>¿Por qué " + C("at") + " es TEXT y no una fecha?</b> El hash se calcula sobre el texto exacto de la fecha. Postgres devolvería una "
+            "columna de fecha en otro formato, y " + C("verify()") + " fallaría.",
+            "<b>¿Y JSONB no cambia el orden de las claves?</b> Sí, lo cambia. Por eso usamos JSON canónico (claves ordenadas) para el hash: "
+            "el orden en que se guarden da igual. Hay un test que lo comprueba con claves desordenadas, acentos y emojis."], "Dos detalles sutiles")
+    H2("11.3 El store y el bloqueo por run")
+    P("Igual que el de SQLite, pero con " + C("pg") + " (node-postgres) y un pool de conexiones. Lo nuevo es " + C("acquireRunLock") + ": un "
+      "<b>advisory lock</b> de Postgres, un candado con nombre que solo un proceso puede tener. Si el proceso muere, Postgres lo libera solo.")
+    g.code_file("packages/store-postgres/src/index.ts")
+    g.code_file("packages/store-postgres/src/migrate-cli.ts")
+    P("El núcleo usa el candado en " + C("run()") + " y " + C("resume()") + " (" + C("withLock") + " en " + C("kipora.ts") + "). Si otro proceso ya "
+      "está ejecutando ese run, lanza " + C("RunLockedError") + ". Los stores de memoria y SQLite tienen un candado más simple (" +
+      C("LocalRunLocks") + ") que solo protege dentro del mismo proceso.")
+    H2("11.4 Los tests de integración")
+    P("Estos tests usan el Postgres real de Docker. Si no está arrancado, se <b>saltan</b> automáticamente en lugar de fallar.")
+    g.code_file("packages/store-postgres/test/postgres.test.ts")
+    g.check(["Con " + C("pnpm db:up") + " y " + C("pnpm db:migrate") + " hechos, " + C("pnpm test") + " → " + C("Tests  50 passed (50)") + ".",
+             "Con " + C(".env") + " creado, " + C("pnpm demo:ollama") + " muestra " + C("Ledger:   Postgres") + "."])
+
+    # =================================================================
+    H1("12. Si algo falla")
     g.table([
         ["Síntoma", "Causa probable y solución"],
         [C("Cannot find package '@kipora/...'"), "Falta enlazar el paquete. Añádelo con " + C('pnpm --filter <paquete> add "@kipora/x@workspace:*"') + "."],
@@ -426,18 +491,24 @@ def build(root: Path, out: Path):
         [C("anthropic respondió 401"), "Clave incorrecta en " + C("ANTHROPIC_API_KEY") + "."],
         [C("Presupuesto agotado"), "Funciona como debe. Sube " + C("budget.maxUsd") + " si el límite era demasiado bajo."],
         ["Run en estado " + C("running") + " para siempre", "El proceso se cayó. Llama a " + C("kipora.resume(id)") + "."],
+        [C("RunLockedError"), "Otro proceso está ejecutando ese run. Espera a que termine."],
+        [C("ERR_PNPM_IGNORED_BUILDS"), "pnpm bloquea scripts de instalación. Ya está permitido esbuild en " + C("pnpm-workspace.yaml") + " (" + C("allowBuilds") + ")."],
+        [C("ECONNREFUSED 127.0.0.1:5434"), "Postgres no está arrancado: " + C("pnpm db:up") + " (Docker Desktop debe estar abierto)."],
+        [C('relation "kipora_runs" does not exist'), "Falta crear las tablas: " + C("pnpm db:migrate") + "."],
+        [C("permission denied for table kipora_events"), "Correcto si intentabas modificar eventos: el usuario de la aplicación no puede."],
     ], [6.0, 11.0])
 
     # =================================================================
-    H1("12. Qué falta y qué viene después")
+    H1("13. Qué falta y qué viene después")
     H2("Limitaciones conocidas de la Fase 1")
     P("Es importante conocerlas antes de usar Kipora con datos reales:")
     g.bullets([
-        "<b>Sin Postgres todavía.</b> Solo SQLite y memoria. SQLite va bien para un servidor; para varios servidores a la vez hará falta " + C("@kipora/store-postgres") + ".",
+        "<b>SQLite: un solo proceso.</b> Su candado solo protege dentro del proceso. Para varios procesos o servidores, usa Postgres.",
         "<b>El presupuesto es una estimación.</b> Se comprueba antes de cada llamada, pero una sola llamada puede superar el límite. Pon márgenes.",
         "<b>El escalado es permanente dentro de un run.</b> Si se sube a la nube, el resto del run sigue en la nube.",
         "<b>La redacción afecta al replay.</b> Tras reanudar, el modelo ve los resultados redactados (" + C("sk-***") + "), no los originales.",
-        "<b>Una ejecución a la vez por run.</b> No hay bloqueo entre procesos: no llames a " + C("resume()") + " del mismo run desde dos sitios a la vez.",
+        "<b>Los modelos locales fallan a veces.</b> Kipora reintenta y escala, pero con un solo modelo local algunas ejecuciones terminarán en " + C("failed") + ". Añade un nivel en la nube si necesitas fiabilidad.",
+        "<b>El modelo puede usar herramientas sin que se lo pidan</b> (se vio con " + C("enviar_email") + "). Hasta la aprobación humana de la Fase 2, limita las herramientas " + C("unsafe") + " con políticas.",
         "<b>La pausa es manual.</b> Hoy se decide con código (" + C("resume(id, { unsafe })") + "). Las notificaciones llegan en la Fase 2.",
         "<b>Los paquetes no se publican compilados.</b> Para usar Kipora en otro proyecto hay que enlazarlo (ver la guía de uso).",
     ])
@@ -445,7 +516,7 @@ def build(root: Path, out: Path):
     g.table([
         ["Fase", "Contenido"],
         ["<b>Fase 2</b>", "Workflows durables · aprobación humana con notificaciones (email, WhatsApp, Slack) · marcado de datos no confiables "
-                          "(defensa contra prompt injection) · control de red anti-SSRF · cifrado en reposo · panel de costos · store Postgres · API HTTP."],
+                          "(defensa contra prompt injection) · control de red anti-SSRF · cifrado en reposo · panel de costos · API HTTP con autenticación (Hono)."],
         ["<b>Fase 3</b>", "Memoria estructurada · replay con otro prompt o modelo · evals y tests de regresión · debugger «time-travel» · "
                           "sandbox de código · seguridad MCP · firma del ledger."],
         ["<b>Fase 4</b>", "Multi-tenant · autenticación y roles · borrado de datos (RGPD) · documentación pública."],
@@ -457,7 +528,8 @@ def build(root: Path, out: Path):
         "Un <b>formato común</b> de modelos con adaptadores para Claude y para todo lo compatible con OpenAI, incluido Ollama.",
         "Un <b>router</b> con niveles, timeouts, costos y privacidad " + C("local-only") + ".",
         "Un <b>motor durable</b>: reanuda tras una caída sin repetir llamadas, y nunca repite a ciegas una acción peligrosa.",
-        "<b>Políticas</b>, <b>presupuestos</b>, detección de <b>bucles</b> y <b>33 tests</b> que lo demuestran.",
+        "Un <b>store Postgres</b> en Docker con doble protección del ledger (triggers y permisos) y <b>bloqueo por run</b> entre procesos.",
+        "<b>Políticas</b>, <b>presupuestos</b>, detección de <b>bucles</b>, reintentos y <b>50 tests</b> que lo demuestran.",
     ])
     P("Siguiente lectura: la <b>Guía de uso de Kipora</b>, que explica para qué, cómo y dónde usarlo en tus sistemas.", "h3")
 

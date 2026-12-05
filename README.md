@@ -1,32 +1,46 @@
 # Kipora
 
-Framework de agentes de IA con **registro durable y auditable** (Fase 1).
+AI agent framework with a **durable, auditable ledger**.
 
-- **Ledger**: cada paso de cada ejecución queda registrado, en orden, encadenado con hashes y sin poder borrarse.
-- **Durabilidad**: tras una caída, `resume()` continúa sin repetir llamadas al modelo ni acciones peligrosas.
-- **Router de modelos**: local (Ollama) primero, nube (Claude) si falla; timeouts, costos y `privacy: "local-only"`.
-- **Seguridad**: validación Zod, políticas por herramienta, presupuestos, detección de bucles y redacción de secretos.
+- **Ledger**: every step of every run is recorded in order, hash-chained and append-only.
+- **Durability**: after a crash, `resume()` continues without repeating model calls or unsafe actions.
+- **Model router**: local first (Ollama), cloud (Claude) as fallback; retries, timeouts, costs and `privacy: "local-only"`.
+- **Safety**: Zod validation, per-tool policies, budgets, loop detection and secret redaction.
+- **Stores**: memory, SQLite (`node:sqlite`) and Postgres (with a per-run lock across processes).
 
-## Empezar
+## Getting started
 
 ```powershell
 pnpm install
-pnpm test            # 33 tests
-pnpm demo            # demo sin conexión
-pnpm demo:ollama     # demo real (necesita: ollama pull qwen2.5:14b)
+pnpm test            # 50 tests (Postgres tests are skipped if the database is not running)
+pnpm demo            # offline demo
+pnpm demo:ollama     # real demo (needs: ollama pull qwen2.5:14b)
 ```
 
-## Documentación
+Postgres (optional, for several processes/servers):
 
-- [docs/Kipora_Fase1_Guia_Construccion.pdf](docs/Kipora_Fase1_Guia_Construccion.pdf): cómo se construyó, paso a paso.
-- [docs/Kipora_Guia_de_Uso.pdf](docs/Kipora_Guia_de_Uso.pdf): para qué, cómo y dónde usarlo.
-- Regenerar los PDF: `pnpm guides` (necesita Python con `reportlab`).
+```powershell
+copy .env.example .env
+pnpm db:up           # docker compose: Postgres 17 on 127.0.0.1:5434
+pnpm db:migrate      # tables, append-only triggers and grants
+```
 
-## Paquetes
+## Documentation (Spanish)
 
-| Paquete | Contenido |
+- [docs/Kipora_Fase1_Guia_Construccion.pdf](docs/Kipora_Fase1_Guia_Construccion.pdf): how it was built, step by step.
+- [docs/Kipora_Guia_de_Uso.pdf](docs/Kipora_Guia_de_Uso.pdf): what it is for, how and where to use it.
+- Rebuild the PDFs: `pnpm guides` (needs Python with `reportlab`).
+
+## Packages
+
+| Package | Contents |
 |---|---|
-| `@kipora/ledger` | Eventos, cadena de hashes, redacción, interfaz `Store`, `MemoryStore` |
-| `@kipora/store-sqlite` | `Store` en SQLite (`node:sqlite`), con triggers solo-añadir |
-| `@kipora/models` | Adaptadores Anthropic y compatible con OpenAI/Ollama, router, costos, mock |
+| `@kipora/ledger` | Events, hash chain, redaction, `Store` interface, `MemoryStore` |
+| `@kipora/store-sqlite` | SQLite `Store` (`node:sqlite`) with append-only triggers |
+| `@kipora/store-postgres` | Postgres `Store`: triggers + grants, advisory lock per run, `migrate()` |
+| `@kipora/models` | Anthropic and OpenAI-compatible (Ollama) adapters, router, pricing, mock |
 | `@kipora/core` | `Kipora`, `agent()`, `tool()` |
+
+## Conventions
+
+Code, comments, commits and branch names in **English**. User guides and business examples in **Spanish**.

@@ -1,0 +1,143 @@
+import pg from "pg";
+import type { KiporaEvent, RunLock, RunRecord, Store } from "@kipora/ledger";
+import { SCHEMA_SQL, grantsSql } from "./schema.ts";
+
+export { SCHEMA_SQL, grantsSql } from "./schema.ts";
+
+/**
+ * Kipora store backed by Postgres.
+ *
+ * Compared to SQLite it allows several processes/servers at once:
+ *  - the ledger is protected by triggers AND by permissions (the app role cannot UPDATE/DELETE events),
+ *  - acquireRunLock() uses a Postgres advisory lock, so two processes can never execute the same run.
+ *
+ * Create the tables first with migrate() (or `pnpm db:migrate`), using an admin connection.
+ */
+export class PostgresStore implements Store {
+  readonly pool: pg.Pool;
+
+  constructor(connection: string | pg.PoolConfig) {
+    this.pool = new pg.Pool(typeof connection === "string" ? { connectionString: connection } : connection);
+  }
+
+  async createRun(run: RunRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO kipora_runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [run.id, run.agent, run.status, json(run.input), json(run.output ?? null), run.costUsd, run.tokensIn, run.tokensOut,
+        run.createdAt, run.updatedAt],
+    );
+  }
+
+  async updateRun(id: string, patch: Partial<Omit<RunRecord, "id">>): Promise<void> {
+    const columns: Record<string, string> = {
+      agent: "agent", status: "status", input: "input", output: "output", costUsd: "cost_usd",
+      tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at",
+    };
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    for (const [key, value] of Object.entries(patch)) {
+      const col = columns[key];
+      if (!col) continue;
+      values.push(key === "input" || key === "output" ? json(value ?? null) : value);
+      sets.push(`${col} = $${values.length}`);
+    }
+    values.push(new Date().toISOString());
+    sets.push(`updated_at = $${values.length}`);
+    values.push(id);
+    await this.pool.query(`UPDATE kipora_runs SET ${sets.join(", ")} WHERE id = $${values.length}`, values);
+  }
+
+  async getRun(id: string): Promise<RunRecord | undefined> {
+    const { rows } = await this.pool.query("SELECT * FROM kipora_runs WHERE id = $1", [id]);
+    const r = rows[0];
+    if (!r) return undefined;
+    return {
+      id: r.id, agent: r.agent, status: r.status, input: r.input, output: r.output,
+      costUsd: r.cost_usd, tokensIn: r.tokens_in, tokensOut: r.tokens_out,
+      createdAt: r.created_at, updatedAt: r.updated_at,
+    };
+  }
+
+  async appendEvent(e: KiporaEvent): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO kipora_events (id, run_id, seq, type, payload, at, prev_hash, hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [e.id, e.runId, e.seq, e.type, json(e.payload), e.at, e.prevHash, e.hash],
+    );
+  }
+
+  async listEvents(runId: string): Promise<KiporaEvent[]> {
+    const { rows } = await this.pool.query("SELECT * FROM kipora_events WHERE run_id = $1 ORDER BY seq", [runId]);
+    return rows.map((r) => ({
+      id: r.id, runId: r.run_id, seq: r.seq, type: r.type, payload: r.payload,
+      at: r.at, prevHash: r.prev_hash, hash: r.hash,
+    }));
+  }
+
+  /**
+   * Session-level advisory lock on the run id. It is held by a dedicated connection until release(),
+   * and Postgres frees it automatically if that connection dies (for example, the process crashes).
+   */
+  async acquireRunLock(runId: string): Promise<RunLock | null> {
+    const client = await this.pool.connect();
+    try {
+      const { rows } = await client.query("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS ok", [runId]);
+      if (!rows[0]?.ok) {
+        client.release();
+        return null;
+      }
+    } catch (err) {
+      client.release();
+      throw err;
+    }
+    let released = false;
+    return {
+      release: async () => {
+        if (released) return;
+        released = true;
+        try {
+          await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [runId]);
+          client.release();
+        } catch {
+          client.release(true); // destroy the connection: that also frees the lock
+        }
+      },
+    };
+  }
+
+  private closing?: Promise<void>;
+
+  /** Closes the connection pool. Safe to call more than once. */
+  close(): Promise<void> {
+    this.closing ??= this.pool.end();
+    return this.closing;
+  }
+}
+
+export function postgresStore(connection: string | pg.PoolConfig): PostgresStore {
+  return new PostgresStore(connection);
+}
+
+/** Creates/updates tables, triggers and grants. Run it with an ADMIN connection, not the app one. */
+export async function migrate(adminConnection: string, opts: { appRole?: string } = {}): Promise<void> {
+  const client = new pg.Client({ connectionString: adminConnection });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    // Avoid two migrations at the same time
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('kipora:migrate', 0))");
+    await client.query(SCHEMA_SQL);
+    if (opts.appRole) await client.query(grantsSql(opts.appRole));
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    await client.end();
+  }
+}
+
+/** node-postgres sends JS values to JSONB columns badly (arrays as Postgres arrays), so we always stringify. */
+function json(value: unknown): string {
+  return JSON.stringify(value ?? null);
+}

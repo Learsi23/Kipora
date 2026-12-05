@@ -9,7 +9,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "demo": "pnpm --filter soporte-basico demo",
     "demo:ollama": "pnpm --filter soporte-basico demo:ollama",
-    "guides": "python tools/build_guides.py ."
+    "guides": "python tools/build_guides.py .",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:migrate": "tsx --env-file-if-exists=.env packages/store-postgres/src/migrate-cli.ts"
   },
   "engines": {
     "node": ">=22.5"

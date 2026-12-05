@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { MemoryStore, type KiporaEvent } from "@kipora/ledger";
 import { callTool, mockProvider, router, say } from "@kipora/models";
 import { SqliteStore } from "@kipora/store-sqlite";
-import { Kipora, agent, tool } from "../src/index.ts";
+import { Kipora, RunLockedError, agent, tool } from "../src/index.ts";
 
 // ---------- Herramientas de ejemplo ----------
 function makeTools() {
@@ -181,6 +181,25 @@ describe("Kipora: durabilidad", () => {
   });
 });
 
+describe("Kipora: bloqueo por run", () => {
+  it("dos resume() a la vez del mismo run: uno gana y el otro recibe RunLockedError", async () => {
+    const llm = mockProvider({
+      id: "m",
+      // Two failures: the first one is retried with the same model, the second one makes the run fail.
+      script: [{ throw: "down" }, { throw: "down" }, async () => { await new Promise((r) => setTimeout(r, 100)); return say("ok"); }, say("no debería")],
+    });
+    const k = new Kipora({ providers: [llm], agents: [agent({ name: "a", instructions: "", model: router({ tiers: ["m/x"] }) })] });
+    const r = await k.run("a", "x");
+    expect(r.status).toBe("failed");
+    const results = await Promise.allSettled([k.resume(r.id), k.resume(r.id)]);
+    expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((x) => x.status === "rejected" && x.reason instanceof RunLockedError)).toHaveLength(1);
+    // Una vez liberado, se puede volver a reanudar (ya está completado: no llama al modelo)
+    expect((await k.resume(r.id)).status).toBe("completed");
+    expect(llm.calls).toHaveLength(3);
+  });
+});
+
 describe("Kipora: router de modelos", () => {
   it("si el modelo local cae, sube a la nube y lo registra", async () => {
     const local = mockProvider({ id: "local", local: true, script: [{ throw: "down" }] });
@@ -220,22 +239,53 @@ describe("Kipora: router de modelos", () => {
     expect(esc?.payload.reason).toBe("invalid_output");
   });
 
-  it("una respuesta cortada (max_tokens) sin tools no se da por buena: sube de nivel", async () => {
+  it("una respuesta cortada (max_tokens): reintenta una vez, luego sube de nivel", async () => {
     const basura = { text: "ICU ICU ICU", toolCalls: [], usage: { inputTokens: 10, outputTokens: 1024 }, stopReason: "max_tokens" as const };
-    const small = mockProvider({ id: "s", local: true, script: [basura] });
+    const small = mockProvider({ id: "s", local: true, script: [basura, basura] });
     const big = mockProvider({ id: "b", script: [say("respuesta buena")] });
     const k = new Kipora({ providers: [small, big], agents: [agent({ name: "a", instructions: "", model: router({ tiers: ["s/m", "b/m"] }) })] });
     const r = await k.run("a", "x");
     expect(r.output).toBe("respuesta buena");
+    expect(small.calls).toHaveLength(2);
     const esc = (await k.events(r.id)).find((e) => e.type === "model.escalated");
     expect(esc?.payload.detail).toMatch(/cortada/);
 
     // Sin otro nivel: falla de forma controlada en lugar de devolver basura
-    const solo = mockProvider({ id: "s", local: true, script: [basura] });
+    const solo = mockProvider({ id: "s", local: true, script: [basura, basura] });
     const k2 = new Kipora({ providers: [solo], agents: [agent({ name: "a", instructions: "", model: router({ tiers: ["s/m"] }) })] });
     const r2 = await k2.run("a", "x");
     expect(r2.status).toBe("failed");
     expect(r2.output).toBeNull();
+  });
+
+  it("una llamada a herramienta mal formada en el texto: el reintento con el mismo modelo la arregla", async () => {
+    const t = makeTools();
+    const roto = say('spNeticiar_pedido {"pedidoId": "1234"}');
+    const llm = mockProvider({ id: "l", local: true, script: [roto, callTool("consultar_pedido", { pedidoId: "1234" }), say("Enviado")] });
+    const k = new Kipora({ providers: [llm], agents: [agent({ name: "a", instructions: "", tools: [t.consultarPedido], model: router({ tiers: ["l/m"] }) })] });
+    const r = await k.run("a", "¿mi pedido?");
+    expect(r).toMatchObject({ status: "completed", output: "Enviado" });
+    const events = await k.events(r.id);
+    expect(events.filter((e) => e.type === "model.failed")[0]?.payload.error).toMatch(/mal formada/);
+    expect(events.some((e) => e.payload.rejected === true)).toBe(true);
+    expect((await k.verify(r.id)).ok).toBe(true);
+  });
+
+  it("una respuesta normal sin JSON no se considera mal formada aunque haya tools", async () => {
+    const t = makeTools();
+    const llm = mockProvider({ id: "l", script: [say("¿Me das el número de pedido? Por ejemplo {1234}.")] });
+    const k = new Kipora({ providers: [llm], agents: [agent({ name: "a", instructions: "", tools: [t.consultarPedido], model: router({ tiers: ["l/m"] }) })] });
+    expect((await k.run("a", "hola")).status).toBe("completed");
+  });
+
+  it("un error transitorio del proveedor (500) se reintenta una vez con el mismo modelo", async () => {
+    const local = mockProvider({ id: "local", local: true, script: [{ throw: "down" }, say("segunda vez bien")] });
+    const cloud = mockProvider({ id: "cloud", script: [say("no debería")] });
+    const k = new Kipora({ providers: [local, cloud], agents: [agent({ name: "a", instructions: "", model: router({ tiers: ["local/q", "cloud/c"] }) })] });
+    const r = await k.run("a", "x");
+    expect(r.output).toBe("segunda vez bien");
+    expect(cloud.calls).toHaveLength(0);
+    expect(local.calls).toHaveLength(2);
   });
 
   it("un timeout también provoca escalado", async () => {

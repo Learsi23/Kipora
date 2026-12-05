@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Ledger, MemoryStore, type EventType, type KiporaEvent, type RunRecord, type RunStatus, type Store, type VerifyResult } from "@kipora/ledger";
-import { CallError, ModelRouter, type Candidate, type Message, type ModelProvider, type ModelResponse, type ToolCall } from "@kipora/models";
+import { CallError, ModelRouter, ProviderError, type Candidate, type Message, type ModelProvider, type ModelResponse, type ToolCall } from "@kipora/models";
 import type { AgentDef } from "./agent.ts";
 import { toToolSpec, type Tool } from "./tool.ts";
 
@@ -30,6 +30,14 @@ export interface ResumeOptions {
    *  - "skip":    un humano revisó y decide no repetirla (por ejemplo, el email sí llegó).
    */
   unsafe?: "retry" | "skip";
+}
+
+/** Se lanza cuando el run ya se está ejecutando en otro proceso (o en otra llamada de este). */
+export class RunLockedError extends Error {
+  constructor(readonly runId: string) {
+    super(`El run ${runId} ya se está ejecutando en otro proceso`);
+    this.name = "RunLockedError";
+  }
 }
 
 /** Señal interna para detener la ejecución sin que sea un error. */
@@ -86,20 +94,38 @@ export class Kipora {
       costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now, updatedAt: now,
     };
     await this.store.createRun(run);
-    await this.ledger.append(run.id, "run.started", { agent: agentName, input, privacy: agent.privacy ?? "any" });
-    return this.execute(run.id, agent, input, {});
+    return this.withLock(run.id, async () => {
+      await this.ledger.append(run.id, "run.started", { agent: agentName, input, privacy: agent.privacy ?? "any" });
+      return this.execute(run.id, agent, input, {});
+    });
   }
 
   /** Continúa una ejecución que se cayó, falló o está en pausa. Lo ya hecho no se repite. */
   async resume(runId: string, opts: ResumeOptions = {}): Promise<RunResult> {
     const run = await this.store.getRun(runId);
     if (!run) throw new Error(`No existe el run ${runId}`);
-    if (run.status === "completed") return this.toResult(run);
     const agent = this.getAgent(run.agent);
-    this.ledger.forget(runId);
-    await this.ledger.append(runId, "run.resumed", { previousStatus: run.status, unsafe: opts.unsafe ?? null });
-    await this.store.updateRun(runId, { status: "running" });
-    return this.execute(runId, agent, run.input, opts);
+    return this.withLock(runId, async () => {
+      // Re-read inside the lock: another process may have finished it meanwhile.
+      const current = (await this.store.getRun(runId))!;
+      if (current.status === "completed") return this.toResult(current);
+      this.ledger.forget(runId);
+      await this.ledger.append(runId, "run.resumed", { previousStatus: current.status, unsafe: opts.unsafe ?? null });
+      await this.store.updateRun(runId, { status: "running" });
+      return this.execute(runId, agent, current.input, opts);
+    });
+  }
+
+  /** Runs fn while holding the run's lock (if the store supports locks). */
+  private async withLock<T>(runId: string, fn: () => Promise<T>): Promise<T> {
+    if (!this.store.acquireRunLock) return fn();
+    const lock = await this.store.acquireRunLock(runId);
+    if (!lock) throw new RunLockedError(runId);
+    try {
+      return await fn();
+    } finally {
+      await lock.release();
+    }
   }
 
   events(runId: string): Promise<KiporaEvent[]> {
@@ -208,6 +234,7 @@ export class Kipora {
     runId: string, stepKey: string, agent: AgentDef, candidates: Candidate[], state: ReplayState,
     escalateOn: string[], messages: Message[], toolSpecs: ReturnType<typeof toToolSpec>[], maxTokens: number,
   ): Promise<ModelResponse> {
+    let sameModelRetries = 0;
     while (true) {
       const c = candidates[state.tier]!;
 
@@ -227,30 +254,49 @@ export class Kipora {
         state.costUsd += r.costUsd;
         state.tokensIn += r.response.usage.inputTokens;
         state.tokensOut += r.response.usage.outputTokens;
+        const problem = invalidResponse(r.response, toolSpecs.length > 0);
         await this.ledger.append(runId, "model.responded", {
           stepKey, model: c.ref, tier: state.tier, response: r.response, latencyMs: r.latencyMs, costUsd: r.costUsd,
+          ...(problem ? { rejected: true } : {}),
         });
         await this.store.updateRun(runId, totals(state));
-        if (isTruncated(r.response)) {
-          // El modelo agotó los tokens sin terminar (a veces genera basura en bucle). No es una respuesta válida.
+        if (problem) {
+          // No es una respuesta válida: no se entrega nunca como respuesta final.
+          await this.ledger.append(runId, "model.failed", { stepKey, model: c.ref, reason: "invalid_output", error: problem });
+          // 1) Reintentar una vez con el mismo modelo (estos fallos suelen ser aleatorios).
+          if (sameModelRetries < 1) {
+            sameModelRetries++;
+            continue;
+          }
+          // 2) Subir de nivel.
           const next = candidates[state.tier + 1];
           if (next && escalateOn.includes("invalid_output")) {
             await this.ledger.append(runId, "model.escalated", {
-              from: c.ref, to: next.ref, reason: "invalid_output", detail: "respuesta cortada (max_tokens)", toTier: state.tier + 1,
+              from: c.ref, to: next.ref, reason: "invalid_output", detail: problem, toTier: state.tier + 1,
             });
             state.tier++;
+            sameModelRetries = 0;
             continue;
           }
-          throw new RunFailure("truncated", `La respuesta de ${c.ref} se cortó al llegar a ${maxTokens} tokens sin terminar`);
+          // 3) No hay más opciones: fallar de forma controlada.
+          throw new RunFailure("invalid_output", `${c.ref} no dio una respuesta válida: ${problem}`);
         }
         return r.response;
       } catch (err) {
         if (!(err instanceof CallError)) throw err;
         await this.ledger.append(runId, "model.failed", { stepKey, model: c.ref, reason: err.reason, error: err.message });
+        // A transient provider error (5xx, 429, network) gets one retry with the same model.
+        // Timeouts don't: retrying would double the wait.
+        const retryable = err.reason === "error" && !(err.cause instanceof ProviderError && !err.cause.retryable);
+        if (retryable && sameModelRetries < 1) {
+          sameModelRetries++;
+          continue;
+        }
         const next = candidates[state.tier + 1];
         if (next && escalateOn.includes(err.reason)) {
           await this.ledger.append(runId, "model.escalated", { from: c.ref, to: next.ref, reason: err.reason, toTier: state.tier + 1 });
           state.tier++;
+          sameModelRetries = 0;
           continue;
         }
         throw new RunFailure("models_failed", `Ningún modelo pudo responder. Último error: ${err.message}`);
@@ -322,7 +368,8 @@ export class Kipora {
           s.tokensIn += usage.inputTokens;
           s.tokensOut += usage.outputTokens;
           // Una respuesta cortada no cuenta como paso terminado: hay que volver a pedirla.
-          if (key && !isTruncated(e.payload.response as ModelResponse)) s.done.set(key, e);
+          // A rejected response does not count as a finished step: it has to be requested again.
+          if (key && !e.payload.rejected) s.done.set(key, e);
           break;
         }
         case "model.escalated":
@@ -355,8 +402,17 @@ export class Kipora {
   }
 }
 
-function isTruncated(r: ModelResponse): boolean {
-  return r.stopReason === "max_tokens" && r.toolCalls.length === 0;
+/**
+ * Why a model response cannot be used, or null if it is fine:
+ *  - cut off at max_tokens without asking for a tool (sometimes the model loops on garbage),
+ *  - with tools on offer, no real tool call but the text contains a JSON object: a malformed
+ *    tool call (seen with local models: `spNeticiar_pedido {"pedidoId": "1234"}`).
+ */
+function invalidResponse(r: ModelResponse, toolsOffered: boolean): string | null {
+  if (r.toolCalls.length) return null;
+  if (r.stopReason === "max_tokens") return "respuesta cortada (max_tokens)";
+  if (toolsOffered && /\{\s*"[^"]+"\s*:/.test(r.text)) return "llamada a herramienta mal formada en el texto";
+  return null;
 }
 
 function totals(s: ReplayState) {

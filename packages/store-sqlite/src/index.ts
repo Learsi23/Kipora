@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import type { KiporaEvent, RunRecord, Store } from "@kipora/ledger";
+import { LocalRunLocks, type KiporaEvent, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
 
 /**
  * Almacenamiento en SQLite usando el módulo integrado de Node (node:sqlite).
@@ -10,6 +10,12 @@ import type { KiporaEvent, RunRecord, Store } from "@kipora/ledger";
  */
 export class SqliteStore implements Store {
   private db: DatabaseSync;
+  // Only protects within this process. For several processes, use @kipora/store-postgres.
+  private locks = new LocalRunLocks();
+
+  async acquireRunLock(runId: string): Promise<RunLock | null> {
+    return this.locks.acquire(runId);
+  }
 
   constructor(path = ":memory:") {
     this.db = new DatabaseSync(path);

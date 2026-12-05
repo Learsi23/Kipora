@@ -1,3 +1,7 @@
 packages:
   - "packages/*"
   - "examples/*"
+
+# Dependencies allowed to run install scripts (pnpm blocks them by default)
+allowBuilds:
+  esbuild: true
