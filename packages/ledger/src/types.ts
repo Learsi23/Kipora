@@ -60,4 +60,24 @@ export interface Store {
   /** Añade un evento. Debe fallar si ya existe (runId, seq): el ledger es solo-añadir. */
   appendEvent(event: KiporaEvent): Promise<void>;
   listEvents(runId: string): Promise<KiporaEvent[]>;
+  /**
+   * Optional: exclusive lock on a run, so two executions of the same run never overlap.
+   * Returns null if someone else holds it.
+   */
+  acquireRunLock?(runId: string): Promise<RunLock | null>;
+}
+
+export interface RunLock {
+  release(): Promise<void>;
+}
+
+/** In-process lock table, shared by the stores that cannot lock across processes (memory, SQLite). */
+export class LocalRunLocks {
+  private held = new Set<string>();
+
+  acquire(runId: string): RunLock | null {
+    if (this.held.has(runId)) return null;
+    this.held.add(runId);
+    return { release: async () => void this.held.delete(runId) };
+  }
 }

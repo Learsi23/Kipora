@@ -6,11 +6,13 @@
  *   pnpm demo:ollama
  *   pnpm demo:ollama "¿Cómo va mi pedido 5678?"
  *
- * Variables opcionales: KIPORA_MODEL (por defecto qwen2.5:14b), ANTHROPIC_API_KEY, KIPORA_CLOUD_MODEL.
+ * Variables opcionales (se leen de .env): KIPORA_MODEL (por defecto qwen2.5:14b), ANTHROPIC_API_KEY,
+ * KIPORA_CLOUD_MODEL y KIPORA_PG_URL (si existe, el ledger se guarda en Postgres en lugar de SQLite).
  */
 import { Kipora } from "@kipora/core";
 import { anthropic, openaiCompatible, router, type ModelProvider } from "@kipora/models";
 import { sqliteStore } from "@kipora/store-sqlite";
+import { postgresStore } from "@kipora/store-postgres";
 import { crearAgenteSoporte } from "./agente.ts";
 import { mostrar } from "./mostrar.ts";
 
@@ -27,12 +29,16 @@ if (process.env.ANTHROPIC_API_KEY) {
   tiers.push(`anthropic/${process.env.KIPORA_CLOUD_MODEL ?? "claude-haiku-5-5"}`);
 }
 
+// Con KIPORA_PG_URL: Postgres (docker compose). Si no: SQLite en examples/soporte-basico/kipora.db
+const store = process.env.KIPORA_PG_URL ? postgresStore(process.env.KIPORA_PG_URL) : sqliteStore("kipora.db");
+
 const k = new Kipora({
-  store: sqliteStore("kipora.db"), // el ledger queda guardado en examples/soporte-basico/kipora.db
+  store,
   providers,
   agents: [crearAgenteSoporte(router({ tiers, timeoutMs: 120_000 }))],
 });
 
 const pregunta = process.argv[2] ?? "Hola, ¿dónde está mi pedido 1234?";
-console.log(`\nPregunta: ${pregunta}\nModelos:  ${tiers.join(" → ")}`);
+console.log(`\nPregunta: ${pregunta}\nModelos:  ${tiers.join(" → ")}\nLedger:   ${process.env.KIPORA_PG_URL ? "Postgres" : "SQLite"}`);
 await mostrar(k, await k.run("soporte", pregunta));
+await store.close();

@@ -97,11 +97,26 @@ def build(root: Path, out: Path):
          "Probado con " + C("tsx") + ". Los paquetes aún no se publican compilados."],
         ["<b>Desde C#, Python, PHP...</b>", "Arranca el servidor HTTP (" + C("pnpm --filter soporte-basico servidor") + ") y llámalo con JSON.",
          "Ejemplo funcional, solo en " + C("127.0.0.1") + " y sin autenticación."],
-        ["<b>En un servidor propio</b>", "Igual que en tu PC: Node + Ollama (si hay GPU) o solo modelos en la nube. El archivo " + C("kipora.db") + " va en un disco persistente.",
-         "Posible con un solo proceso. Para varios servidores hace falta Postgres (Fase 2)."],
+        ["<b>En un servidor propio</b>", "Node + Ollama (si hay GPU) o solo modelos en la nube, con el ledger en <b>Postgres</b> (el mismo " +
+         C("docker-compose.yml") + ").", "Listo. Con Postgres pueden trabajar varios procesos o servidores a la vez: el bloqueo por run evita choques."],
         ["<b>Serverless (Vercel, Lambda)</b>", "—", "No recomendado: el disco no persiste y las ejecuciones largas se cortan."],
     ], [3.6, 8.4, 5.0])
     g.warn("Kipora usa SQLite integrado en Node, que necesita <b>Node 22.5 o superior</b>. Comprueba la versión con " + C("node -v") + ".")
+    H2("SQLite o Postgres: ¿cuál uso?")
+    g.table([
+        ["", "SQLite", "Postgres"],
+        ["Instalación", "Nada: un archivo " + C(".db"), "Docker: " + C("pnpm db:up") + " y " + C("pnpm db:migrate")],
+        ["Procesos a la vez", "Uno", "Varios (bloqueo por run entre procesos)"],
+        ["Protección del ledger", "Triggers", "Triggers <b>y</b> permisos: la aplicación no puede modificar eventos"],
+        ["Ideal para", "Desarrollo, tests, un servidor pequeño", "Producción, varios servidores, consultas y paneles"],
+    ], [3.4, 5.6, 8.0])
+    g.code('''import { postgresStore } from "@kipora/store-postgres";
+
+const store = postgresStore(process.env.KIPORA_PG_URL!);   // postgres://kipora_app:...@127.0.0.1:5434/kipora
+const kipora = new Kipora({ store, providers, agents });
+// ... al cerrar la aplicación:
+await store.close();''', "Usar Postgres")
+    P("Las demos leen " + C(".env") + ": si existe " + C("KIPORA_PG_URL") + ", guardan el ledger en Postgres; si no, en SQLite.")
 
     # =================================================================
     H1("5. Cómo se usa: tu primer agente")
@@ -238,6 +253,13 @@ WHERE e.type = 'model.escalated' GROUP BY r.agent;
 
 -- Runs que se quedaron colgados (proceso caído) o en pausa
 SELECT id, agent, status, updated_at FROM runs WHERE status IN ('running', 'paused');''', "Consultas SQL útiles")
+    P("En Postgres las tablas se llaman " + C("kipora_runs") + " y " + C("kipora_events") + ", y se pueden ver con cualquier cliente "
+      "(por ejemplo DBeaver o pgAdmin) en " + C("127.0.0.1:5434") + ". Un ejemplo que aprovecha JSONB:")
+    g.code('''-- Todas las herramientas que se ejecutaron hoy, con sus argumentos
+SELECT r.agent, e.payload->>'tool' AS herramienta, e.payload->'args' AS argumentos, e.at
+FROM kipora_events e JOIN kipora_runs r ON r.id = e.run_id
+WHERE e.type = 'tool.called' AND e.at >= to_char(current_date, 'YYYY-MM-DD')
+ORDER BY e.at DESC;''', "Postgres")
     g.warn("No intentes modificar la tabla " + C("events") + ": los triggers lo impiden y, aunque lo consiguieras, " + C("verify()") +
            " lo detectaría. Es justo lo que queremos.")
 
@@ -246,6 +268,7 @@ SELECT id, agent, status, updated_at FROM runs WHERE status IN ('running', 'paus
         ["Situación", "Qué hacer"],
         ["Run en " + C("running") + " y ningún proceso trabajando en él (hubo un reinicio)", C("await kipora.resume(id)") + ". Continúa sin repetir lo ya hecho."],
         ["Run en " + C("failed") + " porque los modelos estaban caídos", "Cuando vuelvan: " + C("await kipora.resume(id)") + "."],
+        [C("RunLockedError") + " al reanudar", "Otro proceso lo está ejecutando. No hagas nada: cuando termine, el run tendrá su estado final."],
         ["Run en " + C("paused") + " por una herramienta " + C("unsafe") + " interrumpida",
          "Comprueba a mano si la acción ocurrió (¿llegó el email?).<br/>Sí → " + C('resume(id, { unsafe: "skip" })') +
          "<br/>No → " + C('resume(id, { unsafe: "retry" })')],
@@ -319,6 +342,12 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         ("¿El agente recuerda conversaciones anteriores?", "No en la Fase 1: cada run empieza de cero. La memoria llega en la Fase 3."),
         ("¿Puedo tener varios agentes?", "Sí: pásalos todos en " + C("agents: [...]") + " y elige con " + C('kipora.run("nombre", ...)') + "."),
         ("¿Funciona con OpenAI, Groq, LM Studio...?", "Sí, con " + C("openaiCompatible({ id, baseURL, apiKey })") + "."),
+        ("¿Por qué a veces el modelo local falla o responde algo raro?", "Los modelos locales fallan al azar de vez en cuando (en las pruebas, ~1 de cada 5 "
+         "con qwen2.5:14b). Kipora reintenta una vez, recupera llamadas escritas como texto y, si sigue fallando, escala o marca el run como " + C("failed") +
+         ". Nunca entrega basura como respuesta. Para más fiabilidad, añade un nivel en la nube."),
+        ("¿El agente puede hacer cosas que no le pedí?", "Sí: en las pruebas, el modelo envió un email que el cliente no había pedido. Las instrucciones "
+         "ayudan pero no garantizan nada. Protege las herramientas " + C("unsafe") + " con políticas (" + C("maxPerRun") + ", " + C("args") + "); en la Fase 2 llega la aprobación humana."),
+        ("¿Necesito Docker?", "Solo para Postgres. Con SQLite no hace falta nada más que Node."),
     ]
     for q, a in faq:
         H3(q)
@@ -333,6 +362,7 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         [C("openaiCompatible({ id, baseURL, apiKey?, local?, pricing? })"), "Proveedor Ollama / OpenAI / LM Studio..."],
         [C("anthropic({ apiKey, pricing? })"), "Proveedor Claude."],
         [C("sqliteStore(ruta)"), "Guardar en un archivo SQLite."],
+        [C("postgresStore(url)") + " · " + C("migrate(adminUrl, { appRole })"), "Guardar en Postgres · crear el esquema."],
         [C("new Kipora({ agents, providers, store? })"), "Crea el motor."],
         [C("kipora.run(agente, entrada)"), "Ejecuta."],
         [C("kipora.resume(id, { unsafe? })"), "Reanuda."],
@@ -340,7 +370,9 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
     ], [9.5, 7.5])
     g.table([
         ["Comando", "Qué hace"],
-        [C("pnpm test"), "Ejecuta los 33 tests."],
+        [C("pnpm test"), "Ejecuta los 50 tests (los de Postgres se saltan si no está arrancado)."],
+        [C("pnpm db:up") + " / " + C("pnpm db:down"), "Arranca / para Postgres en Docker."],
+        [C("pnpm db:migrate"), "Crea las tablas, triggers y permisos en Postgres."],
         [C("pnpm typecheck"), "Comprueba los tipos de TypeScript."],
         [C("pnpm demo"), "Demo sin conexión (modelos de mentira)."],
         [C("pnpm demo:ollama \"pregunta\""), "Demo real con Ollama."],

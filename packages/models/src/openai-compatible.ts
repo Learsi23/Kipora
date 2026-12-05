@@ -1,5 +1,5 @@
 import { postJson, safeParseJson } from "./http.ts";
-import type { Message, ModelProvider, ModelRequest, ModelResponse, Pricing } from "./types.ts";
+import type { Message, ModelProvider, ModelRequest, ModelResponse, Pricing, ToolCall } from "./types.ts";
 
 export interface OpenAICompatibleOptions {
   /** Prefijo para el router: "openai", "local", "lmstudio"... */
@@ -10,6 +10,53 @@ export interface OpenAICompatibleOptions {
   /** Si no se indica, se considera local cuando la URL apunta a localhost / 127.0.0.1. */
   local?: boolean;
   pricing?: Record<string, Pricing> & { default?: Pricing };
+  /**
+   * If the model writes a tool call as text ({"name": "...", "arguments": {...}}) instead of using
+   * the tool_calls field, turn it into a real call. Only tools offered in the request are accepted.
+   * Default: true for local providers (where this happens), false for the rest.
+   */
+  recoverTextToolCalls?: boolean;
+}
+
+/**
+ * Finds JSON objects shaped like {"name": <offered tool>, "arguments" | "parameters": {...}} inside text.
+ * Anything else (prose, unknown tool names, broken JSON) is ignored.
+ */
+export function recoverTextToolCalls(text: string, toolNames: string[]): ToolCall[] {
+  const names = new Set(toolNames);
+  const calls: ToolCall[] = [];
+  for (let start = text.indexOf("{"); start !== -1; start = text.indexOf("{", start + 1)) {
+    const end = matchingBrace(text, start);
+    if (end === -1) continue;
+    let obj: any;
+    try {
+      obj = JSON.parse(text.slice(start, end + 1));
+    } catch {
+      continue;
+    }
+    const args = obj?.arguments ?? obj?.parameters;
+    if (obj && typeof obj.name === "string" && names.has(obj.name) && args && typeof args === "object") {
+      calls.push({ id: `recovered_${calls.length}`, name: obj.name, args });
+      start = end; // continue after this object
+    }
+  }
+  return calls;
+}
+
+/** Index of the "}" that closes the "{" at `start`, ignoring braces inside JSON strings. -1 if none. */
+function matchingBrace(text: string, start: number): number {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}" && --depth === 0) return i;
+  }
+  return -1;
 }
 
 /**
@@ -45,13 +92,22 @@ export function openaiCompatible(opts: OpenAICompatibleOptions): ModelProvider {
 
       const choice = data.choices?.[0] ?? {};
       const msg = choice.message ?? {};
-      const toolCalls = (msg.tool_calls ?? []).map((tc: any, i: number) => ({
+      let text: string = msg.content ?? "";
+      let toolCalls = (msg.tool_calls ?? []).map((tc: any, i: number) => ({
         id: tc.id ?? `call_${i}`,
         name: tc.function?.name ?? "",
         args: typeof tc.function?.arguments === "string" ? safeParseJson(tc.function.arguments) : tc.function?.arguments ?? {},
       }));
+      // Local models sometimes write the tool call as plain text instead of using the API field.
+      if (!toolCalls.length && req.tools?.length && (opts.recoverTextToolCalls ?? local)) {
+        const recovered = recoverTextToolCalls(text, req.tools.map((t) => t.name));
+        if (recovered.length) {
+          toolCalls = recovered;
+          text = "";
+        }
+      }
       return {
-        text: msg.content ?? "",
+        text,
         toolCalls,
         usage: { inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0 },
         stopReason: toolCalls.length ? "tool_calls" : choice.finish_reason === "length" ? "max_tokens" : "end",

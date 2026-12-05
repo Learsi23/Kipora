@@ -1,9 +1,14 @@
-import type { KiporaEvent, RunRecord, Store } from "./types.ts";
+import { LocalRunLocks, type KiporaEvent, type RunLock, type RunRecord, type Store } from "./types.ts";
 
 /** Almacenamiento en memoria: para tests y prototipos. Se pierde al cerrar el programa. */
 export class MemoryStore implements Store {
   private runs = new Map<string, RunRecord>();
   private events = new Map<string, KiporaEvent[]>();
+  private locks = new LocalRunLocks();
+
+  async acquireRunLock(runId: string): Promise<RunLock | null> {
+    return this.locks.acquire(runId);
+  }
 
   async createRun(run: RunRecord): Promise<void> {
     if (this.runs.has(run.id)) throw new Error(`El run ${run.id} ya existe`);

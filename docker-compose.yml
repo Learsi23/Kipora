@@ -1,0 +1,32 @@
+# Kipora development services.
+#   docker compose up -d        start Postgres
+#   docker compose down         stop (data is kept in the "kipora-pg" volume)
+#   docker compose down -v      stop AND delete all data
+#
+# Ollama is NOT here on purpose: on Windows it runs better natively (direct GPU access).
+# From a container, reach it at http://host.docker.internal:11434
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: kipora-db
+    environment:
+      POSTGRES_DB: kipora
+      POSTGRES_USER: ${KIPORA_PG_ADMIN_USER:-kipora_admin}
+      POSTGRES_PASSWORD: ${KIPORA_PG_ADMIN_PASSWORD:-kipora_admin_dev}
+      KIPORA_APP_PASSWORD: ${KIPORA_PG_APP_PASSWORD:-kipora_app_dev}
+    ports:
+      # Only on localhost. 5434 because 5432/5433 are already used by other projects on this machine.
+      - "127.0.0.1:${KIPORA_PG_PORT:-5434}:5432"
+    volumes:
+      - kipora-pg:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d kipora"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  kipora-pg:
