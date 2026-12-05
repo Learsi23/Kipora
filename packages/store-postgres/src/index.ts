@@ -1,5 +1,5 @@
 import pg from "pg";
-import { clampLimit, type KiporaEvent, type ListRunsFilter, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
+import { clampLimit, sortRows, type CostQuery, type CostRow, type KiporaEvent, type ListRunsFilter, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
 import { SCHEMA_SQL, grantsSql } from "./schema.ts";
 
 export { SCHEMA_SQL, grantsSql } from "./schema.ts";
@@ -22,24 +22,24 @@ export class PostgresStore implements Store {
 
   async createRun(run: RunRecord): Promise<void> {
     await this.pool.query(
-      `INSERT INTO kipora_runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      `INSERT INTO kipora_runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at, wake_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [run.id, run.agent, run.status, json(run.input), json(run.output ?? null), run.costUsd, run.tokensIn, run.tokensOut,
-        run.createdAt, run.updatedAt],
+        run.createdAt, run.updatedAt, run.wakeAt ?? null],
     );
   }
 
   async updateRun(id: string, patch: Partial<Omit<RunRecord, "id">>): Promise<void> {
     const columns: Record<string, string> = {
       agent: "agent", status: "status", input: "input", output: "output", costUsd: "cost_usd",
-      tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at",
+      tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at", wakeAt: "wake_at",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
     for (const [key, value] of Object.entries(patch)) {
       const col = columns[key];
       if (!col) continue;
-      values.push(key === "input" || key === "output" ? json(value ?? null) : value);
+      values.push(key === "input" || key === "output" ? json(value ?? null) : value ?? null);
       sets.push(`${col} = $${values.length}`);
     }
     values.push(new Date().toISOString());
@@ -83,6 +83,29 @@ export class PostgresStore implements Store {
       [tool, since],
     );
     return rows[0]?.n ?? 0;
+  }
+
+  async listDueRuns(now: string, limit?: number): Promise<RunRecord[]> {
+    const { rows } = await this.pool.query(
+      "SELECT * FROM kipora_runs WHERE status = 'waiting' AND wake_at IS NOT NULL AND wake_at <= $1 ORDER BY wake_at LIMIT $2",
+      [now, clampLimit(limit)],
+    );
+    return rows.map(toRun);
+  }
+
+  async costReport(q: CostQuery): Promise<CostRow[]> {
+    const range = [q.from ?? null, q.to ?? null];
+    const { rows } = q.groupBy === "model"
+      ? await this.pool.query(`SELECT payload->>'model' AS key, SUM(COALESCE((payload->>'costUsd')::float8, 0)) AS cost, COUNT(*) AS n,
+            SUM(COALESCE((payload->>'tokensIn')::bigint, 0)) AS tin, SUM(COALESCE((payload->>'tokensOut')::bigint, 0)) AS tout
+          FROM kipora_events WHERE type = 'model.responded' AND ($1::text IS NULL OR at >= $1) AND ($2::text IS NULL OR at < $2)
+          GROUP BY 1`, range)
+      : await this.pool.query(`SELECT ${q.groupBy === "day" ? "substr(created_at, 1, 10)" : "agent"} AS key, SUM(cost_usd) AS cost,
+            COUNT(*) AS n, SUM(tokens_in) AS tin, SUM(tokens_out) AS tout
+          FROM kipora_runs WHERE ($1::text IS NULL OR created_at >= $1) AND ($2::text IS NULL OR created_at < $2) GROUP BY 1`, range);
+    return sortRows(rows.map((r) => ({
+      key: String(r.key), costUsd: Number(r.cost ?? 0), count: Number(r.n), tokensIn: Number(r.tin ?? 0), tokensOut: Number(r.tout ?? 0),
+    })), q.groupBy);
   }
 
   /**
@@ -152,7 +175,7 @@ function toRun(r: any): RunRecord {
   return {
     id: r.id, agent: r.agent, status: r.status, input: r.input, output: r.output,
     costUsd: r.cost_usd, tokensIn: r.tokens_in, tokensOut: r.tokens_out,
-    createdAt: r.created_at, updatedAt: r.updated_at,
+    createdAt: r.created_at, updatedAt: r.updated_at, wakeAt: r.wake_at ?? null,
   };
 }
 

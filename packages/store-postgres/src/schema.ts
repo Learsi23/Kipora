@@ -23,6 +23,13 @@ CREATE TABLE IF NOT EXISTS kipora_runs (
 CREATE INDEX IF NOT EXISTS kipora_runs_status_idx ON kipora_runs (status, updated_at);
 CREATE INDEX IF NOT EXISTS kipora_runs_agent_idx ON kipora_runs (agent, created_at);
 
+-- Phase 2, part 3: workflows can be "waiting" until wake_at.
+ALTER TABLE kipora_runs ADD COLUMN IF NOT EXISTS wake_at TEXT;
+ALTER TABLE kipora_runs DROP CONSTRAINT IF EXISTS kipora_runs_status_check;
+ALTER TABLE kipora_runs ADD CONSTRAINT kipora_runs_status_check
+  CHECK (status IN ('running', 'completed', 'failed', 'paused', 'waiting'));
+CREATE INDEX IF NOT EXISTS kipora_runs_wake_idx ON kipora_runs (wake_at) WHERE status = 'waiting';
+
 CREATE TABLE IF NOT EXISTS kipora_events (
   id        TEXT PRIMARY KEY,
   run_id    TEXT NOT NULL REFERENCES kipora_runs(id),
@@ -36,6 +43,7 @@ CREATE TABLE IF NOT EXISTS kipora_events (
 );
 CREATE INDEX IF NOT EXISTS kipora_events_type_idx ON kipora_events (type);
 -- For the rateLimit tool policy: recent calls of one tool across all runs.
+CREATE INDEX IF NOT EXISTS kipora_events_model_idx ON kipora_events (at) WHERE type = 'model.responded';
 CREATE INDEX IF NOT EXISTS kipora_events_tool_calls_idx ON kipora_events ((payload->>'tool'), at)
   WHERE type = 'tool.called';
 

@@ -10,18 +10,23 @@ AI agent framework with a **durable, auditable ledger**.
 - **HTTP API** (`@kipora/server`, Hono): API keys stored as SHA-256 hashes, scopes (`runs:read`, `runs:write`, `approvals:decide`), secure headers and body limits.
 - **Untrusted data**: tools marked `trust: "untrusted"` (web pages, emails, reviews) taint the run; afterwards `unsafe` tools need approval or are blocked (`policy.whenTainted`), and the content reaches the model wrapped as data.
 - **Anti-SSRF**: `safeFetch` / `webFetchTool` block private, loopback, link-local and cloud-metadata addresses (checked at connect time, against DNS rebinding), re-check every redirect, and enforce timeouts, size limits and `allowHosts`.
+- **Durable workflows**: `workflow()` with `ctx.step` (saved once, retries), `ctx.sleep` (days, survives restarts), `ctx.waitForSignal` (with timeout) and `ctx.agent` (child runs, approvals included); `startScheduler()` wakes them.
+- **Encryption at rest**: `encryptedStore()` wraps any store with AES-256-GCM (key rotation, hash chain still verifies).
+- **Web panel** (`/panel`): spend by day, agent or model, one-click approvals, runs.
 - **Stores**: memory, SQLite (`node:sqlite`) and Postgres (with a per-run lock across processes).
 
 ## Getting started
 
 ```powershell
 pnpm install
-pnpm test            # 100 tests, no network or API spend (Postgres tests are skipped if the database is not running)
+pnpm test            # 118 tests, no network or API spend (Postgres tests are skipped if the database is not running)
 pnpm test:live       # real Claude call; needs ANTHROPIC_API_KEY in .env (costs a fraction of a cent)
 pnpm build           # compiles every package to packages/*/dist (tsc -b)
 pnpm demo            # offline demo
 pnpm demo:ollama     # real demo (needs: ollama pull qwen2.5:14b)
 pnpm demo:inyeccion  # offline demo: a review hides an instruction; Kipora stops the email
+pnpm demo:workflow   # offline demo: sleep, child agent with approval, signal, encrypted store
+pnpm enc:key k1      # creates an encryption key for KIPORA_ENCRYPTION_KEYS (shown once)
 pnpm api:key admin   # creates an API key (shown once); paste the entry into KIPORA_API_KEYS in .env
 pnpm api             # example support API with email approval on http://127.0.0.1:4320
 ```
@@ -54,6 +59,7 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 - [docs/Kipora_Fase1_Guia_Construccion.pdf](docs/Kipora_Fase1_Guia_Construccion.pdf): how it was built, step by step.
 - [docs/Kipora_Fase2_Parte1_Guia_Construccion.pdf](docs/Kipora_Fase2_Parte1_Guia_Construccion.pdf): Phase 2, part 1: human approval, notifications and the HTTP API.
 - [docs/Kipora_Fase2_Parte2_Guia_Construccion.pdf](docs/Kipora_Fase2_Parte2_Guia_Construccion.pdf): Phase 2, part 2: untrusted data (prompt injection) and anti-SSRF.
+- [docs/Kipora_Fase2_Parte3_Guia_Construccion.pdf](docs/Kipora_Fase2_Parte3_Guia_Construccion.pdf): Phase 2, part 3: durable workflows, encryption at rest and the cost panel.
 - [docs/Kipora_Guia_de_Uso.pdf](docs/Kipora_Guia_de_Uso.pdf): what it is for, how and where to use it.
 - Rebuild the PDFs: `pnpm guides` (needs Python with `reportlab`).
 
@@ -61,12 +67,12 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 
 | Package | Contents |
 |---|---|
-| `@kipora/ledger` | Events, hash chain, redaction, `Store` interface, `MemoryStore` |
+| `@kipora/ledger` | Events, hash chain, redaction, `Store` interface, `MemoryStore`, `encryptedStore` |
 | `@kipora/store-sqlite` | SQLite `Store` (`node:sqlite`) with append-only triggers |
 | `@kipora/store-postgres` | Postgres `Store`: triggers + grants, advisory lock per run, `migrate()` |
 | `@kipora/models` | Anthropic (thinking blocks preserved, refusals handled, `ANTHROPIC_PRICING`) and OpenAI-compatible (Ollama) adapters, router, mock |
-| `@kipora/core` | `Kipora`, `agent()`, `tool()`, approvals (`decide`, `pendingApprovals`), notifiers, tainting, `safeFetch`, `webFetchTool` |
-| `@kipora/server` | Authenticated HTTP API (Hono): runs, events, verify, resume, approvals; `pnpm api:key` |
+| `@kipora/core` | `Kipora`, `agent()`, `tool()`, approvals (`decide`, `pendingApprovals`), notifiers, tainting, `safeFetch`, `webFetchTool`, `workflow()` and scheduler |
+| `@kipora/server` | Authenticated HTTP API (Hono): runs, workflows, signals, approvals, costs, web panel; `pnpm api:key` |
 
 ## Conventions
 

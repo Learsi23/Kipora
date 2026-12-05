@@ -4,3 +4,4 @@ export { tool, toToolSpec, parseRateLimit, type Tool, type Effect, type ToolCont
 export { consoleNotifier, webhookNotifier, type ApprovalRequest, type Notifier, type WebhookNotifierOptions } from "./notify.ts";
 export { safeFetch, isBlockedAddress, BlockedRequestError, type SafeFetchOptions, type SafeFetchResponse } from "./net.ts";
 export { webFetchTool, htmlToText, type WebFetchToolOptions } from "./web.ts";
+export { workflow, parseDuration, StepError, SignalError, type WorkflowDef, type WorkflowContext, type StepOptions, type StepInfo, type ChildResult, type WaitInfo } from "./workflow.ts";

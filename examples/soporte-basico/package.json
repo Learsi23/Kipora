@@ -5,6 +5,7 @@
   "scripts": {
     "demo": "tsx demo-offline.ts",
     "demo:inyeccion": "tsx demo-inyeccion.ts",
+    "demo:workflow": "tsx demo-workflow.ts",
     "demo:ollama": "tsx --env-file-if-exists=../../.env demo-ollama.ts",
     "servidor": "tsx --env-file-if-exists=../../.env servidor.ts",
     "api": "tsx --env-file-if-exists=../../.env api.ts"

@@ -26,6 +26,16 @@ export type EventType =
   | "approval.denied"
   | "notification.sent"
   | "notification.failed"
+  | "step.started"
+  | "step.completed"
+  | "step.failed"
+  | "sleep.started"
+  | "sleep.finished"
+  | "signal.waiting"
+  | "signal.received"
+  | "signal.timeout"
+  | "child.started"
+  | "child.finished"
   | "budget.exceeded";
 
 export interface KiporaEvent {
@@ -39,7 +49,8 @@ export interface KiporaEvent {
   hash: string;
 }
 
-export type RunStatus = "running" | "completed" | "failed" | "paused";
+/** "paused": needs a human. "waiting": a workflow waits for a timer, a signal or a child run. */
+export type RunStatus = "running" | "completed" | "failed" | "paused" | "waiting";
 
 export interface RunRecord {
   id: string;
@@ -52,6 +63,8 @@ export interface RunRecord {
   tokensOut: number;
   createdAt: string;
   updatedAt: string;
+  /** When a "waiting" run must be woken up (ISO), or null if only a signal or child can wake it. */
+  wakeAt?: string | null;
 }
 
 /**
@@ -77,6 +90,27 @@ export interface Store {
   countToolCalls?(tool: string, since: string): Promise<number>;
   /** Optional: runs, newest first. Used to list pending approvals and by the HTTP API. */
   listRuns?(filter?: ListRunsFilter): Promise<RunRecord[]>;
+  /** Optional: "waiting" runs whose wakeAt is <= now (ISO), oldest first. Used by the workflow scheduler. */
+  listDueRuns?(now: string, limit?: number): Promise<RunRecord[]>;
+  /** Optional: spend grouped by day, agent or model. Used by the cost panel. */
+  costReport?(query: CostQuery): Promise<CostRow[]>;
+}
+
+export interface CostQuery {
+  groupBy: "day" | "agent" | "model";
+  /** ISO dates; runs (or model calls) with createdAt/at in [from, to). */
+  from?: string;
+  to?: string;
+}
+
+export interface CostRow {
+  /** The day (YYYY-MM-DD, UTC), the agent name or the model ref. */
+  key: string;
+  costUsd: number;
+  /** Runs (day, agent) or model calls (model). */
+  count: number;
+  tokensIn: number;
+  tokensOut: number;
 }
 
 export interface ListRunsFilter {
@@ -103,4 +137,9 @@ export class LocalRunLocks {
     this.held.add(runId);
     return { release: async () => void this.held.delete(runId) };
   }
+}
+
+/** Days in date order; agents and models by spend (highest first). */
+export function sortRows(rows: CostRow[], groupBy: CostQuery["groupBy"]): CostRow[] {
+  return rows.sort((a, b) => groupBy === "day" ? a.key.localeCompare(b.key) : b.costUsd - a.costUsd || a.key.localeCompare(b.key));
 }

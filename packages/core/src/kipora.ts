@@ -4,6 +4,7 @@ import { CallError, ModelRouter, ProviderError, type Candidate, type Message, ty
 import type { AgentDef } from "./agent.ts";
 import { parseRateLimit, toToolSpec, type Tool } from "./tool.ts";
 import type { ApprovalRequest, Notifier } from "./notify.ts";
+import { SignalError, StepInterrupted, WaitSignal, createContext, workflowState, type WaitInfo, type WorkflowDef } from "./workflow.ts";
 
 export interface KiporaOptions {
   agents: AgentDef[];
@@ -12,6 +13,8 @@ export interface KiporaOptions {
   store?: Store;
   /** Who is told when a run needs a human (Slack, webhook, console...). */
   notifiers?: Notifier[];
+  /** Durable workflows (see workflow()). Names are shared with agents: they must be unique. */
+  workflows?: WorkflowDef[];
 }
 
 export interface Decision {
@@ -24,12 +27,15 @@ export interface Decision {
 export interface RunResult {
   id: string;
   status: RunStatus;
-  output: string | null;
+  /** Agents: the final text. Workflows: the value the function returned (JSON). */
+  output: unknown;
   costUsd: number;
   tokensIn: number;
   tokensOut: number;
   error?: string;
   pause?: { reason: string; tool: string; stepKey: string; args?: unknown; taintedBy?: string };
+  /** Workflows with status "waiting": what they wait for. */
+  wait?: WaitInfo;
 }
 
 export interface ResumeOptions {
@@ -100,6 +106,7 @@ export class Kipora {
   readonly ledger: Ledger;
   readonly router: ModelRouter;
   private agents = new Map<string, AgentDef>();
+  private workflows = new Map<string, WorkflowDef>();
   private notifiers: Notifier[];
   /** Fallback for stores without countToolCalls(): call times per tool, this process only. */
   private localToolCalls = new Map<string, string[]>();
@@ -115,37 +122,137 @@ export class Kipora {
       this.router.candidates(a.model, a.privacy);
       this.agents.set(a.name, a);
     }
+    for (const w of opts.workflows ?? []) {
+      if (this.agents.has(w.name) || this.workflows.has(w.name)) throw new Error(`Duplicate agent/workflow name: ${w.name}`);
+      this.workflows.set(w.name, w);
+    }
   }
 
-  /** Starts a new run. */
-  async run(agentName: string, input: unknown): Promise<RunResult> {
-    const agent = this.getAgent(agentName);
+  /** Starts a new run of an agent or a workflow. */
+  async run(name: string, input: unknown): Promise<RunResult> {
+    const wf = this.workflows.get(name);
+    if (wf) {
+      const parsed = wf.input ? wf.input.parse(input) : input;
+      const id = await this.createRunRecord(name, parsed);
+      return this.withLock(id, async () => {
+        await this.ledger.append(id, "run.started", { workflow: name, input: parsed });
+        return this.executeWorkflow(id, wf, parsed, {});
+      });
+    }
+    return this.startAgentRun(name, input);
+  }
+
+  private async createRunRecord(name: string, input: unknown, id = `run_${randomUUID()}`): Promise<string> {
     const now = new Date().toISOString();
-    const run: RunRecord = {
-      id: `run_${randomUUID()}`, agent: agentName, status: "running", input, output: null,
-      costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now, updatedAt: now,
-    };
-    await this.store.createRun(run);
-    return this.withLock(run.id, async () => {
-      await this.ledger.append(run.id, "run.started", { agent: agentName, input, privacy: agent.privacy ?? "any" });
-      return this.execute(run.id, agent, input, {});
+    await this.store.createRun({
+      id, agent: name, status: "running", input, output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now, updatedAt: now,
+    });
+    return id;
+  }
+
+  private async startAgentRun(agentName: string, input: unknown, id?: string, parent?: { runId: string; step: string }): Promise<RunResult> {
+    const agent = this.getAgent(agentName);
+    const runId = await this.createRunRecord(agentName, input, id);
+    return this.withLock(runId, async () => {
+      await this.ledger.append(runId, "run.started", { agent: agentName, input, privacy: agent.privacy ?? "any", ...(parent ? { parent } : {}) });
+      return this.execute(runId, agent, input, {});
     });
   }
 
-  /** Continues a run that crashed, failed or is paused. Work already done is not repeated. */
+  /** Continues a run that crashed, failed, is paused or is waiting. Work already done is not repeated. */
   async resume(runId: string, opts: ResumeOptions = {}): Promise<RunResult> {
+    const r = await this.resumeRun(runId, opts);
+    await this.wakeParent(runId, r);
+    return r;
+  }
+
+  private async resumeRun(runId: string, opts: ResumeOptions = {}): Promise<RunResult> {
     const run = await this.store.getRun(runId);
     if (!run) throw new Error(`Run ${runId} does not exist`);
-    const agent = this.getAgent(run.agent);
+    const wf = this.workflows.get(run.agent);
+    const agent = wf ? undefined : this.getAgent(run.agent);
     return this.withLock(runId, async () => {
       // Re-read inside the lock: another process may have finished it meanwhile.
       const current = (await this.store.getRun(runId))!;
       if (current.status === "completed") return this.toResult(current);
       this.ledger.forget(runId);
       await this.ledger.append(runId, "run.resumed", { previousStatus: current.status, unsafe: opts.unsafe ?? null });
-      await this.store.updateRun(runId, { status: "running" });
-      return this.execute(runId, agent, current.input, opts);
+      await this.store.updateRun(runId, { status: "running", wakeAt: null });
+      return wf ? this.executeWorkflow(runId, wf, current.input, opts) : this.execute(runId, agent!, current.input, opts);
     });
+  }
+
+  /** A child run of a workflow finished: continue the parent (if nobody else is already running it). */
+  private async wakeParent(childRunId: string, r: RunResult): Promise<void> {
+    if (r.status !== "completed" && r.status !== "failed") return;
+    const parent = (await this.ledger.events(childRunId))[0]?.payload.parent as { runId: string } | undefined;
+    if (!parent) return;
+    const p = await this.store.getRun(parent.runId);
+    if (p?.status !== "waiting") return;
+    try {
+      await this.resume(parent.runId);
+    } catch (err) {
+      if (!(err instanceof RunLockedError)) throw err;
+    }
+  }
+
+  /**
+   * Delivers a signal to a workflow (see ctx.waitForSignal). If the workflow is waiting, it continues now;
+   * otherwise the signal is kept until it gets there. Each signal name can be delivered once per run.
+   */
+  async signal(runId: string, name: string, data: unknown = null): Promise<RunResult> {
+    const run = await this.store.getRun(runId);
+    if (!run) throw new Error(`Run ${runId} does not exist`);
+    const wf = this.workflows.get(run.agent);
+    if (!wf) throw new SignalError(`Run ${runId} is not a workflow`);
+    return this.withLock(runId, async () => {
+      const current = (await this.store.getRun(runId))!;
+      if (current.status === "completed" || current.status === "failed") throw new SignalError(`Run ${runId} already ${current.status}`);
+      this.ledger.forget(runId);
+      const st = workflowState(await this.ledger.events(runId));
+      if (st.received.has(name)) throw new SignalError(`Signal "${name}" was already delivered to run ${runId}`);
+      if (st.timeouts.has(name)) throw new SignalError(`Signal "${name}" of run ${runId} already timed out`);
+      await this.ledger.append(runId, "signal.received", { name, data });
+      if (current.status !== "waiting") return this.toResult(current);
+      await this.ledger.append(runId, "run.resumed", { previousStatus: current.status, signal: name });
+      await this.store.updateRun(runId, { status: "running", wakeAt: null });
+      return this.executeWorkflow(runId, wf, current.input, {});
+    });
+  }
+
+  /** Continues every waiting workflow whose time has come (sleeps and signal timeouts). */
+  async wakeDue(now = new Date()): Promise<RunResult[]> {
+    if (!this.store.listDueRuns) throw new Error("This store cannot list due runs (listDueRuns is missing)");
+    const results: RunResult[] = [];
+    for (const run of await this.store.listDueRuns(now.toISOString())) {
+      try {
+        results.push(await this.resume(run.id));
+      } catch (err) {
+        if (!(err instanceof RunLockedError)) throw err; // another process is on it
+      }
+    }
+    return results;
+  }
+
+  /**
+   * Calls wakeDue() every intervalMs (default 5 s). Safe with several processes: each run has a lock.
+   * Returns stop(). The timer does not keep the process alive on its own.
+   */
+  startScheduler(opts: { intervalMs?: number; onError?: (err: unknown) => void } = {}): { stop: () => void } {
+    let busy = false;
+    const timer = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        await this.wakeDue();
+      } catch (err) {
+        (opts.onError ?? console.error)(err);
+      } finally {
+        busy = false;
+      }
+    }, opts.intervalMs ?? 5_000);
+    timer.unref?.();
+    return { stop: () => clearInterval(timer) };
   }
 
   /** Runs fn while holding the run's lock (if the store supports locks). */
@@ -170,7 +277,7 @@ export class Kipora {
     const run = await this.store.getRun(runId);
     if (!run) throw new Error(`Run ${runId} does not exist`);
     const agent = this.getAgent(run.agent);
-    return this.withLock(runId, async () => {
+    const r = await this.withLock(runId, async () => {
       const current = (await this.store.getRun(runId))!;
       this.ledger.forget(runId);
       const state = this.replayState(await this.ledger.events(runId));
@@ -183,6 +290,8 @@ export class Kipora {
       await this.store.updateRun(runId, { status: "running" });
       return this.execute(runId, agent, current.input, {});
     });
+    await this.wakeParent(runId, r);
+    return r;
   }
 
   /** Tool calls waiting for a human, newest runs first. Needs a store with listRuns(). */
@@ -205,6 +314,17 @@ export class Kipora {
   /** Names of the registered agents. */
   agentNames(): string[] {
     return [...this.agents.keys()];
+  }
+
+  /** Names of the registered workflows. */
+  workflowNames(): string[] {
+    return [...this.workflows.keys()];
+  }
+
+  /** Spend grouped by day, agent or model (needs a store with costReport()). */
+  async costReport(query: import("@kipora/ledger").CostQuery) {
+    if (!this.store.costReport) throw new Error("This store cannot report costs (costReport is missing)");
+    return this.store.costReport(query);
   }
 
   events(runId: string): Promise<KiporaEvent[]> {
@@ -359,6 +479,7 @@ export class Kipora {
         const problem = invalidResponse(r.response, toolSpecs.length > 0);
         await this.ledger.append(runId, "model.responded", {
           stepKey, model: c.ref, tier: state.tier, response: r.response, latencyMs: r.latencyMs, costUsd: r.costUsd,
+          tokensIn: r.response.usage.inputTokens, tokensOut: r.response.usage.outputTokens,
           ...(problem ? { rejected: true } : {}),
         });
         await this.store.updateRun(runId, totals(state));
@@ -498,6 +619,53 @@ export class Kipora {
     }
   }
 
+  // =====================================================================
+  //  Workflows
+  // =====================================================================
+
+  private async executeWorkflow(runId: string, wf: WorkflowDef, input: unknown, opts: ResumeOptions): Promise<RunResult> {
+    const { ctx, control } = createContext(runId, await this.ledger.events(runId), {
+      append: (type, payload) => this.ledger.append(runId, type, payload),
+      runChild: async (childRunId, agentName, childInput, step) => {
+        const child = await this.store.getRun(childRunId);
+        const r = !child ? await this.startAgentRun(agentName, childInput, childRunId, { runId, step })
+          : child.status === "running" ? await this.resumeRun(childRunId) // crashed half-way: continue it
+          : this.toResult(child);
+        return { status: r.status, output: r.output, costUsd: r.costUsd, ...(r.error ? { error: r.error } : {}) };
+      },
+      unsafe: opts.unsafe,
+      now: () => Date.now(),
+    });
+    let outcome: { ok: true; value: unknown } | { ok: false; err: unknown };
+    try {
+      outcome = { ok: true, value: await wf.run(ctx, input) };
+    } catch (err) {
+      outcome = { ok: false, err };
+    }
+    const stop = control();
+    if (stop instanceof WaitSignal) {
+      const { wait } = stop;
+      await this.ledger.append(runId, "run.paused", { reason: `waiting_${wait.reason}`, name: wait.name, until: wait.until ?? null });
+      await this.store.updateRun(runId, { status: "waiting", wakeAt: wait.until ?? null });
+      return { ...this.toResult((await this.store.getRun(runId))!), wait };
+    }
+    if (stop instanceof StepInterrupted) {
+      await this.ledger.append(runId, "run.paused", { reason: "unsafe_step_interrupted", name: stop.step });
+      await this.store.updateRun(runId, { status: "paused" });
+      return { ...this.toResult((await this.store.getRun(runId))!), pause: { reason: "unsafe_step_interrupted", tool: stop.step, stepKey: stop.step } };
+    }
+    if (outcome.ok) {
+      const output = outcome.value === undefined ? null : JSON.parse(JSON.stringify(outcome.value));
+      await this.ledger.append(runId, "run.completed", { output });
+      await this.store.updateRun(runId, { status: "completed", output });
+      return this.toResult((await this.store.getRun(runId))!);
+    }
+    const message = outcome.err instanceof Error ? outcome.err.message : String(outcome.err);
+    await this.ledger.append(runId, "run.failed", { code: "workflow_error", error: message });
+    await this.store.updateRun(runId, { status: "failed" });
+    return { ...this.toResult((await this.store.getRun(runId))!), error: message };
+  }
+
   /** Tells every notifier; each result is recorded, a failure never breaks the run. */
   private async notify(runId: string, agent: string, requested: KiporaEvent): Promise<void> {
     if (!this.notifiers.length) return;
@@ -574,7 +742,7 @@ export class Kipora {
 
   private toResult(run: RunRecord): RunResult {
     return {
-      id: run.id, status: run.status, output: (run.output as string | null) ?? null,
+      id: run.id, status: run.status, output: run.output ?? null,
       costUsd: run.costUsd, tokensIn: run.tokensIn, tokensOut: run.tokensOut,
     };
   }

@@ -10,7 +10,7 @@ def build(root: Path, out: Path):
 
     g.cover("Kipora",
             "Guía de uso: para qué sirve,<br/>cómo se usa y dónde",
-            "Agentes de IA que recuerdan cada paso, controlan el gasto<br/>y protegen tus datos · Fase 1 y Fase 2 (partes 1 y 2)",
+            "Agentes de IA que recuerdan cada paso, controlan el gasto<br/>y protegen tus datos · Fases 1 y 2",
             "Para usarlo en tus propios sistemas")
 
     # =================================================================
@@ -343,6 +343,35 @@ const soporte = agent({ ..., untrustedInput: true });   // chat público: la pre
         "Pruébalo sin conexión: " + C("pnpm demo:inyeccion") + ".",
     ])
 
+    H2("7.5 Procesos que duran días (workflows)")
+    P("Un workflow es una función con pasos que se guardan. Puede esperar días, recibir respuestas de fuera y usar agentes:")
+    g.code('''const seguimiento = workflow({
+  name: "seguimiento_pedido",
+  run: async (ctx, { pedidoId }) => {
+    const pedido = await ctx.step("consultar", () => db.pedido(pedidoId));    // todo lo externo, en un step
+    await ctx.sleep("esperar_entrega", "3d");
+    const email = await ctx.agent("escribir_cliente", "soporte", "...");      // si pide aprobación, espera
+    const v = await ctx.waitForSignal("valoracion", { timeout: "1d" });      // null si vence el plazo
+    return { nota: v?.nota ?? null };
+  },
+});
+
+const kipora = new Kipora({ store, providers, agents, workflows: [seguimiento] });
+await kipora.run("seguimiento_pedido", { pedidoId: "1234" });     // status "waiting"
+await kipora.signal(runId, "valoracion", { nota: 5 });             // desde tu web, un webhook...
+kipora.startScheduler();                                            // despierta las esperas (startServer ya lo hace)''', "Workflows")
+    g.bullets([
+        "La función se vuelve a ejecutar desde arriba en cada continuación; los pasos terminados devuelven lo guardado. "
+        "Por eso, todo lo que toque el exterior (BD, APIs, la hora, azar) va dentro de " + C("ctx.step") + ".",
+        "Pruébalo sin conexión: " + C("pnpm demo:workflow") + ".",
+    ])
+    H2("7.6 Cifrado y panel")
+    g.bullets([
+        C("pnpm enc:key k1") + " crea una clave; ponla en " + C("KIPORA_ENCRYPTION_KEYS") + " y envuelve el almacén con " +
+        C("encryptedStore(store, parseEncryptionKeys(...))") + ". <b>Si pierdes la clave, pierdes los datos.</b>",
+        C("http://127.0.0.1:4320/panel") + ": gasto por día, agente o modelo; aprobar o rechazar; runs. Pide una clave de API.",
+    ])
+
     # =================================================================
     H1("8. Usarlo desde C# (LoRA Studio y otros)")
     P("Usa la <b>API HTTP</b> (" + C("@kipora/server") + "): cada petición lleva una clave en " + C("Authorization: Bearer ...") + ". "
@@ -392,6 +421,7 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         ["Pausa hasta que un humano apruebe (" + C("approval") + ").", "Pedir aprobación para todo lo que mueva dinero o llegue a un cliente."],
         ["Tras leer datos " + C("untrusted") + ", las acciones " + C("unsafe") + " piden aprobación.", "Marcar como " + C("untrusted") + " todo lo que escriba otra persona."],
         [C("safeFetch") + " / " + C("webFetchTool") + ": sin acceso a tu red (anti-SSRF).", "Usar " + C("allowHosts") + " con una lista corta de dominios."],
+        ["Cifrado en reposo (AES-256-GCM) con " + C("encryptedStore") + ".", "Guardar la clave fuera del código y con copia; rotarla de vez en cuando."],
         ["API con claves (solo se guarda el hash) y permisos.", "Una clave por persona o aplicación, con los permisos mínimos; HTTPS si sale de tu PC."],
         [C("local-only") + " para datos sensibles.", "Decidir qué agentes tratan datos personales."],
         ["Ledger solo-añadir y verificable.", "Hacer copias de seguridad de " + C("kipora.db") + "."],
@@ -437,6 +467,11 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         [C("policy: { maxPerRun?, rateLimit?, args?, approval?, whenTainted? }"), "Límites de una herramienta."],
         [C('trust: "untrusted"') + " · " + C("untrustedInput: true"), "Marca datos de fuera (herramienta · agente)."],
         [C("webFetchTool({ allowHosts })") + " · " + C("safeFetch(url, opts)"), "Leer webs sin riesgo de SSRF."],
+        [C("workflow({ name, input?, run: async (ctx, input) => ... })"), "Define un workflow durable."],
+        [C("ctx.step · ctx.sleep · ctx.waitForSignal · ctx.agent"), "Pasos guardados, esperas, señales y agentes hijos."],
+        [C("kipora.signal(id, nombre, datos)") + " · " + C("kipora.wakeDue()") + " · " + C("startScheduler()"), "Señales y planificador."],
+        [C("encryptedStore(store, parseEncryptionKeys(env))"), "Cifrado en reposo."],
+        [C("kipora.costReport({ groupBy })"), "Gasto por día, agente o modelo."],
         [C("sqliteStore(ruta)"), "Guardar en un archivo SQLite."],
         [C("postgresStore(url)") + " · " + C("migrate(adminUrl, { appRole })"), "Guardar en Postgres · crear el esquema."],
         [C("new Kipora({ agents, providers, store? })"), "Crea el motor."],
@@ -450,7 +485,7 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
     ], [9.5, 7.5])
     g.table([
         ["Comando", "Qué hace"],
-        [C("pnpm test"), "Ejecuta los 100 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
+        [C("pnpm test"), "Ejecuta los 118 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
         [C("pnpm api:key nombre [permisos]"), "Crea una clave de API (se muestra una sola vez)."],
         [C("pnpm api"), "API HTTP del ejemplo de soporte, con aprobación de emails (puerto 4320)."],
         [C("pnpm test:live"), "Prueba real con Claude (necesita " + C("ANTHROPIC_API_KEY") + ")."],
@@ -460,6 +495,8 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         [C("pnpm typecheck"), "Comprueba los tipos de TypeScript."],
         [C("pnpm demo"), "Demo sin conexión (modelos de mentira)."],
         [C("pnpm demo:inyeccion"), "Demo: una reseña con una orden escondida; Kipora frena el email."],
+        [C("pnpm demo:workflow"), "Demo: workflow con espera, agente hijo con aprobación, señal y base cifrada."],
+        [C("pnpm enc:key [id]"), "Crea una clave de cifrado (se muestra una sola vez)."],
         [C("pnpm demo:ollama \"pregunta\""), "Demo real con Ollama."],
         [C("pnpm --filter soporte-basico servidor"), "Servidor HTTP en el puerto 4310."],
         [C("pnpm guides"), "Regenera estos PDF."],

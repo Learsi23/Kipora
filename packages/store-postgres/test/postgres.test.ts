@@ -5,9 +5,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { z } from "zod";
-import { Ledger, type KiporaEvent } from "@kipora/ledger";
+import { Ledger, encryptedStore, generateEncryptionKey, parseEncryptionKeys, type KiporaEvent } from "@kipora/ledger";
 import { callTool, mockProvider, router, say } from "@kipora/models";
-import { Kipora, RunLockedError, agent, tool } from "@kipora/core";
+import { Kipora, RunLockedError, agent, tool, workflow } from "@kipora/core";
 import { PostgresStore, migrate } from "../src/index.ts";
 
 const APP_URL = process.env.KIPORA_PG_URL ?? "postgres://kipora_app:kipora_app_dev@127.0.0.1:5434/kipora";
@@ -178,6 +178,33 @@ describe.skipIf(!available)("Kipora on Postgres", () => {
     expect(await kB.decide(r1.id, "tool:0:0", { approved: true, by: "ana" })).toMatchObject({ status: "completed", output: "hecho" });
     expect(pagos).toEqual([30]);
     expect((await kB.verify(r1.id)).ok).toBe(true);
+  });
+
+  it("workflow over an encrypted Postgres store: sleeps, is woken by another instance, costs and plain text stay out of the DB", async () => {
+    const keys = parseEncryptionKeys(generateEncryptionKey("k1"));
+    const name = `wf_${crypto.randomUUID().slice(0, 8)}`;
+    const wf = workflow({
+      name,
+      run: async (ctx, input: { dni: string }) => {
+        await ctx.sleep("esperar", 50);
+        return ctx.step("saludar", () => `hola ${input.dni}`);
+      },
+    });
+    const raw1 = newStore();
+    const k1 = new Kipora({ store: encryptedStore(raw1, keys), agents: [], providers: [], workflows: [wf] });
+    const r = await k1.run(name, { dni: "12345678Z" });
+    expect(r.status).toBe("waiting");
+    const { rows } = await raw1.pool.query("SELECT input::text AS i, wake_at FROM kipora_runs WHERE id = $1", [r.id]);
+    expect(rows[0].i).not.toContain("12345678Z");
+    expect(rows[0].wake_at).toBe(r.wait!.until);
+
+    await new Promise((res) => setTimeout(res, 80));
+    const k2 = new Kipora({ store: encryptedStore(newStore(), keys), agents: [], providers: [], workflows: [wf] });
+    const woken = await k2.wakeDue();
+    expect(woken.find((x) => x.id === r.id)).toMatchObject({ status: "completed", output: "hola 12345678Z" });
+    expect((await k2.verify(r.id)).ok).toBe(true);
+    const report = await k2.costReport({ groupBy: "agent" });
+    expect(report.find((row) => row.key === name)).toMatchObject({ count: 1, costUsd: 0 });
   });
 
   it("two instances resuming the same run at once: one wins, the other gets RunLockedError", async () => {

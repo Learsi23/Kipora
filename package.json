@@ -13,12 +13,14 @@
     "demo": "pnpm --filter soporte-basico demo",
     "demo:ollama": "pnpm --filter soporte-basico demo:ollama",
     "demo:inyeccion": "pnpm --filter soporte-basico demo:inyeccion",
+    "demo:workflow": "pnpm --filter soporte-basico demo:workflow",
     "guides": "python tools/build_guides.py .",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:migrate": "tsx --env-file-if-exists=.env packages/store-postgres/src/migrate-cli.ts",
     "api": "pnpm --filter soporte-basico api",
-    "api:key": "tsx packages/server/src/keygen-cli.ts"
+    "api:key": "tsx packages/server/src/keygen-cli.ts",
+    "enc:key": "tsx packages/ledger/src/enc-key-cli.ts"
   },
   "engines": {
     "node": ">=22.5"

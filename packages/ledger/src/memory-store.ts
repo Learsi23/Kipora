@@ -1,4 +1,4 @@
-import { LocalRunLocks, clampLimit, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "./types.ts";
+import { LocalRunLocks, clampLimit, sortRows, type CostQuery, type CostRow, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "./types.ts";
 
 /** In-memory store: for tests and prototypes. Everything is lost when the process exits. */
 export class MemoryStore implements Store {
@@ -53,6 +53,37 @@ export class MemoryStore implements Store {
       .reverse()
       .slice(0, clampLimit(filter.limit))
       .map((r) => structuredClone(r));
+  }
+
+  async listDueRuns(now: string, limit?: number): Promise<RunRecord[]> {
+    return [...this.runs.values()]
+      .filter((r) => r.status === "waiting" && r.wakeAt && r.wakeAt <= now)
+      .sort((a, b) => a.wakeAt!.localeCompare(b.wakeAt!))
+      .slice(0, clampLimit(limit))
+      .map((r) => structuredClone(r));
+  }
+
+  async costReport(q: CostQuery): Promise<CostRow[]> {
+    const inRange = (at: string) => (!q.from || at >= q.from) && (!q.to || at < q.to);
+    const rows = new Map<string, CostRow>();
+    const add = (key: string, cost: number, tin: number, tout: number) => {
+      const r = rows.get(key) ?? { key, costUsd: 0, count: 0, tokensIn: 0, tokensOut: 0 };
+      r.costUsd += cost; r.count++; r.tokensIn += tin; r.tokensOut += tout;
+      rows.set(key, r);
+    };
+    if (q.groupBy === "model") {
+      for (const list of this.events.values()) {
+        for (const e of list) {
+          if (e.type !== "model.responded" || !inRange(e.at)) continue;
+          add(String(e.payload.model), Number(e.payload.costUsd ?? 0), Number(e.payload.tokensIn ?? 0), Number(e.payload.tokensOut ?? 0));
+        }
+      }
+    } else {
+      for (const r of this.runs.values()) {
+        if (inRange(r.createdAt)) add(q.groupBy === "day" ? r.createdAt.slice(0, 10) : r.agent, r.costUsd, r.tokensIn, r.tokensOut);
+      }
+    }
+    return sortRows([...rows.values()], q.groupBy);
   }
 
   /** Ids of every stored run (in creation order). */

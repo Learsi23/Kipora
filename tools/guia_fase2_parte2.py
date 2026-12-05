@@ -252,7 +252,7 @@ const soporte = agent({ name: "soporte", instructions: "...", tools: [consultarP
         ["Parte", "Contenido", "Estado"],
         ["1", "Aprobación humana · avisos · API HTTP con claves", "<b>Hecho</b>"],
         ["2", "Datos no confiables (prompt injection) · peticiones web seguras (anti-SSRF)", "<b>Hecho</b> (esta guía)"],
-        ["3", "Workflows durables (pasos programados, esperas largas) · cifrado en reposo · panel de costos", "Pendiente"],
+        ["3", "Workflows durables (pasos programados, esperas largas) · cifrado en reposo · panel de costos", "<b>Hecho</b> (guía parte 3)"],
     ], [1.3, 11.7, 4.0])
 
     g.build(out, "Kipora · Fase 2 · Parte 2", "Datos no confiables y peticiones web seguras")

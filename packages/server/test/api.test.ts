@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { MemoryStore } from "@kipora/ledger";
 import { callTool, mockProvider, router, say } from "@kipora/models";
-import { Kipora, agent, tool } from "@kipora/core";
+import { Kipora, agent, tool, workflow } from "@kipora/core";
 import { createApi, findApiKey, generateApiKey, parseApiKeys } from "../src/index.ts";
 
 const admin = generateApiKey("admin");
@@ -24,6 +24,11 @@ function setup(script: Parameters<typeof mockProvider>[0]["script"]) {
     store: new MemoryStore(),
     providers: [mockProvider({ id: "m", script })],
     agents: [agent({ name: "soporte", instructions: "", tools: [reembolsar], model: router({ tiers: ["m/x"] }) })],
+    workflows: [workflow({
+      name: "confirmar",
+      input: z.object({ pedido: z.string() }),
+      run: async (ctx, input) => ({ pedido: input.pedido, respuesta: await ctx.waitForSignal("respuesta") }),
+    })],
   });
   const app = createApi({ kipora, keys: [admin.entry, reader.entry, ana.entry], onError: () => {} });
   const call = async (method: string, path: string, key?: string, body?: unknown) => {
@@ -119,5 +124,45 @@ describe("API keys", () => {
     expect(() => parseApiKeys("[{")).toThrow(/not valid JSON/);
     expect(() => parseApiKeys(JSON.stringify([{ ...admin.entry, scopes: ["root"] }]))).toThrow(/scopes/);
     expect(() => parseApiKeys(JSON.stringify([admin.entry, admin.entry]))).toThrow(/duplicate/);
+  });
+});
+
+describe("HTTP API: workflows, costs and panel", () => {
+  it("starts a workflow, delivers a signal, and refuses a second one (409)", async () => {
+    const { call } = setup([]);
+    expect((await call("POST", "/runs", admin.key, { workflow: "confirmar", input: { pedido: 1 } })).status).toBe(400);
+    const started = await call("POST", "/runs", admin.key, { agent: "confirmar", input: { pedido: "1234" } });
+    expect(started).toMatchObject({ status: 201, body: { status: "waiting", wait: { reason: "signal", name: "respuesta" } } });
+    const path = `/runs/${started.body.id}/signals/respuesta`;
+    expect((await call("POST", path, reader.key, { data: "sí" })).status).toBe(403);
+    expect(await call("POST", path, admin.key, { data: "sí" })).toMatchObject({
+      status: 200, body: { status: "completed", output: { pedido: "1234", respuesta: "sí" } },
+    });
+    expect((await call("POST", path, admin.key, { data: "otra" })).status).toBe(409);
+    expect((await call("GET", "/runs?status=waiting", reader.key)).body).toEqual([]);
+  });
+
+  it("reports costs by agent and model", async () => {
+    const { call } = setup([callTool("reembolsar", { monto: 30 }), say("ok")]);
+    await call("POST", "/runs", admin.key, { agent: "soporte", input: "x" });
+    const byAgent = await call("GET", "/costs?groupBy=agent", reader.key);
+    expect(byAgent.body).toEqual([expect.objectContaining({ key: "soporte", count: 1, tokensIn: 100 })]);
+    const byModel = await call("GET", "/costs?groupBy=model&from=2000-01-01", reader.key);
+    expect(byModel.body).toEqual([expect.objectContaining({ key: "m/x", count: 1, tokensIn: 100, tokensOut: 20 })]);
+    expect((await call("GET", "/costs?groupBy=planeta", reader.key)).status).toBe(400);
+    expect((await call("GET", "/costs")).status).toBe(401);
+  });
+
+  it("serves the panel without a key, with a strict CSP and no data inside", async () => {
+    const { call } = setup([]);
+    const app = createApi({ kipora: new Kipora({ agents: [], providers: [] }), keys: [admin.entry] });
+    for (const path of ["/panel", "/panel/app.js", "/panel/app.css"]) {
+      const res = await app.request(path);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-security-policy")).toMatch(/script-src 'self'/);
+    }
+    const html = await (await app.request("/panel")).text();
+    expect(html).not.toMatch(/<script>|onclick=/); // no inline scripts
+    expect((await call("GET", "/runs")).status).toBe(401); // the data still needs a key
   });
 });

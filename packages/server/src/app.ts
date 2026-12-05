@@ -2,8 +2,9 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
-import { ApprovalError, RunLockedError, type Kipora } from "@kipora/core";
+import { ApprovalError, RunLockedError, SignalError, type Kipora } from "@kipora/core";
 import { findApiKey, type ApiKey, type Scope } from "./auth.ts";
+import { PANEL_CSP, PANEL_CSS, PANEL_HTML, PANEL_JS } from "./panel.ts";
 
 export interface ApiOptions {
   kipora: Kipora;
@@ -16,11 +17,17 @@ export interface ApiOptions {
 
 type Env = { Variables: { apiKey: ApiKey } };
 
-const runBody = z.object({ agent: z.string().min(1), input: z.unknown() }).refine((b) => b.input !== undefined, { message: "input is required", path: ["input"] });
+// `agent` is the name of an agent OR a workflow (`workflow` is accepted as an alias).
+const runBody = z.object({ agent: z.string().min(1).optional(), workflow: z.string().min(1).optional(), input: z.unknown() })
+  .refine((b) => b.input !== undefined, { message: "input is required", path: ["input"] })
+  .refine((b) => !!(b.agent ?? b.workflow), { message: "agent (or workflow) is required", path: ["agent"] });
+const signalBody = z.object({ data: z.unknown().optional() });
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/, "use YYYY-MM-DD or an ISO date");
+const costQuery = z.object({ groupBy: z.enum(["day", "agent", "model"]).default("day"), from: isoDate.optional(), to: isoDate.optional() });
 const resumeBody = z.object({ unsafe: z.enum(["retry", "skip"]).optional() });
 const decideBody = z.object({ approved: z.boolean(), note: z.string().max(2000).optional() });
 const listQuery = z.object({
-  status: z.enum(["running", "completed", "failed", "paused"]).optional(),
+  status: z.enum(["running", "completed", "failed", "paused", "waiting"]).optional(),
   agent: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
 });
@@ -48,6 +55,16 @@ export function createApi(opts: ApiOptions): Hono<Env> {
 
   app.get("/health", (c) => c.json({ ok: true }));
 
+  // ---------- web panel (public files, no data: the page asks for an API key) ----------
+  const asset = (body: string, type: string) => (c: Context) => {
+    c.header("Content-Security-Policy", PANEL_CSP);
+    c.header("Cache-Control", "no-cache");
+    return c.body(body, 200, { "Content-Type": `${type}; charset=utf-8` });
+  };
+  app.get("/panel", asset(PANEL_HTML, "text/html"));
+  app.get("/panel/app.css", asset(PANEL_CSS, "text/css"));
+  app.get("/panel/app.js", asset(PANEL_JS, "text/javascript"));
+
   app.use("*", async (c, next) => {
     const header = c.req.header("authorization") ?? "";
     const match = /^Bearer\s+(\S+)$/i.exec(header);
@@ -74,8 +91,14 @@ export function createApi(opts: ApiOptions): Hono<Env> {
   // ---------- runs ----------
   app.post("/runs", need("runs:write"), async (c) => {
     const body = await parse(c, runBody);
-    if (!kipora.agentNames().includes(body.agent)) throw new HttpError(404, `Agent "${body.agent}" not found`);
-    return c.json(await kipora.run(body.agent, body.input), 201);
+    const name = (body.agent ?? body.workflow)!;
+    if (!kipora.agentNames().includes(name) && !kipora.workflowNames().includes(name)) throw new HttpError(404, `Agent or workflow "${name}" not found`);
+    try {
+      return c.json(await kipora.run(name, body.input), 201);
+    } catch (err) {
+      if (err instanceof z.ZodError) throw new HttpError(400, issues(err)); // workflow input schema
+      throw err;
+    }
   });
 
   app.get("/runs", need("runs:read"), async (c) => {
@@ -103,6 +126,20 @@ export function createApi(opts: ApiOptions): Hono<Env> {
     return c.json(await kipora.resume(c.req.param("id"), body));
   });
 
+  app.post("/runs/:id/signals/:name", need("runs:write"), async (c) => {
+    await runOr404(c.req.param("id"));
+    const body = await parse(c, signalBody, true);
+    return c.json(await kipora.signal(c.req.param("id"), c.req.param("name"), body.data ?? null));
+  });
+
+  // ---------- costs ----------
+  app.get("/costs", need("runs:read"), async (c) => {
+    if (!kipora.store.costReport) throw new HttpError(501, "This store cannot report costs");
+    const q = costQuery.safeParse(c.req.query());
+    if (!q.success) throw new HttpError(400, issues(q.error));
+    return c.json(await kipora.costReport(q.data));
+  });
+
   // ---------- approvals ----------
   app.get("/approvals", need("runs:read"), async (c) => {
     if (!kipora.store.listRuns) throw new HttpError(501, "This store cannot list runs");
@@ -122,7 +159,7 @@ export function createApi(opts: ApiOptions): Hono<Env> {
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: codeFor(err.status), message: err.message }, err.status);
     if (err instanceof RunLockedError) return c.json({ error: "conflict", message: err.message }, 409);
-    if (err instanceof ApprovalError) return c.json({ error: "conflict", message: err.message }, 409);
+    if (err instanceof ApprovalError || err instanceof SignalError) return c.json({ error: "conflict", message: err.message }, 409);
     (opts.onError ?? console.error)(err);
     return c.json({ error: "internal", message: "Internal error" }, 500);
   });

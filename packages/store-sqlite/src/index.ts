@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { LocalRunLocks, clampLimit, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
+import { LocalRunLocks, clampLimit, sortRows, type CostQuery, type CostRow, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
 
 /**
  * SQLite store using Node's built-in module (node:sqlite).
@@ -58,22 +58,26 @@ export class SqliteStore implements Store {
       CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
       BEGIN SELECT RAISE(ABORT, 'Kipora ledger is append-only: events cannot be deleted'); END;
     `);
+    // Phase 2, part 3: wake time of waiting workflows (older databases get the column added).
+    const cols = this.db.prepare("PRAGMA table_info(runs)").all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === "wake_at")) this.db.exec("ALTER TABLE runs ADD COLUMN wake_at TEXT");
+    this.db.exec("CREATE INDEX IF NOT EXISTS runs_wake_idx ON runs (status, wake_at)");
   }
 
   async createRun(run: RunRecord): Promise<void> {
     this.db
       .prepare(
-        `INSERT INTO runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at, wake_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(run.id, run.agent, run.status, JSON.stringify(run.input), JSON.stringify(run.output ?? null),
-        run.costUsd, run.tokensIn, run.tokensOut, run.createdAt, run.updatedAt);
+        run.costUsd, run.tokensIn, run.tokensOut, run.createdAt, run.updatedAt, run.wakeAt ?? null);
   }
 
   async updateRun(id: string, patch: Partial<Omit<RunRecord, "id">>): Promise<void> {
     const columns: Record<string, string> = {
       agent: "agent", status: "status", input: "input", output: "output", costUsd: "cost_usd",
-      tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at",
+      tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at", wakeAt: "wake_at",
     };
     const sets: string[] = [];
     const values: Array<string | number | null> = [];
@@ -81,7 +85,7 @@ export class SqliteStore implements Store {
       const col = columns[key];
       if (!col) continue;
       sets.push(`${col} = ?`);
-      values.push(key === "input" || key === "output" ? JSON.stringify(value ?? null) : (value as string | number));
+      values.push(key === "input" || key === "output" ? JSON.stringify(value ?? null) : ((value ?? null) as string | number | null));
     }
     sets.push("updated_at = ?");
     values.push(new Date().toISOString());
@@ -122,6 +126,25 @@ export class SqliteStore implements Store {
     return Number(row.n);
   }
 
+  async listDueRuns(now: string, limit?: number): Promise<RunRecord[]> {
+    const rows = this.db
+      .prepare("SELECT * FROM runs WHERE status = 'waiting' AND wake_at IS NOT NULL AND wake_at <= ? ORDER BY wake_at LIMIT ?")
+      .all(now, clampLimit(limit)) as Record<string, any>[];
+    return rows.map(toRun);
+  }
+
+  async costReport(q: CostQuery): Promise<CostRow[]> {
+    const range = [q.from ?? null, q.to ?? null];
+    const rows = q.groupBy === "model"
+      ? this.db.prepare(`SELECT json_extract(payload, '$.model') AS key, SUM(COALESCE(json_extract(payload, '$.costUsd'), 0)) AS cost,
+            COUNT(*) AS n, SUM(COALESCE(json_extract(payload, '$.tokensIn'), 0)) AS tin, SUM(COALESCE(json_extract(payload, '$.tokensOut'), 0)) AS tout
+          FROM events WHERE type = 'model.responded' AND (?1 IS NULL OR at >= ?1) AND (?2 IS NULL OR at < ?2) GROUP BY key`).all(...range)
+      : this.db.prepare(`SELECT ${q.groupBy === "day" ? "substr(created_at, 1, 10)" : "agent"} AS key, SUM(cost_usd) AS cost, COUNT(*) AS n,
+            SUM(tokens_in) AS tin, SUM(tokens_out) AS tout
+          FROM runs WHERE (?1 IS NULL OR created_at >= ?1) AND (?2 IS NULL OR created_at < ?2) GROUP BY key`).all(...range);
+    return sortRows((rows as Record<string, any>[]).map(toCostRow), q.groupBy);
+  }
+
   /** Direct database access (for example, to check in tests that the triggers work). */
   get raw(): DatabaseSync {
     return this.db;
@@ -137,8 +160,12 @@ function toRun(row: Record<string, any>): RunRecord {
     id: row.id, agent: row.agent, status: row.status,
     input: JSON.parse(row.input), output: row.output == null ? null : JSON.parse(row.output),
     costUsd: row.cost_usd, tokensIn: row.tokens_in, tokensOut: row.tokens_out,
-    createdAt: row.created_at, updatedAt: row.updated_at,
+    createdAt: row.created_at, updatedAt: row.updated_at, wakeAt: row.wake_at ?? null,
   };
+}
+
+function toCostRow(r: Record<string, any>): CostRow {
+  return { key: String(r.key), costUsd: Number(r.cost ?? 0), count: Number(r.n), tokensIn: Number(r.tin ?? 0), tokensOut: Number(r.tout ?? 0) };
 }
 
 export function sqliteStore(path?: string): SqliteStore {
