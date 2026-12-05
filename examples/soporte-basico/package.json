@@ -1,0 +1,17 @@
+{
+  "name": "soporte-basico",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "tsx demo-offline.ts",
+    "demo:ollama": "tsx demo-ollama.ts",
+    "servidor": "tsx servidor.ts"
+  },
+  "dependencies": {
+    "@kipora/core": "workspace:*",
+    "@kipora/ledger": "workspace:*",
+    "@kipora/models": "workspace:*",
+    "@kipora/store-sqlite": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

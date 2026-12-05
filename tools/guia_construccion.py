@@ -1,0 +1,464 @@
+# -*- coding: utf-8 -*-
+"""Guía pedagógica: cómo construir la Fase 1 de Kipora paso a paso."""
+from pathlib import Path
+from reportlab.lib.units import cm
+from pdfkit import Guide, C, diagram
+
+
+def build(root: Path, out: Path):
+    g = Guide(root, "Kipora · Fase 1 · Guía de construcción")
+    P, H1, H2, H3 = g.P, g.H1, g.H2, g.H3
+
+    g.cover("Kipora",
+            "Construye tu propio framework de agentes de IA<br/>con registro durable y auditable",
+            "Fase 1 · Guía paso a paso para principiantes<br/>TypeScript · Node.js · Zod · SQLite · Ollama · Claude",
+            "Probada en Windows 11 · Node 24 · pnpm 12 · Ollama con qwen2.5:14b")
+
+    # =================================================================
+    H1("0. Antes de empezar")
+    P("Esta guía explica, desde cero, cómo construir la <b>Fase 1 de Kipora</b>: un pequeño <i>framework</i> "
+      "(una base de código reutilizable) para crear <b>agentes de inteligencia artificial</b>. No hace falta que sepas "
+      "qué es un agente ni cómo funciona un modelo de lenguaje: lo explicamos todo por el camino.")
+    P("Al terminar tendrás un proyecto que:")
+    g.bullets([
+        "Permite crear <b>agentes</b> que conversan y usan <b>herramientas</b> (consultar una base de datos, enviar un email...).",
+        "Elige automáticamente el <b>modelo de IA</b>: primero uno gratis en tu PC (Ollama) y, si falla, uno en la nube (Claude).",
+        "Controla el <b>gasto</b> con presupuestos por ejecución.",
+        "<b>Registra cada paso</b> en un libro de registro (<i>ledger</i>) a prueba de manipulaciones.",
+        "Si el programa se cae a mitad de una tarea, <b>continúa donde iba</b> sin repetir nada peligroso.",
+    ])
+    H2("Cómo leer esta guía")
+    g.bullets([
+        "Los capítulos 1 y 2 son <b>teoría</b>: qué vamos a construir y por qué. Léelos aunque tengas prisa.",
+        "Del capítulo 3 al 9 hay <b>pasos prácticos</b>. Cada paso termina con un recuadro verde "
+        "<i>Comprueba que funciona</i>. No sigas hasta que funcione.",
+        "Los recuadros azules (<i>¿Por qué?</i>) explican las decisiones de diseño. Los amarillos son advertencias.",
+        "Todo el código aparece completo. También está en la carpeta " + C("C:\\Source\\Kipora") + ".",
+    ])
+    H2("Vocabulario mínimo")
+    g.table([
+        ["Palabra", "Qué significa"],
+        ["<b>LLM / modelo</b>", "<i>Large Language Model</i>. Un programa que, dado un texto, escribe la continuación más probable. Claude, GPT, Qwen o Llama son modelos."],
+        ["<b>Proveedor</b>", "Quien ejecuta el modelo: Anthropic (Claude), OpenAI, o tú mismo con Ollama en tu PC."],
+        ["<b>Token</b>", "El trozo de texto con el que trabaja el modelo. Aproximadamente ¾ de una palabra. Se paga por tokens."],
+        ["<b>Prompt</b>", "Las instrucciones y mensajes que le enviamos al modelo."],
+        ["<b>Agente</b>", "Un programa que deja al modelo decidir qué hacer en varios pasos, usando herramientas, hasta terminar una tarea."],
+        ["<b>Tool (herramienta)</b>", "Una función de tu código que el modelo puede pedir que se ejecute, por ejemplo " + C("consultar_pedido") + "."],
+        ["<b>Run (ejecución)</b>", "Una tarea concreta de un agente, desde la pregunta hasta la respuesta final."],
+        ["<b>Ledger</b>", "Libro de registro donde se apunta cada paso de cada run, en orden y sin poder borrar."],
+        ["<b>Hash</b>", "Una «huella digital» de un texto: si cambia una sola letra, la huella cambia por completo."],
+        ["<b>Monorepo</b>", "Un único repositorio que contiene varios paquetes relacionados."],
+    ], [3.6, 13.4])
+
+    # =================================================================
+    H1("1. Las ideas clave")
+    H2("1.1 ¿Qué es un agente?")
+    P("Un modelo de lenguaje, por sí solo, solo sabe <b>escribir texto</b>. No puede mirar tu base de datos ni enviar un "
+      "email. Un <b>agente</b> le da esa capacidad con un truco sencillo:")
+    g.steps([
+        "Le decimos al modelo qué <b>herramientas</b> existen (nombre, descripción y qué datos necesitan).",
+        "Si el modelo necesita una, en lugar de responder escribe algo como: <i>«llama a consultar_pedido con pedidoId = 1234»</i>.",
+        "Nuestro código ejecuta esa función de verdad y le devuelve el resultado al modelo.",
+        "El modelo lee el resultado y decide: ¿otra herramienta, o ya puedo responder?",
+        "Se repite hasta que el modelo responde sin pedir herramientas. Ese es el final del <i>run</i>.",
+    ])
+    g.drawing(diagram(17, 6.2, {
+        "u": (0.2, 4.3, 3.4, 1.4, "Usuario", "«¿Dónde está mi\npedido 1234?»", "#ffffff"),
+        "m": (6.3, 4.3, 4.2, 1.4, "Modelo (LLM)", "decide el siguiente paso", "#ebeaf6"),
+        "t": (6.3, 0.4, 4.2, 1.4, "Tool", "consultar_pedido(1234)", "#f7eddf"),
+        "r": (13.4, 4.3, 3.4, 1.4, "Respuesta", "«Está enviado\ncon Correos»", "#e6efe9"),
+    }, [("u", "m", "pregunta"), ("m", "t", "pide una tool", 14), ("t", "m", "resultado", 14), ("m", "r", "responde")]),
+        "El ciclo del agente: el modelo pide herramientas hasta que puede responder.")
+
+    H2("1.2 El problema que resuelve Kipora")
+    P("Ese ciclo es fácil de programar en 50 líneas. Lo difícil aparece en un sistema real:")
+    g.bullets([
+        "<b>¿Y si el programa se cae en mitad del ciclo?</b> Un corte de luz, un reinicio del servidor... ¿Repetimos todo? "
+        "Si ya se había enviado un email, el cliente recibiría dos.",
+        "<b>¿Y si el modelo está caído o tarda demasiado?</b> Necesitamos un plan B automático.",
+        "<b>¿Cuánto nos está costando?</b> Un agente que entra en un bucle puede gastar mucho dinero en minutos.",
+        "<b>¿Qué hizo exactamente el agente?</b> Si un cliente reclama, hay que poder demostrar cada paso.",
+    ])
+    P("La idea central de Kipora responde a las cuatro preguntas a la vez: <b>cada paso se apunta en un registro "
+      "antes de seguir</b>. Ese registro se llama <b>ledger</b>.")
+    g.analogy([
+        "Los incas no tenían escritura, pero llevaban la contabilidad de un imperio con los <b>quipus</b>: cuerdas con "
+        "nudos. Cada nudo era un dato, en orden. El nombre <b>Kipora</b> viene de ahí (quipu + ágora).",
+        "Nuestro ledger es un quipu digital: cada evento es un nudo, y cada nudo está «atado» al anterior mediante un hash. "
+        "Si alguien cambia un nudo antiguo, la cuerda deja de cuadrar y se nota."])
+
+    H2("1.3 Cómo el ledger permite continuar tras una caída")
+    P("Imagina que el agente va por el paso 5 y el programa se cae. Al reanudar, Kipora vuelve a recorrer el ciclo "
+      "desde el principio, pero <b>antes de cada paso mira el ledger</b>:")
+    g.bullets([
+        "¿Este paso ya está apuntado como terminado? → Usa el resultado apuntado. No llama al modelo (gratis) ni repite la herramienta.",
+        "¿No está? → Lo ejecuta de verdad y lo apunta.",
+    ])
+    P("Así, los pasos 1 a 4 se «reproducen» en milisegundos y solo el 5 se ejecuta de nuevo. Esta técnica se llama "
+      "<b>event sourcing</b> con <b>replay</b>, y es la misma que usan sistemas profesionales como Temporal.")
+    g.warn(["Hay un caso delicado: la herramienta se <b>empezó</b> (apuntamos <i>tool.called</i>) pero el programa se cayó antes de "
+            "apuntar que <b>terminó</b>. ¿Se envió el email o no? No lo sabemos.",
+            "Por eso cada herramienta declara su tipo de efecto: " + C("read") + " (solo lee, se repite sin miedo), " +
+            C("idempotent") + " (se repite con la misma clave y el sistema externo no duplica) o " + C("unsafe") +
+            " (Kipora se detiene y un humano decide)."], "El caso peligroso")
+
+    H2("1.4 La cadena de hashes")
+    P("Un <b>hash</b> SHA-256 convierte cualquier texto en 64 caracteres. Mismo texto → mismo hash. Una letra distinta → un hash "
+      "totalmente distinto. Cada evento guarda el hash del evento anterior y su propio hash, calculado sobre su contenido "
+      "<b>más</b> el hash anterior:")
+    g.drawing(diagram(17, 3.0, {
+        "a": (0.1, 0.6, 3.7, 1.8, "Evento 1", "run.started\nprev: GENESIS · hash: 6eaa…", "#ebeaf6"),
+        "b": (4.5, 0.6, 3.7, 1.8, "Evento 2", "model.requested\nprev: 6eaa… · hash: 1c44…", "#ebeaf6"),
+        "c": (8.9, 0.6, 3.7, 1.8, "Evento 3", "model.responded\nprev: 1c44… · hash: 0a43…", "#ebeaf6"),
+        "d": (13.3, 0.6, 3.6, 1.8, "Evento 4", "tool.called\nprev: 0a43… · hash: 8e30…", "#ebeaf6"),
+    }, [("a", "b", ""), ("b", "c", ""), ("c", "d", "")]),
+        "Si alguien modifica el evento 2, su hash ya no coincide, y el «prev» del evento 3 tampoco.")
+    P("Para comprobar la cadena, " + C("verify()") + " recalcula todos los hashes desde el principio. Si alguno no coincide, "
+      "dice exactamente en qué evento se rompió.")
+
+    H2("1.5 El router de modelos")
+    P("En lugar de atar el agente a un solo modelo, le damos una <b>lista ordenada</b>, del más barato al más capaz. "
+      "Kipora empieza por el primero y <b>sube de nivel</b> (escala) si:")
+    g.bullets([
+        "<b>error</b>: el proveedor no responde o devuelve un error (caído, sin conexión, error 5xx).",
+        "<b>timeout</b>: tarda más del tiempo máximo.",
+        "<b>invalid_output</b>: el modelo se equivoca dos veces seguidas con los datos de una herramienta.",
+    ])
+    g.drawing(diagram(17, 2.6, {
+        "l": (0.2, 0.5, 4.6, 1.6, "Nivel 1: local", "Ollama · qwen2.5:14b · 0 USD", "#e6efe9"),
+        "h": (6.2, 0.5, 4.6, 1.6, "Nivel 2: nube barata", "Claude Haiku", "#ebeaf6"),
+        "s": (12.2, 0.5, 4.6, 1.6, "Nivel 3: nube potente", "Claude Sonnet", "#f7eddf"),
+    }, [("l", "h", "si falla"), ("h", "s", "si falla")]))
+    P("Con la opción " + C('privacy: "local-only"') + " Kipora descarta todos los modelos de la nube: los datos sensibles "
+      "nunca salen de tu máquina, aunque eso signifique que la tarea falle.")
+
+    # =================================================================
+    H1("2. La arquitectura")
+    P("Kipora es un <b>monorepo</b> con cuatro paquetes. Cada uno tiene <b>una sola responsabilidad</b> y solo conoce a los que "
+      "están debajo de él:")
+    g.drawing(diagram(17, 7.2, {
+        "ex": (0.2, 5.6, 16.6, 1.3, "examples/soporte-basico", "Tu aplicación: define agentes y tools, y llama a kipora.run()", "#ffffff"),
+        "core": (0.2, 3.4, 16.6, 1.4, "@kipora/core", "Kipora (motor), agent(), tool(): el ciclo del agente, replay, políticas, presupuestos", "#ebeaf6"),
+        "models": (0.2, 0.3, 7.9, 2.2, "@kipora/models", "Proveedores (Anthropic, compatible con OpenAI/Ollama)\nrouter, costos, mock para tests", "#f7eddf"),
+        "ledger": (8.9, 1.6, 7.9, 1.15, "@kipora/ledger", "eventos · hashes · redacción · interfaz Store", "#e6efe9"),
+        "sqlite": (8.9, 0.1, 7.9, 1.0, "@kipora/store-sqlite", "implementa Store en un archivo .db", "#e6efe9"),
+    }, [("ex", "core", ""), ("core", "models", ""), ("core", "ledger", ""), ("sqlite", "ledger", "")]),
+        "Las flechas indican «usa a». El núcleo nunca habla directamente con SQLite: solo con la interfaz Store.")
+    g.table([
+        ["Paquete", "Responsabilidad", "Archivos principales"],
+        ["@kipora/ledger", "Tipos de eventos, cadena de hashes, redacción de secretos, la interfaz " + C("Store") + " y un almacén en memoria.", "types.ts, hash.ts, redact.ts, ledger.ts, memory-store.ts"],
+        ["@kipora/store-sqlite", "Guardar runs y eventos en un archivo SQLite, con protección «solo-añadir».", "index.ts"],
+        ["@kipora/models", "Hablar con los proveedores de IA en un formato común, el router y los costos.", "types.ts, openai-compatible.ts, anthropic.ts, router.ts, mock.ts"],
+        ["@kipora/core", "El motor: ejecutar el ciclo, reproducir desde el ledger, aplicar políticas y presupuestos.", "tool.ts, agent.ts, kipora.ts"],
+    ], [3.4, 8.2, 5.4])
+    g.why(["<b>¿Por qué separar en paquetes?</b> Porque cada pieza se puede cambiar sin tocar las demás. Mañana añadirás " +
+           C("@kipora/store-postgres") + " y el núcleo no cambiará ni una línea: solo necesita algo que cumpla la interfaz " + C("Store") + ".",
+           "<b>¿Por qué TypeScript?</b> Es JavaScript con tipos: el editor te avisa de errores antes de ejecutar. Y es el lenguaje "
+           "de la web, así que Kipora se integra fácilmente con tus aplicaciones Next.js."])
+
+    H2("Los tipos de evento")
+    g.table([
+        ["Evento", "Cuándo se apunta"],
+        [C("run.started") + " / " + C("run.completed") + " / " + C("run.failed"), "Al empezar, al terminar bien y al terminar mal un run."],
+        [C("run.paused") + " / " + C("run.resumed"), "Cuando Kipora se detiene a esperar a un humano, y cuando se reanuda."],
+        [C("model.requested") + " / " + C("model.responded"), "Antes y después de cada llamada al modelo (con la respuesta completa, la latencia y el costo)."],
+        [C("model.failed") + " / " + C("model.escalated"), "Cuando un modelo falla y cuando se sube al siguiente nivel."],
+        [C("tool.called") + " / " + C("tool.completed") + " / " + C("tool.failed"), "Antes y después de ejecutar una herramienta."],
+        [C("tool.blocked"), "Cuando una política impide usar una herramienta."],
+        [C("budget.exceeded"), "Cuando se agota el presupuesto."],
+    ], [7.0, 10.0])
+
+    # =================================================================
+    H1("3. Preparar el ordenador")
+    P("Necesitas cuatro programas. Abre <b>PowerShell</b> y comprueba si ya los tienes:")
+    g.code("node -v        # necesitas 22.5 o superior (se probó con 24)\npnpm -v        # gestor de paquetes\ngit --version\nollama --version", "PowerShell")
+    g.table([
+        ["Programa", "Para qué", "Cómo instalarlo"],
+        ["<b>Node.js</b>", "Ejecuta JavaScript/TypeScript fuera del navegador. Incluye SQLite integrado desde la versión 22.5.", "nodejs.org → versión LTS"],
+        ["<b>pnpm</b>", "Instala librerías y gestiona el monorepo. Más rápido y estricto que npm.", C("npm install -g pnpm")],
+        ["<b>Git</b>", "Guarda el historial de cambios del código.", "git-scm.com"],
+        ["<b>Ollama</b>", "Ejecuta modelos de IA en tu PC, gratis y sin enviar datos fuera.", "ollama.com → Download"],
+    ], [2.6, 8.6, 5.8])
+    P("Después descarga un modelo que sepa usar herramientas. Con una tarjeta de 16 GB, " + C("qwen2.5:14b") + " va muy bien:")
+    g.code("ollama pull qwen2.5:14b\nollama list                 # debe aparecer en la lista", "PowerShell")
+    g.tip("Si tu tarjeta gráfica tiene menos memoria, prueba " + C("qwen2.5:7b") + " o " + C("llama3.1:8b") + ". Son más rápidos, "
+          "pero se equivocan más con las herramientas. Para eso está el escalado a la nube.")
+    g.check("Los cuatro comandos muestran un número de versión, y " + C("ollama list") + " muestra el modelo.")
+
+    # =================================================================
+    H1("4. Paso 1: el monorepo")
+    P("Crea la carpeta, inicia Git y crea la estructura de carpetas:")
+    g.code("mkdir C:\\Source\\Kipora\ncd C:\\Source\\Kipora\ngit init -b main\n"
+           "mkdir packages\\ledger\\src, packages\\ledger\\test, packages\\models\\src, packages\\models\\test\n"
+           "mkdir packages\\core\\src, packages\\core\\test, packages\\store-sqlite\\src, packages\\store-sqlite\\test\n"
+           "mkdir examples\\soporte-basico, tools", "PowerShell")
+    H2("Los archivos de configuración")
+    P("El " + C("package.json") + " raíz describe el proyecto y define los comandos (" + C("pnpm test") + ", " + C("pnpm demo") + "...):")
+    g.code_file("package.json")
+    P(C("pnpm-workspace.yaml") + " le dice a pnpm dónde están los paquetes del monorepo:")
+    g.code_file("pnpm-workspace.yaml")
+    P(C("tsconfig.json") + " configura TypeScript. Lo más importante es " + C('"strict": true') + ": el compilador será muy exigente y "
+      "encontrará errores por ti.")
+    g.code_file("tsconfig.json")
+    g.code_file("vitest.config.ts")
+    P("Cada paquete tiene su propio " + C("package.json") + " mínimo. Por ejemplo el del ledger:")
+    g.code_file("packages/ledger/package.json")
+    g.why("El campo " + C('"exports": "./src/index.ts"') + " apunta directamente al código TypeScript, sin compilar. En la Fase 1 es lo más "
+          "simple: las herramientas (" + C("tsx") + ", " + C("vitest") + ") entienden TypeScript directamente. Cuando publiquemos Kipora "
+          "como librería añadiremos un paso de compilación.")
+    H2("Instalar las dependencias")
+    g.code("pnpm add -w -D typescript vitest tsx @types/node\npnpm add -w zod\n"
+           "pnpm --filter @kipora/core add zod \"@kipora/ledger@workspace:*\" \"@kipora/models@workspace:*\"\n"
+           "pnpm --filter @kipora/core add -D \"@kipora/store-sqlite@workspace:*\"\n"
+           "pnpm --filter @kipora/store-sqlite add \"@kipora/ledger@workspace:*\"", "PowerShell")
+    g.table([
+        ["Librería", "Para qué la usamos"],
+        ["<b>typescript</b>", "El compilador: comprueba los tipos (" + C("pnpm typecheck") + ")."],
+        ["<b>tsx</b>", "Ejecuta archivos .ts directamente, sin compilar antes."],
+        ["<b>vitest</b>", "Ejecuta los tests automáticos."],
+        ["<b>zod</b>", "Describe la forma de los datos (por ejemplo, «pedidoId es un texto») y la comprueba. También genera el esquema JSON que entiende el modelo."],
+    ], [3.2, 13.8])
+    g.why(C("workspace:*") + " significa «usa la versión que está en este mismo monorepo». Así el núcleo siempre usa tu ledger, no uno descargado de internet.")
+
+    # =================================================================
+    H1("5. Paso 2: el ledger")
+    P("Empezamos por abajo: el registro. Todo lo demás se apoya en él.")
+    H2("5.1 Los tipos")
+    P("Primero describimos <b>qué forma tienen</b> los datos: un evento, un run, y lo que debe saber hacer cualquier almacén "
+      "(" + C("Store") + "). Una <i>interface</i> en TypeScript es un contrato: «quien diga ser un Store, debe tener estas funciones».")
+    g.code_file("packages/ledger/src/types.ts")
+    H2("5.2 El hash")
+    P("Para calcular un hash, el contenido tiene que convertirse a texto <b>siempre igual</b>. Pero " + C("{a:1, b:2}") + " y " +
+      C("{b:2, a:1}") + " son el mismo objeto escrito distinto. Por eso usamos <b>JSON canónico</b>: las claves siempre ordenadas.")
+    g.code_file("packages/ledger/src/hash.ts")
+    H2("5.3 La redacción de secretos")
+    P("El ledger no se puede borrar. Si un usuario escribe su clave de API o su tarjeta en un mensaje, eso quedaría guardado para "
+      "siempre. La redacción lo oculta <b>antes</b> de guardar: claves tipo " + C("sk-...") + ", cabeceras " + C("Bearer") + ", "
+      "números de tarjeta (comprobados con el algoritmo de Luhn para no confundirlos con teléfonos) y campos llamados " +
+      C("password") + ", " + C("token") + ", etc.")
+    g.code_file("packages/ledger/src/redact.ts")
+    H2("5.4 El Ledger")
+    P("La clase " + C("Ledger") + " es la <b>única puerta</b> para escribir eventos. Así nos aseguramos de que siempre se calculan el "
+      "número de orden, el hash y la redacción. Además guarda en memoria el último evento de cada run (" + C("heads") + ") para "
+      "no leer la base de datos en cada paso.")
+    g.code_file("packages/ledger/src/ledger.ts")
+    H2("5.5 Un almacén en memoria")
+    P("Para los tests y prototipos, un " + C("Store") + " que guarda todo en memoria. Fíjate en " + C("appendEvent") + ": si ya existe un "
+      "evento con ese número, lanza un error. Eso es lo que hace al ledger «solo-añadir».")
+    g.code_file("packages/ledger/src/memory-store.ts")
+    g.code_file("packages/ledger/src/index.ts")
+    H2("5.6 Los tests del ledger")
+    P("Un <b>test</b> es código que comprueba que otro código hace lo que debe. Se escribe una vez y se ejecuta siempre que "
+      "cambies algo. Aquí comprobamos: 100 eventos en orden, que se detecta un evento modificado, que no se pueden duplicar números "
+      "y que la redacción funciona.")
+    g.code_file("packages/ledger/test/ledger.test.ts")
+    g.check(["Ejecuta " + C("pnpm test") + ". Deben pasar los 6 tests del ledger.",
+             "Experimento: en el test <i>detecta un evento modificado</i>, cambia el evento manipulado de 3 a 5 y el valor esperado de " +
+             C("brokenAt") + " también a 5. Vuelve a ejecutar: " + C("verify()") + " señala exactamente el evento alterado."])
+
+    # =================================================================
+    H1("6. Paso 3: guardar en SQLite")
+    P("La memoria se pierde al cerrar el programa. Para que un run sobreviva a una caída necesitamos guardarlo en disco. "
+      "<b>SQLite</b> es una base de datos completa dentro de un solo archivo, y Node la incluye desde la versión 22.5 "
+      "(" + C("node:sqlite") + "): no hay que instalar nada.")
+    g.code_file("packages/store-sqlite/src/index.ts")
+    g.why(["<b>Los triggers</b> son reglas dentro de la propia base de datos. " + C("events_no_update") + " y " + C("events_no_delete") +
+           " hacen que SQLite rechace cualquier " + C("UPDATE") + " o " + C("DELETE") + " sobre la tabla de eventos, venga de Kipora o de "
+           "alguien que abra el archivo con otro programa.",
+           "<b>WAL</b> (" + C("journal_mode = WAL") + ") es un modo de escritura más seguro ante cortes de luz y que permite leer mientras se escribe.",
+           "<b>UNIQUE (run_id, seq)</b> garantiza a nivel de base de datos que no puede haber dos eventos con el mismo número en un run."])
+    g.code_file("packages/store-sqlite/test/sqlite.test.ts")
+    g.warn("Node muestra el aviso <i>«SQLite is an experimental feature»</i>. Es normal: el módulo funciona bien, solo avisa de que "
+           "su API todavía puede cambiar en versiones futuras de Node.")
+    g.check("Ejecuta " + C("pnpm test") + ". Ahora pasan también los 2 tests de SQLite, incluido el que intenta borrar eventos y falla a propósito.")
+
+    # =================================================================
+    H1("7. Paso 4: hablar con los modelos")
+    P("Cada proveedor de IA tiene su propio «idioma» (formato de API). Definimos un <b>formato común</b> y escribimos un "
+      "<b>adaptador</b> por proveedor que traduce entre los dos. El resto de Kipora solo conoce el formato común.")
+    H2("7.1 El formato común")
+    g.code_file("packages/models/src/types.ts")
+    P("Una ayuda para hacer peticiones HTTP con un manejo de errores uniforme. Distingue errores que <b>vale la pena reintentar</b> "
+      "(caídas, 5xx, 429 «demasiadas peticiones») de los que no (401 «clave incorrecta»).")
+    g.code_file("packages/models/src/http.ts")
+    H2("7.2 El adaptador compatible con OpenAI (sirve para Ollama)")
+    P("Muchísimos servidores imitan la API " + C("/chat/completions") + " de OpenAI: Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, "
+      "Groq... Con un solo adaptador los cubrimos todos. Si la URL es " + C("localhost") + ", el proveedor se marca como " +
+      "<b>local</b> y su precio es 0.")
+    g.code_file("packages/models/src/openai-compatible.ts")
+    H2("7.3 El adaptador de Anthropic (Claude)")
+    P("La API de Anthropic es distinta: los resultados de las herramientas no tienen rol propio, van dentro de un mensaje del "
+      "usuario como bloques " + C("tool_result") + ". El adaptador hace esa traducción.")
+    g.code_file("packages/models/src/anthropic.ts")
+    H2("7.4 El router")
+    P("El " + C("ModelRouter") + " conoce a todos los proveedores, sabe qué modelos se pueden usar (respetando la privacidad), llama "
+      "con un <b>tiempo máximo</b> (" + C("AbortSignal.timeout") + ") y calcula el <b>costo</b> con la tabla de precios por millón de tokens.")
+    g.code_file("packages/models/src/router.ts")
+    g.why("El router <b>no decide</b> cuándo escalar: solo informa del motivo del fallo (" + C("error") + " o " + C("timeout") + "). "
+          "La decisión la toma el núcleo, porque es él quien debe <b>apuntarla en el ledger</b>. Separar «hacer» de «decidir y registrar» "
+          "mantiene cada pieza simple.")
+    H2("7.5 Un proveedor de mentira para los tests")
+    P("Para probar Kipora sin gastar dinero ni depender de internet, " + C("mockProvider") + " devuelve respuestas preparadas en orden "
+      "y puede simular caídas y timeouts. " + C("say()") + " y " + C("callTool()") + " son atajos para escribir esos guiones.")
+    g.code_file("packages/models/src/mock.ts")
+    g.code_file("packages/models/src/index.ts")
+    g.code_file("packages/models/test/router.test.ts")
+    g.check(C("pnpm test") + " → pasan también los 7 tests del router.")
+
+    # =================================================================
+    H1("8. Paso 5: el núcleo")
+    H2("8.1 Las herramientas")
+    P(C("tool()") + " define una herramienta. Lo más interesante: gracias a Zod, TypeScript <b>deduce el tipo</b> de los argumentos "
+      "a partir del esquema. Si el esquema dice " + C("pedidoId: z.string()") + ", dentro de " + C("run") + " el editor sabe que " +
+      C("pedidoId") + " es un texto.")
+    g.code_file("packages/core/src/tool.ts")
+    g.table([
+        ["effect", "Ejemplos", "Si el proceso se cae a mitad"],
+        [C("read"), "Consultar un pedido, buscar un cliente, leer un archivo.", "Se repite automáticamente: leer dos veces no hace daño."],
+        [C("idempotent"), "Crear una factura con id único, «poner estado = enviado».", "Se repite con la <b>misma</b> " + C("idempotencyKey") + ". La API externa debe usarla para no duplicar."],
+        [C("unsafe"), "Enviar un email, cobrar, publicar, borrar.", "<b>Pausa</b>. Un humano decide: " + C('resume(id, { unsafe: "retry" })') + " o " + C('"skip"') + "."],
+    ], [2.4, 6.6, 8.0])
+    H2("8.2 Los agentes")
+    g.code_file("packages/core/src/agent.ts")
+    H2("8.3 El motor: kipora.ts")
+    P("Es el archivo más largo, así que primero lo recorremos con palabras. " + C("execute()") + " es el ciclo del agente:")
+    g.steps([
+        "<b>Reconstruir el estado</b> a partir del ledger (" + C("replayState") + "): qué pasos están hechos, en qué nivel de modelo vamos "
+        "y cuánto se ha gastado. En un run nuevo, todo está vacío.",
+        "Para cada paso " + C("model:N") + ": si ya está en el ledger, usar la respuesta guardada. Si no, comprobar " + C("maxSteps") +
+        " y el presupuesto, y llamar al modelo (" + C("callModel") + ").",
+        "Si la respuesta no pide herramientas → " + C("run.completed") + ". Fin.",
+        "Si pide herramientas, para cada una (" + C("tool:N:J") + "): detectar bucles, y si ya está en el ledger usar el resultado guardado; "
+        "si no, " + C("runTool") + ".",
+        "Si el modelo se equivoca con los argumentos 2 veces seguidas → escalar al siguiente modelo.",
+    ])
+    P(C("runTool") + " aplica los controles <b>en este orden</b>, y cada decisión queda en el ledger:")
+    g.table([
+        ["#", "Control", "Si falla"],
+        ["1", "¿La herramienta existe y la tiene este agente?", C("tool.blocked") + " (el modelo pudo «inventarse» una herramienta)"],
+        ["2", "¿Los argumentos cumplen el esquema Zod?", C("tool.failed") + " con " + C("invalid: true") + ". El modelo recibe el error y puede corregirse."],
+        ["3", "Políticas: " + C("maxPerRun") + " y regla " + C("args"), C("tool.blocked") + " con el motivo"],
+        ["4", "¿Quedó a medias en una ejecución anterior y es " + C("unsafe") + "?", "Pausa (" + C("run.paused") + ") salvo decisión humana"],
+        ["5", "Ejecutar: " + C("tool.called") + " → función → " + C("tool.completed"), "Si la función lanza un error: " + C("tool.failed") + " (el modelo lo ve)"],
+    ], [0.7, 8.3, 8.0])
+    P(C("callModel") + " prueba el modelo del nivel actual. Si falla por un motivo incluido en " + C("escalateOn") + " y hay otro nivel, "
+      "apunta " + C("model.failed") + " y " + C("model.escalated") + " y lo intenta con el siguiente. El nivel alcanzado se mantiene "
+      "durante el resto del run. Si la respuesta llega <b>cortada</b> (se agotaron los tokens y no pidió herramientas), "
+      "se trata como salida inválida: se escala o el run falla, pero nunca se entrega texto a medias como respuesta final.")
+    g.why(["<b>¿Por qué los errores de base de datos no se capturan?</b> Si el ledger no se puede escribir, no podemos garantizar nada. "
+           "Lo más seguro es detenerse en seco: el run queda en " + C("running") + " y " + C("resume()") + " lo continuará después. "
+           "Es exactamente lo que pasaría con un corte de luz.",
+           "<b>¿Por qué el presupuesto se comprueba antes de llamar?</b> Porque una vez hecha la llamada, el dinero ya está gastado. "
+           "La estimación usa «4 caracteres ≈ 1 token» más el máximo de tokens de salida."])
+    P("Ahora el código completo:")
+    g.code_file("packages/core/src/kipora.ts")
+    g.code_file("packages/core/src/index.ts")
+
+    # =================================================================
+    H1("9. Paso 6: los tests del núcleo")
+    P("Estos tests son la prueba de que Kipora cumple lo que promete. Para simular una caída usamos un truco: un " + C("CrashingStore") +
+      " que lanza un error la primera vez que se intenta guardar cierto evento, exactamente como si el proceso muriera en ese instante.")
+    g.table([
+        ["Test", "Qué demuestra"],
+        ["ciclo básico", "El agente usa una herramienta, responde, y el ledger tiene los 8 eventos esperados con la cadena íntegra."],
+        ["resume tras caída", "Tras la caída, el modelo se llama 2 veces en total (no 3): el paso ya hecho no se repite."],
+        ["unsafe interrumpida", "El email no se reenvía solo: el run queda en pausa hasta que un humano elige " + C("skip") + "."],
+        ["unsafe + retry", "Al repetir, la clave de idempotencia es <b>la misma</b>."],
+        ["SQLite + otro proceso", "Una instancia nueva de Kipora, con el mismo archivo, continúa el run de otra."],
+        ["escalado", "Proveedor caído → nube. Timeout → siguiente. Argumentos mal 2 veces → modelo mayor."],
+        ["respuesta cortada", "Si el modelo agota los tokens sin terminar (a veces genera basura en bucle), no se da por buena: se escala o el run falla."],
+        ["local-only", "Aunque lo local falle, la nube no recibe ni una llamada."],
+        ["políticas", "Monto > 100 bloqueado, " + C("maxPerRun") + ", herramienta inventada bloqueada."],
+        ["límites", "Bucles, presupuesto, " + C("maxSteps") + " y que los secretos no llegan al ledger."],
+    ], [4.2, 12.8])
+    g.code_file("packages/core/test/kipora.test.ts")
+    g.check(["Ejecuta " + C("pnpm typecheck") + " (sin errores) y " + C("pnpm test") + ". Resultado esperado:",
+             C("Test Files  4 passed (4)") + "<br/>" + C("Tests  33 passed (33)")])
+
+    # =================================================================
+    H1("10. Paso 7: el ejemplo de soporte")
+    P("Un agente de soporte de una tienda online, con dos herramientas: " + C("consultar_pedido") + " (" + C("read") + ") y " +
+      C("enviar_email") + " (" + C("unsafe") + ", como máximo una vez por run).")
+    g.code_file("examples/soporte-basico/agente.ts")
+    g.code_file("examples/soporte-basico/mostrar.ts")
+    H2("10.1 Demo sin conexión")
+    P("Muestra los tres comportamientos clave con modelos de mentira, sin internet ni claves:")
+    g.code_file("examples/soporte-basico/demo-offline.ts")
+    g.code("pnpm demo", "PowerShell")
+    g.check(["Verás tres bloques. En el 2 aparece " + C("model.escalated  local/qwen2.5:14b -> anthropic/claude-haiku-5-5 (error)") + ".",
+             "En el 3: " + C("resume() -> paused") + " y al final " + C("Emails enviados en total: 1 (nunca duplicado)") + "."])
+    H2("10.2 Demo real con Ollama")
+    g.code_file("examples/soporte-basico/demo-ollama.ts")
+    g.code("pnpm demo:ollama\npnpm demo:ollama \"¿Cómo va mi pedido 5678?\"\n\n"
+           "# Opcional: segundo nivel en la nube\n$env:ANTHROPIC_API_KEY = \"tu-clave\"\npnpm demo:ollama", "PowerShell")
+    P("Resultado real obtenido al escribir esta guía (RTX 5060 Ti, qwen2.5:14b):")
+    g.code("Respuesta: Tu pedido 1234 ha sido enviado con Correos. El total del pedido es de 59.9€. ...\n"
+           "Costo:     0.000000 USD · tokens 623 in / 78 out\n"
+           " 2. model.requested  local/qwen2.5:14b\n"
+           " 3. model.responded  local/qwen2.5:14b  44662 ms     <- la primera vez Ollama carga el modelo\n"
+           " 4. tool.called      consultar_pedido {\"pedidoId\":\"1234\"}\n"
+           " 5. tool.completed   consultar_pedido {\"estado\":\"enviado\",...}\n"
+           " 7. model.responded  local/qwen2.5:14b  5983 ms\n"
+           "Cadena de hashes: OK íntegra")
+    g.tip("La primera llamada tarda mucho porque Ollama carga el modelo en la tarjeta gráfica. Las siguientes son rápidas. "
+          "Por eso la demo usa " + C("timeoutMs: 120_000") + ".")
+
+    H2("10.3 Kipora como servicio HTTP")
+    P("Para usar Kipora desde otros lenguajes (por ejemplo C#, como en LoRA Studio), un servidor HTTP mínimo con el módulo "
+      + C("node:http") + " de Node. Solo escucha en " + C("127.0.0.1") + " porque aún no tiene autenticación.")
+    g.code_file("examples/soporte-basico/servidor.ts")
+    g.code("pnpm --filter soporte-basico servidor", "PowerShell")
+    g.warn(["Una lección real de esta fase: al probar el servidor con " + C("curl") + " desde Git Bash, el texto con acentos llegó "
+            "<b>mal codificado</b> y el modelo respondió basura hasta agotar los tokens. Por eso:",
+            "1) el servidor rechaza con error 400 cualquier cuerpo que no sea UTF-8, y 2) el motor ya no acepta respuestas cortadas como "
+            "respuesta final. Siempre envía JSON en UTF-8 (" + C("HttpClient") + " con " + C("JsonContent") + " en C# lo hace por defecto)."],
+           "Codificación de caracteres")
+
+    # =================================================================
+    H1("11. Si algo falla")
+    g.table([
+        ["Síntoma", "Causa probable y solución"],
+        [C("Cannot find package '@kipora/...'"), "Falta enlazar el paquete. Añádelo con " + C('pnpm --filter <paquete> add "@kipora/x@workspace:*"') + "."],
+        [C("No se pudo contactar con local"), "Ollama no está abierto. Ábrelo (icono de la bandeja) o ejecuta " + C("ollama serve") + "."],
+        [C("local respondió 404 ... model not found"), "El modelo no está descargado: " + C("ollama pull qwen2.5:14b") + "."],
+        ["El modelo responde sin usar la herramienta", "Modelo demasiado pequeño o sin soporte de tools. Usa uno mayor o añade un nivel en la nube."],
+        [C("superó el tiempo máximo"), "Sube " + C("timeoutMs") + " en el router (la primera carga del modelo es lenta)."],
+        [C("anthropic respondió 401"), "Clave incorrecta en " + C("ANTHROPIC_API_KEY") + "."],
+        [C("Presupuesto agotado"), "Funciona como debe. Sube " + C("budget.maxUsd") + " si el límite era demasiado bajo."],
+        ["Run en estado " + C("running") + " para siempre", "El proceso se cayó. Llama a " + C("kipora.resume(id)") + "."],
+    ], [6.0, 11.0])
+
+    # =================================================================
+    H1("12. Qué falta y qué viene después")
+    H2("Limitaciones conocidas de la Fase 1")
+    P("Es importante conocerlas antes de usar Kipora con datos reales:")
+    g.bullets([
+        "<b>Sin Postgres todavía.</b> Solo SQLite y memoria. SQLite va bien para un servidor; para varios servidores a la vez hará falta " + C("@kipora/store-postgres") + ".",
+        "<b>El presupuesto es una estimación.</b> Se comprueba antes de cada llamada, pero una sola llamada puede superar el límite. Pon márgenes.",
+        "<b>El escalado es permanente dentro de un run.</b> Si se sube a la nube, el resto del run sigue en la nube.",
+        "<b>La redacción afecta al replay.</b> Tras reanudar, el modelo ve los resultados redactados (" + C("sk-***") + "), no los originales.",
+        "<b>Una ejecución a la vez por run.</b> No hay bloqueo entre procesos: no llames a " + C("resume()") + " del mismo run desde dos sitios a la vez.",
+        "<b>La pausa es manual.</b> Hoy se decide con código (" + C("resume(id, { unsafe })") + "). Las notificaciones llegan en la Fase 2.",
+        "<b>Los paquetes no se publican compilados.</b> Para usar Kipora en otro proyecto hay que enlazarlo (ver la guía de uso).",
+    ])
+    H2("El plan")
+    g.table([
+        ["Fase", "Contenido"],
+        ["<b>Fase 2</b>", "Workflows durables · aprobación humana con notificaciones (email, WhatsApp, Slack) · marcado de datos no confiables "
+                          "(defensa contra prompt injection) · control de red anti-SSRF · cifrado en reposo · panel de costos · store Postgres · API HTTP."],
+        ["<b>Fase 3</b>", "Memoria estructurada · replay con otro prompt o modelo · evals y tests de regresión · debugger «time-travel» · "
+                          "sandbox de código · seguridad MCP · firma del ledger."],
+        ["<b>Fase 4</b>", "Multi-tenant · autenticación y roles · borrado de datos (RGPD) · documentación pública."],
+    ], [2.4, 14.6])
+    H2("Resumen")
+    P("Has construido, entendiendo cada línea:")
+    g.bullets([
+        "Un <b>ledger</b> con cadena de hashes, redacción de secretos y protección solo-añadir en la base de datos.",
+        "Un <b>formato común</b> de modelos con adaptadores para Claude y para todo lo compatible con OpenAI, incluido Ollama.",
+        "Un <b>router</b> con niveles, timeouts, costos y privacidad " + C("local-only") + ".",
+        "Un <b>motor durable</b>: reanuda tras una caída sin repetir llamadas, y nunca repite a ciegas una acción peligrosa.",
+        "<b>Políticas</b>, <b>presupuestos</b>, detección de <b>bucles</b> y <b>33 tests</b> que lo demuestran.",
+    ])
+    P("Siguiente lectura: la <b>Guía de uso de Kipora</b>, que explica para qué, cómo y dónde usarlo en tus sistemas.", "h3")
+
+    g.build(out, "Kipora · Fase 1 · Guía de construcción", "Cómo construir un framework de agentes durable, paso a paso")

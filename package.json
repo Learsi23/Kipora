@@ -1,0 +1,27 @@
+{
+  "name": "kipora",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Kipora: framework de agentes de IA con registro durable y auditable",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "demo": "pnpm --filter soporte-basico demo",
+    "demo:ollama": "pnpm --filter soporte-basico demo:ollama",
+    "guides": "python tools/build_guides.py ."
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "packageManager": "pnpm@12.18.0",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@kipora/core",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@kipora/ledger": "workspace:*",
+    "@kipora/models": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@kipora/store-sqlite": "workspace:*"
+  }
+}
