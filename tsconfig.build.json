@@ -1,0 +1,20 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/ledger/tsconfig.build.json"
+    },
+    {
+      "path": "packages/models/tsconfig.build.json"
+    },
+    {
+      "path": "packages/core/tsconfig.build.json"
+    },
+    {
+      "path": "packages/store-sqlite/tsconfig.build.json"
+    },
+    {
+      "path": "packages/store-postgres/tsconfig.build.json"
+    }
+  ]
+}

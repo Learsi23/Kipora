@@ -25,6 +25,9 @@ async function reachable(): Promise<boolean> {
 }
 
 const available = await reachable();
+if (!available && process.env.KIPORA_REQUIRE_PG === "1") {
+  throw new Error(`KIPORA_REQUIRE_PG=1 but Postgres is not reachable at ${ADMIN_URL.replace(/:[^:@/]+@/, ":***@")}`);
+}
 if (!available) console.warn("[store-postgres] Postgres not reachable: skipping. Run `pnpm db:up && pnpm db:migrate`.");
 
 const stores: PostgresStore[] = [];
@@ -91,6 +94,22 @@ describe.skipIf(!available)("PostgresStore", () => {
     } finally {
       await admin.end();
     }
+  });
+
+  it("countToolCalls counts one tool's calls across runs, since a given time", async () => {
+    const store = newStore();
+    const toolName = `tool_${crypto.randomUUID().slice(0, 8)}`;
+    const before = now();
+    for (const _ of [1, 2]) {
+      const id = newRunId();
+      await store.createRun({ id, agent: "a", status: "running", input: "", output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now(), updatedAt: now() });
+      const ledger = new Ledger(store);
+      await ledger.append(id, "tool.called", { stepKey: "tool:0:0", tool: toolName, args: {} });
+      await ledger.append(id, "tool.completed", { stepKey: "tool:0:0", tool: toolName, content: "ok" });
+    }
+    expect(await store.countToolCalls(toolName, before)).toBe(2);
+    expect(await store.countToolCalls(toolName, new Date(Date.now() + 60_000).toISOString())).toBe(0);
+    expect(await store.countToolCalls("other_tool_that_never_ran", before)).toBe(0);
   });
 
   it("advisory lock: only one holder at a time, across separate pools (like separate processes)", async () => {

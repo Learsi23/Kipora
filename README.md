@@ -5,14 +5,16 @@ AI agent framework with a **durable, auditable ledger**.
 - **Ledger**: every step of every run is recorded in order, hash-chained and append-only.
 - **Durability**: after a crash, `resume()` continues without repeating model calls or unsafe actions.
 - **Model router**: local first (Ollama), cloud (Claude) as fallback; retries, timeouts, costs and `privacy: "local-only"`.
-- **Safety**: Zod validation, per-tool policies, budgets, loop detection and secret redaction.
+- **Safety**: Zod validation, per-tool policies (`maxPerRun`, `args`, `rateLimit` such as `"10/hour"`), budgets, loop detection and secret redaction.
 - **Stores**: memory, SQLite (`node:sqlite`) and Postgres (with a per-run lock across processes).
 
 ## Getting started
 
 ```powershell
 pnpm install
-pnpm test            # 50 tests (Postgres tests are skipped if the database is not running)
+pnpm test            # 66 tests, no network or API spend (Postgres tests are skipped if the database is not running)
+pnpm test:live       # real Claude call; needs ANTHROPIC_API_KEY in .env (costs a fraction of a cent)
+pnpm build           # compiles every package to packages/*/dist (tsc -b)
 pnpm demo            # offline demo
 pnpm demo:ollama     # real demo (needs: ollama pull qwen2.5:14b)
 ```
@@ -24,6 +26,21 @@ copy .env.example .env
 pnpm db:up           # docker compose: Postgres 17 on 127.0.0.1:5434
 pnpm db:migrate      # tables, append-only triggers and grants
 ```
+
+## Using the packages elsewhere
+
+In the workspace, packages export `src/*.ts` directly. `pnpm build` emits JavaScript plus type declarations,
+and `publishConfig.exports` points packed/published packages at `dist/`:
+
+```powershell
+pnpm build
+cd packages/core; pnpm pack     # kipora-core-0.1.0.tgz, runs on plain Node
+```
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request: Postgres 17 service,
+app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Postgres tests cannot be silently skipped).
 
 ## Documentation (Spanish)
 
@@ -38,7 +55,7 @@ pnpm db:migrate      # tables, append-only triggers and grants
 | `@kipora/ledger` | Events, hash chain, redaction, `Store` interface, `MemoryStore` |
 | `@kipora/store-sqlite` | SQLite `Store` (`node:sqlite`) with append-only triggers |
 | `@kipora/store-postgres` | Postgres `Store`: triggers + grants, advisory lock per run, `migrate()` |
-| `@kipora/models` | Anthropic and OpenAI-compatible (Ollama) adapters, router, pricing, mock |
+| `@kipora/models` | Anthropic (thinking blocks preserved, refusals handled, `ANTHROPIC_PRICING`) and OpenAI-compatible (Ollama) adapters, router, mock |
 | `@kipora/core` | `Kipora`, `agent()`, `tool()` |
 
 ## Conventions

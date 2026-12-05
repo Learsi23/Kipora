@@ -1,18 +1,18 @@
 /**
- * Redacción: oculta secretos ANTES de guardar un evento.
- * El ledger es para siempre (solo-añadir), así que un secreto que entre ahí
- * no se puede borrar. Mejor que nunca entre.
+ * Redaction: hides secrets BEFORE an event is stored.
+ * The ledger is forever (append-only), so a secret that gets in there
+ * can never be removed. Better that it never gets in.
  */
 
 const SECRET_KEY_NAMES = /^(password|passwd|contrase(n|ñ)a|secret|token|api[_-]?key|apikey|authorization|access[_-]?token)$/i;
 
 const PATTERNS: Array<[RegExp, (m: string) => string]> = [
-  // Claves de API típicas: sk-..., sk-ant-..., pk_live_..., ghp_...
+  // Typical API keys: sk-..., sk-ant-..., pk_live_..., ghp_...
   [/\b(sk|pk|rk)[-_](live[-_]|test[-_]|ant[-_]|proj[-_])?[A-Za-z0-9_-]{12,}\b/g, (m) => `${m.slice(0, 3)}***`],
   [/\bghp_[A-Za-z0-9]{20,}\b/g, () => "ghp_***"],
-  // Cabecera "Bearer <token>"
+  // "Bearer <token>" header
   [/\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/g, () => "Bearer ***"],
-  // Números de tarjeta (13 a 19 dígitos, con o sin espacios/guiones) que pasan el test de Luhn
+  // Card numbers (13 to 19 digits, with or without spaces/dashes) that pass the Luhn check
   [/\b(?:\d[ -]?){12,18}\d\b/g, (m) => (luhn(m.replace(/\D/g, "")) ? `****${m.replace(/\D/g, "").slice(-4)}` : m)],
 ];
 
@@ -37,7 +37,7 @@ export function redactString(text: string): string {
   return out;
 }
 
-/** Recorre cualquier valor (objetos, listas, textos) y devuelve una copia redactada. */
+/** Walks any value (objects, arrays, strings) and returns a redacted copy. */
 export function redact<T>(value: T): T {
   if (typeof value === "string") return redactString(value) as T;
   if (Array.isArray(value)) return value.map((v) => redact(v)) as T;

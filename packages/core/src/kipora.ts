@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { Ledger, MemoryStore, type EventType, type KiporaEvent, type RunRecord, type RunStatus, type Store, type VerifyResult } from "@kipora/ledger";
 import { CallError, ModelRouter, ProviderError, type Candidate, type Message, type ModelProvider, type ModelResponse, type ToolCall } from "@kipora/models";
 import type { AgentDef } from "./agent.ts";
-import { toToolSpec, type Tool } from "./tool.ts";
+import { parseRateLimit, toToolSpec, type Tool } from "./tool.ts";
 
 export interface KiporaOptions {
   agents: AgentDef[];
   providers: ModelProvider[];
-  /** Dónde se guardan los runs y el ledger. Por defecto: en memoria (se pierde al cerrar). */
+  /** Where runs and the ledger are stored. Default: in memory (lost when the process exits). */
   store?: Store;
 }
 
@@ -24,42 +24,42 @@ export interface RunResult {
 
 export interface ResumeOptions {
   /**
-   * Qué hacer con una tool "unsafe" que quedó a medias (se llamó pero no sabemos si terminó):
-   *  - undefined: no tocarla, el run sigue en pausa (por defecto, lo más seguro).
-   *  - "retry":   un humano revisó y decide repetirla.
-   *  - "skip":    un humano revisó y decide no repetirla (por ejemplo, el email sí llegó).
+   * What to do with an "unsafe" tool left half-done (it was called, but we don't know whether it finished):
+   *  - undefined: leave it, the run stays paused (default, the safest choice).
+   *  - "retry":   a human checked and decides to run it again.
+   *  - "skip":    a human checked and decides not to run it again (for example, the email did arrive).
    */
   unsafe?: "retry" | "skip";
 }
 
-/** Se lanza cuando el run ya se está ejecutando en otro proceso (o en otra llamada de este). */
+/** Thrown when the run is already executing in another process (or another call in this one). */
 export class RunLockedError extends Error {
   constructor(readonly runId: string) {
-    super(`El run ${runId} ya se está ejecutando en otro proceso`);
+    super(`Run ${runId} is already executing in another process`);
     this.name = "RunLockedError";
   }
 }
 
-/** Señal interna para detener la ejecución sin que sea un error. */
+/** Internal signal to stop the run without it being an error. */
 class PauseSignal {
   constructor(readonly reason: string, readonly tool: string, readonly stepKey: string) {}
 }
 
-/** Error que termina el run de forma controlada (presupuesto, bucle, todos los modelos fallaron...). */
+/** Error that ends the run in a controlled way (budget, loop, every model failed...). */
 class RunFailure extends Error {
   constructor(readonly code: string, message: string) {
     super(message);
   }
 }
 
-const LOOP_LIMIT = 3; // la misma tool con los mismos argumentos 3 veces seguidas = bucle
-const INVALID_LIMIT = 2; // 2 argumentos no válidos seguidos = el modelo no da para más, subir de nivel
+const LOOP_LIMIT = 3; // same tool with the same arguments 3 times in a row = loop
+const INVALID_LIMIT = 2; // 2 invalid arguments in a row = the model can't cope, escalate
 
-/** Estado de una ejecución reconstruido a partir del ledger. */
+/** State of a run, rebuilt from the ledger. */
 interface ReplayState {
-  /** Pasos ya terminados: stepKey → evento final (model.responded, tool.completed, tool.failed, tool.blocked). */
+  /** Finished steps: stepKey → final event (model.responded, tool.completed, tool.failed, tool.blocked). */
   done: Map<string, KiporaEvent>;
-  /** Tools que se empezaron (tool.called). */
+  /** Tools that were started (tool.called). */
   called: Set<string>;
   tier: number;
   costUsd: number;
@@ -72,20 +72,22 @@ export class Kipora {
   readonly ledger: Ledger;
   readonly router: ModelRouter;
   private agents = new Map<string, AgentDef>();
+  /** Fallback for stores without countToolCalls(): call times per tool, this process only. */
+  private localToolCalls = new Map<string, string[]>();
 
   constructor(opts: KiporaOptions) {
     this.store = opts.store ?? new MemoryStore();
     this.ledger = new Ledger(this.store);
     this.router = new ModelRouter(opts.providers);
     for (const a of opts.agents) {
-      if (this.agents.has(a.name)) throw new Error(`Agente repetido: ${a.name}`);
-      // Comprobamos la configuración al arrancar, no en mitad de una ejecución.
+      if (this.agents.has(a.name)) throw new Error(`Duplicate agent: ${a.name}`);
+      // Check the configuration at startup, not in the middle of a run.
       this.router.candidates(a.model, a.privacy);
       this.agents.set(a.name, a);
     }
   }
 
-  /** Inicia una ejecución nueva. */
+  /** Starts a new run. */
   async run(agentName: string, input: unknown): Promise<RunResult> {
     const agent = this.getAgent(agentName);
     const now = new Date().toISOString();
@@ -100,10 +102,10 @@ export class Kipora {
     });
   }
 
-  /** Continúa una ejecución que se cayó, falló o está en pausa. Lo ya hecho no se repite. */
+  /** Continues a run that crashed, failed or is paused. Work already done is not repeated. */
   async resume(runId: string, opts: ResumeOptions = {}): Promise<RunResult> {
     const run = await this.store.getRun(runId);
-    if (!run) throw new Error(`No existe el run ${runId}`);
+    if (!run) throw new Error(`Run ${runId} does not exist`);
     const agent = this.getAgent(run.agent);
     return this.withLock(runId, async () => {
       // Re-read inside the lock: another process may have finished it meanwhile.
@@ -142,7 +144,7 @@ export class Kipora {
   }
 
   // =====================================================================
-  //  El ciclo del agente
+  //  The agent loop
   // =====================================================================
 
   private async execute(runId: string, agent: AgentDef, input: unknown, opts: ResumeOptions): Promise<RunResult> {
@@ -152,7 +154,7 @@ export class Kipora {
     const tools = new Map((agent.tools ?? []).map((t) => [t.name, t] as const));
     const toolSpecs = [...tools.values()].map(toToolSpec);
     const maxSteps = agent.budget?.maxSteps ?? 10;
-    const maxTokens = agent.budget?.maxTokensPerCall ?? 1024;
+    const maxTokens = agent.budget?.maxTokensPerCall ?? 4096;
 
     const messages: Message[] = [{ role: "user", content: typeof input === "string" ? input : JSON.stringify(input) }];
     const usesPerTool = new Map<string, number>();
@@ -162,26 +164,26 @@ export class Kipora {
 
     try {
       for (let step = 0; ; step++) {
-        // ---------- 1. Llamar al modelo (o recuperar la respuesta del ledger) ----------
+        // ---------- 1. Call the model (or take the response from the ledger) ----------
         const modelKey = `model:${step}`;
         let response: ModelResponse;
         const recorded = state.done.get(modelKey);
         if (recorded) {
           response = recorded.payload.response as ModelResponse;
         } else {
-          if (step >= maxSteps) throw new RunFailure("max_steps", `Se alcanzó el máximo de ${maxSteps} pasos`);
+          if (step >= maxSteps) throw new RunFailure("max_steps", `Reached the maximum of ${maxSteps} steps`);
           response = await this.callModel(runId, modelKey, agent, candidates, state, escalateOn, messages, toolSpecs, maxTokens);
         }
-        messages.push({ role: "assistant", content: response.text, toolCalls: response.toolCalls });
+        messages.push({ role: "assistant", content: response.text, toolCalls: response.toolCalls, raw: response.raw });
 
-        // ---------- 2. Sin tools que ejecutar: el agente terminó ----------
+        // ---------- 2. No tools to run: the agent is done ----------
         if (!response.toolCalls.length) {
           await this.ledger.append(runId, "run.completed", { output: response.text });
           await this.store.updateRun(runId, { status: "completed", output: response.text, ...totals(state) });
           return this.toResult((await this.store.getRun(runId))!);
         }
 
-        // ---------- 3. Ejecutar cada tool que pidió el modelo ----------
+        // ---------- 3. Run every tool the model asked for ----------
         for (const [j, call] of response.toolCalls.entries()) {
           const toolKey = `tool:${step}:${j}`;
 
@@ -189,7 +191,7 @@ export class Kipora {
           repeats = signature === lastSignature ? repeats + 1 : 1;
           lastSignature = signature;
           if (repeats >= LOOP_LIMIT) {
-            throw new RunFailure("loop_detected", `Bucle detectado: "${call.name}" llamada ${LOOP_LIMIT} veces seguidas con los mismos argumentos`);
+            throw new RunFailure("loop_detected", `Loop detected: "${call.name}" called ${LOOP_LIMIT} times in a row with the same arguments`);
           }
 
           const replayed = state.done.get(toolKey);
@@ -199,7 +201,7 @@ export class Kipora {
           if (outcome.executed) usesPerTool.set(call.name, (usesPerTool.get(call.name) ?? 0) + 1);
           messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: outcome.content });
 
-          // Si el modelo se equivoca con los argumentos varias veces, subimos de nivel.
+          // If the model keeps getting the arguments wrong, escalate.
           invalidInARow = outcome.invalid ? invalidInARow + 1 : 0;
           if (!replayed && invalidInARow >= INVALID_LIMIT && escalateOn.includes("invalid_output") && state.tier + 1 < candidates.length) {
             await this.ledger.append(runId, "model.escalated", {
@@ -224,8 +226,8 @@ export class Kipora {
         await this.store.updateRun(runId, { status: "failed", ...totals(state) });
         return { ...this.toResult((await this.store.getRun(runId))!), error: err.message };
       }
-      // Cualquier otro error (por ejemplo, la base de datos no responde) es una "caída":
-      // el run queda en "running" y se puede reanudar con resume().
+      // Any other error (for example, the database does not answer) is a "crash":
+      // the run stays "running" and can be resumed with resume().
       throw err;
     }
   }
@@ -238,13 +240,13 @@ export class Kipora {
     while (true) {
       const c = candidates[state.tier]!;
 
-      // Presupuesto: ¿cabe esta llamada?
+      // Budget: does this call fit?
       const maxUsd = agent.budget?.maxUsd;
       if (maxUsd !== undefined) {
         const chars = agent.instructions.length + JSON.stringify(messages).length + JSON.stringify(toolSpecs).length;
         const estimate = this.router.estimate(c, chars, maxTokens);
         if (state.costUsd + estimate > maxUsd) {
-          throw new RunFailure("budget", `Presupuesto agotado: gastado ${state.costUsd.toFixed(6)} USD, la siguiente llamada costaría ~${estimate.toFixed(6)} USD y el límite es ${maxUsd} USD`);
+          throw new RunFailure("budget", `Budget exhausted: spent ${state.costUsd.toFixed(6)} USD, the next call would cost ~${estimate.toFixed(6)} USD and the limit is ${maxUsd} USD`);
         }
       }
 
@@ -261,14 +263,14 @@ export class Kipora {
         });
         await this.store.updateRun(runId, totals(state));
         if (problem) {
-          // No es una respuesta válida: no se entrega nunca como respuesta final.
+          // Not a valid response: never returned as the final answer.
           await this.ledger.append(runId, "model.failed", { stepKey, model: c.ref, reason: "invalid_output", error: problem });
-          // 1) Reintentar una vez con el mismo modelo (estos fallos suelen ser aleatorios).
+          // 1) Retry once with the same model (these failures are usually random).
           if (sameModelRetries < 1) {
             sameModelRetries++;
             continue;
           }
-          // 2) Subir de nivel.
+          // 2) Escalate.
           const next = candidates[state.tier + 1];
           if (next && escalateOn.includes("invalid_output")) {
             await this.ledger.append(runId, "model.escalated", {
@@ -278,8 +280,8 @@ export class Kipora {
             sameModelRetries = 0;
             continue;
           }
-          // 3) No hay más opciones: fallar de forma controlada.
-          throw new RunFailure("invalid_output", `${c.ref} no dio una respuesta válida: ${problem}`);
+          // 3) No options left: fail in a controlled way.
+          throw new RunFailure("invalid_output", `${c.ref} gave no valid response: ${problem}`);
         }
         return r.response;
       } catch (err) {
@@ -299,7 +301,7 @@ export class Kipora {
           sameModelRetries = 0;
           continue;
         }
-        throw new RunFailure("models_failed", `Ningún modelo pudo responder. Último error: ${err.message}`);
+        throw new RunFailure("models_failed", `No model could answer. Last error: ${err.message}`);
       }
     }
   }
@@ -313,50 +315,67 @@ export class Kipora {
       return { content, invalid: extra.invalid === true, executed: extra.executed === true };
     };
 
-    // 1. ¿Existe y está permitida para este agente?
+    // 1. Does it exist, and is it allowed for this agent?
     const t = tools.get(call.name);
-    if (!t) return record("tool.blocked", `Error: la herramienta "${call.name}" no existe o no está permitida para este agente.`);
+    if (!t) return record("tool.blocked", `Error: tool "${call.name}" does not exist or is not allowed for this agent.`);
 
-    // 2. ¿Los argumentos son válidos?
+    // 2. Are the arguments valid?
     const parsed = t.input.safeParse(call.args);
     if (!parsed.success) {
-      const detail = parsed.error.issues.map((i) => `${i.path.join(".") || "(raíz)"}: ${i.message}`).join("; ");
-      return record("tool.failed", `Error: argumentos no válidos para "${call.name}": ${detail}. Corrige los argumentos y vuelve a intentarlo.`, { invalid: true, args: call.args });
+      const detail = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+      return record("tool.failed", `Error: invalid arguments for "${call.name}": ${detail}. Fix the arguments and try again.`, { invalid: true, args: call.args });
     }
     const args = parsed.data;
 
-    // 3. Políticas
+    // 3. Policies
     if (t.policy?.maxPerRun !== undefined && (usesPerTool.get(t.name) ?? 0) >= t.policy.maxPerRun) {
-      return record("tool.blocked", `Bloqueado por política: "${t.name}" solo se puede usar ${t.policy.maxPerRun} vez/veces por ejecución.`);
+      return record("tool.blocked", `Blocked by policy: "${t.name}" can only be used ${t.policy.maxPerRun} time(s) per run.`);
     }
     if (t.policy?.args) {
       const verdict = t.policy.args(args);
-      if (verdict !== true) return record("tool.blocked", `Bloqueado por política: ${verdict}`, { args });
+      if (verdict !== true) return record("tool.blocked", `Blocked by policy: ${verdict}`, { args });
+    }
+    // A retry of an interrupted call was already admitted: it is not counted again.
+    const interrupted = state.called.has(stepKey);
+    if (t.policy?.rateLimit && !interrupted) {
+      const { max, windowMs } = parseRateLimit(t.policy.rateLimit);
+      const since = new Date(Date.now() - windowMs).toISOString();
+      const used = await this.countToolCalls(t.name, since);
+      if (used >= max) {
+        return record("tool.blocked", `Blocked by policy: "${t.name}" reached its rate limit (${t.policy.rateLimit}). Try again later or answer without it.`, { rateLimited: true });
+      }
     }
 
-    // 4. ¿Quedó a medias en una ejecución anterior?
-    const interrupted = state.called.has(stepKey);
+    // 4. Was it left half-done in an earlier execution?
     if (interrupted && t.effect === "unsafe") {
       if (opts.unsafe === "skip") {
-        return record("tool.failed", `La acción "${t.name}" no se repitió por decisión humana tras una interrupción.`, { skippedByHuman: true });
+        return record("tool.failed", `The action "${t.name}" was not repeated, by human decision, after an interruption.`, { skippedByHuman: true });
       }
       if (opts.unsafe !== "retry") {
         throw new PauseSignal("unsafe_tool_interrupted", t.name, stepKey);
       }
     }
 
-    // 5. Ejecutar
+    // 5. Run it
     await this.ledger.append(runId, "tool.called", { stepKey, tool: t.name, args, effect: t.effect, retry: interrupted });
+    if (!this.store.countToolCalls) this.localToolCalls.set(t.name, [...(this.localToolCalls.get(t.name) ?? []), new Date().toISOString()]);
     const ctx = { runId, stepKey, idempotencyKey: `${runId}:${stepKey}` };
     try {
       const result = await t.run(args, ctx);
       return record("tool.completed", typeof result === "string" ? result : JSON.stringify(result ?? null), { executed: true });
     } catch (err) {
-      return record("tool.failed", `Error al ejecutar "${t.name}": ${err instanceof Error ? err.message : String(err)}`, { executed: true });
+      return record("tool.failed", `Error running "${t.name}": ${err instanceof Error ? err.message : String(err)}`, { executed: true });
     }
   }
 
-  /** Lee el ledger y reconstruye qué pasos están hechos, en qué nivel de modelo vamos y cuánto se ha gastado. */
+  private async countToolCalls(tool: string, since: string): Promise<number> {
+    if (this.store.countToolCalls) return this.store.countToolCalls(tool, since);
+    const recent = (this.localToolCalls.get(tool) ?? []).filter((at) => at >= since);
+    this.localToolCalls.set(tool, recent);
+    return recent.length;
+  }
+
+  /** Reads the ledger and rebuilds which steps are done, which model tier we are on and how much was spent. */
   private replayState(events: KiporaEvent[]): ReplayState {
     const s: ReplayState = { done: new Map(), called: new Set(), tier: 0, costUsd: 0, tokensIn: 0, tokensOut: 0 };
     for (const e of events) {
@@ -367,7 +386,6 @@ export class Kipora {
           s.costUsd += Number(e.payload.costUsd ?? 0);
           s.tokensIn += usage.inputTokens;
           s.tokensOut += usage.outputTokens;
-          // Una respuesta cortada no cuenta como paso terminado: hay que volver a pedirla.
           // A rejected response does not count as a finished step: it has to be requested again.
           if (key && !e.payload.rejected) s.done.set(key, e);
           break;
@@ -390,7 +408,7 @@ export class Kipora {
 
   private getAgent(name: string): AgentDef {
     const a = this.agents.get(name);
-    if (!a) throw new Error(`No existe el agente "${name}"`);
+    if (!a) throw new Error(`Agent "${name}" does not exist`);
     return a;
   }
 
@@ -409,9 +427,10 @@ export class Kipora {
  *    tool call (seen with local models: `spNeticiar_pedido {"pedidoId": "1234"}`).
  */
 function invalidResponse(r: ModelResponse, toolsOffered: boolean): string | null {
+  if (r.stopReason === "refusal") return "model refused (stop_reason: refusal)";
   if (r.toolCalls.length) return null;
-  if (r.stopReason === "max_tokens") return "respuesta cortada (max_tokens)";
-  if (toolsOffered && /\{\s*"[^"]+"\s*:/.test(r.text)) return "llamada a herramienta mal formada en el texto";
+  if (r.stopReason === "max_tokens") return "response cut off (max_tokens)";
+  if (toolsOffered && /\{\s*"[^"]+"\s*:/.test(r.text)) return "malformed tool call in the text";
   return null;
 }
 

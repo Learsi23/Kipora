@@ -1,6 +1,6 @@
 import { LocalRunLocks, type KiporaEvent, type RunLock, type RunRecord, type Store } from "./types.ts";
 
-/** Almacenamiento en memoria: para tests y prototipos. Se pierde al cerrar el programa. */
+/** In-memory store: for tests and prototypes. Everything is lost when the process exits. */
 export class MemoryStore implements Store {
   private runs = new Map<string, RunRecord>();
   private events = new Map<string, KiporaEvent[]>();
@@ -11,13 +11,13 @@ export class MemoryStore implements Store {
   }
 
   async createRun(run: RunRecord): Promise<void> {
-    if (this.runs.has(run.id)) throw new Error(`El run ${run.id} ya existe`);
+    if (this.runs.has(run.id)) throw new Error(`Run ${run.id} already exists`);
     this.runs.set(run.id, structuredClone(run));
   }
 
   async updateRun(id: string, patch: Partial<Omit<RunRecord, "id">>): Promise<void> {
     const run = this.runs.get(id);
-    if (!run) throw new Error(`No existe el run ${id}`);
+    if (!run) throw new Error(`Run ${id} does not exist`);
     Object.assign(run, structuredClone(patch), { updatedAt: new Date().toISOString() });
   }
 
@@ -29,7 +29,7 @@ export class MemoryStore implements Store {
   async appendEvent(event: KiporaEvent): Promise<void> {
     const list = this.events.get(event.runId) ?? [];
     if (list.some((e) => e.seq === event.seq)) {
-      throw new Error(`Ya existe el evento ${event.seq} del run ${event.runId} (el ledger es solo-añadir)`);
+      throw new Error(`Event ${event.seq} of run ${event.runId} already exists (the ledger is append-only)`);
     }
     list.push(structuredClone(event));
     this.events.set(event.runId, list);
@@ -39,12 +39,20 @@ export class MemoryStore implements Store {
     return structuredClone(this.events.get(runId) ?? []).sort((a, b) => a.seq - b.seq);
   }
 
-  /** Ids de todos los runs guardados (en orden de creación). */
+  async countToolCalls(tool: string, since: string): Promise<number> {
+    let n = 0;
+    for (const list of this.events.values()) {
+      for (const e of list) if (e.type === "tool.called" && e.payload.tool === tool && e.at >= since) n++;
+    }
+    return n;
+  }
+
+  /** Ids of every stored run (in creation order). */
   runIds(): string[] {
     return [...this.runs.keys()];
   }
 
-  /** SOLO para tests: modifica un evento guardado para comprobar que verify() lo detecta. */
+  /** TESTS ONLY: modifies a stored event to check that verify() detects it. */
   tamperForTests(runId: string, seq: number, payload: Record<string, unknown>): void {
     const e = this.events.get(runId)?.find((x) => x.seq === seq);
     if (e) e.payload = payload;

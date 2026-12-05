@@ -6,18 +6,18 @@ import type { EventType, KiporaEvent, Store } from "./types.ts";
 export interface VerifyResult {
   ok: boolean;
   events: number;
-  /** Si falla: el primer evento que no cuadra y por qué. */
+  /** On failure: the first event that does not add up, and why. */
   brokenAt?: number;
   reason?: string;
 }
 
 /**
- * El Ledger escribe y comprueba la cadena de eventos de cada run.
- * Es la única puerta para escribir eventos: así siempre se calculan
- * el número de orden, el hash y la redacción de secretos.
+ * The Ledger writes and checks the event chain of every run.
+ * It is the only way to write events, so the sequence number, the hash
+ * and secret redaction are always applied.
  */
 export class Ledger {
-  /** Último evento conocido de cada run (evita releer la base de datos en cada paso). */
+  /** Last known event of each run (avoids re-reading the database on every step). */
   private heads = new Map<string, { seq: number; hash: string }>();
 
   constructor(readonly store: Store) {}
@@ -38,21 +38,21 @@ export class Ledger {
     return this.store.listEvents(runId);
   }
 
-  /** Recalcula todos los hashes y comprueba que cada eslabón apunta al anterior. */
+  /** Recomputes every hash and checks that each link points to the previous one. */
   async verify(runId: string): Promise<VerifyResult> {
     const events = await this.store.listEvents(runId);
     let prev = GENESIS;
     for (const [i, e] of events.entries()) {
-      if (e.seq !== i + 1) return { ok: false, events: events.length, brokenAt: e.seq, reason: "falta un evento o el orden no es correcto" };
-      if (e.prevHash !== prev) return { ok: false, events: events.length, brokenAt: e.seq, reason: "prevHash no coincide con el evento anterior" };
+      if (e.seq !== i + 1) return { ok: false, events: events.length, brokenAt: e.seq, reason: "an event is missing or out of order" };
+      if (e.prevHash !== prev) return { ok: false, events: events.length, brokenAt: e.seq, reason: "prevHash does not match the previous event" };
       const expected = computeHash({ prevHash: e.prevHash, runId: e.runId, seq: e.seq, type: e.type, payload: e.payload, at: e.at });
-      if (expected !== e.hash) return { ok: false, events: events.length, brokenAt: e.seq, reason: "el contenido del evento fue modificado" };
+      if (expected !== e.hash) return { ok: false, events: events.length, brokenAt: e.seq, reason: "the event content was modified" };
       prev = e.hash;
     }
     return { ok: true, events: events.length };
   }
 
-  /** Olvida la caché de un run (al reanudar se vuelve a leer de la base de datos). */
+  /** Forgets a run's cached head (on resume it is read again from the database). */
   forget(runId: string): void {
     this.heads.delete(runId);
   }

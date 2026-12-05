@@ -7,7 +7,7 @@ async function newRun(store: MemoryStore, id = "run_1") {
 }
 
 describe("Ledger", () => {
-  it("guarda 100 eventos en orden y la cadena se verifica", async () => {
+  it("stores 100 events in order and the chain verifies", async () => {
     const store = new MemoryStore();
     await newRun(store);
     const ledger = new Ledger(store);
@@ -20,7 +20,7 @@ describe("Ledger", () => {
     expect(await ledger.verify("run_1")).toEqual({ ok: true, events: 100 });
   });
 
-  it("detecta un evento modificado", async () => {
+  it("detects a modified event", async () => {
     const store = new MemoryStore();
     await newRun(store);
     const ledger = new Ledger(store);
@@ -31,15 +31,15 @@ describe("Ledger", () => {
     expect(result.brokenAt).toBe(3);
   });
 
-  it("no permite dos eventos con el mismo número", async () => {
+  it("does not allow two events with the same number", async () => {
     const store = new MemoryStore();
     await newRun(store);
     const ledger = new Ledger(store);
     const e = await ledger.append("run_1", "run.started", {});
-    await expect(store.appendEvent({ ...e, id: "otro" })).rejects.toThrow(/solo-añadir/);
+    await expect(store.appendEvent({ ...e, id: "otro" })).rejects.toThrow(/append-only/);
   });
 
-  it("un segundo Ledger continúa la cadena leyendo el último evento guardado", async () => {
+  it("a second Ledger continues the chain from the last stored event", async () => {
     const store = new MemoryStore();
     await newRun(store);
     await new Ledger(store).append("run_1", "run.started", {});
@@ -48,8 +48,8 @@ describe("Ledger", () => {
   });
 });
 
-describe("Redacción de secretos", () => {
-  it("oculta claves de API, tokens Bearer, tarjetas y campos sensibles", () => {
+describe("Secret redaction", () => {
+  it("hides API keys, Bearer tokens, cards and sensitive fields", () => {
     const out = redact({
       nota: "mi clave es sk-ant-api03-abcdefghijklmnopqrstuvwxyz y el header Bearer abcdefghijklmnop1234",
       tarjeta: "4111 1111 1111 1111",
@@ -65,7 +65,7 @@ describe("Redacción de secretos", () => {
     expect(out.telefono).toBe("+34 600 123 456");
   });
 
-  it("JSON canónico: el orden de las claves no cambia el resultado", () => {
+  it("canonical JSON: key order does not change the result", () => {
     expect(canonicalJson({ b: 1, a: { d: 2, c: 3 } })).toBe(canonicalJson({ a: { c: 3, d: 2 }, b: 1 }));
   });
 });

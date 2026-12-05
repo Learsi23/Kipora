@@ -1,27 +1,39 @@
 import { postJson } from "./http.ts";
 import type { Message, ModelProvider, ModelRequest, ModelResponse, Pricing } from "./types.ts";
 
+/**
+ * List prices in USD per million tokens (Anthropic first-party API, checked 2026-11).
+ * Prices change: verify them at https://www.anthropic.com/pricing before relying on budgets.
+ * Claude Haiku 5.5 costs more above 100K input tokens ($0.50 / $2.50); Kipora uses the base price.
+ */
+export const ANTHROPIC_PRICING: Record<string, Pricing> = {
+  "claude-haiku-5-5": { input: 0.1, output: 0.5 },
+  "claude-sonnet-5-5": { input: 2, output: 10 },
+  "claude-opus-5-5": { input: 4, output: 20 },
+};
+
 export interface AnthropicOptions {
   apiKey: string;
   baseURL?: string;
-  /** Precios por modelo (USD por millón de tokens). Compruébalos en la web del proveedor. */
+  /** Per-model prices (USD per million tokens). Defaults to ANTHROPIC_PRICING. */
   pricing?: Record<string, Pricing> & { default?: Pricing };
 }
 
-/** Adaptador para la API Messages de Anthropic (modelos Claude). */
+/** Adapter for Anthropic's Messages API (Claude models), over plain fetch. */
 export function anthropic(opts: AnthropicOptions): ModelProvider {
   const base = (opts.baseURL ?? "https://api.anthropic.com").replace(/\/+$/, "");
 
   return {
     id: "anthropic",
     local: false,
-    pricing: opts.pricing,
+    pricing: opts.pricing ?? ANTHROPIC_PRICING,
 
     async generate(req: ModelRequest): Promise<ModelResponse> {
       const body: Record<string, unknown> = {
         model: req.model,
-        max_tokens: req.maxTokens ?? 1024,
-        messages: toAnthropic(req.messages),
+        // Current Claude models think before answering, and thinking counts against max_tokens.
+        max_tokens: req.maxTokens ?? 4096,
+        messages: toAnthropic(req.messages, req.model),
       };
       if (req.system) body.system = req.system;
       if (req.tools?.length) {
@@ -48,25 +60,39 @@ export function anthropic(opts: AnthropicOptions): ModelProvider {
         stopReason:
           data.stop_reason === "tool_use" ? "tool_calls"
           : data.stop_reason === "max_tokens" ? "max_tokens"
-          : data.stop_reason === "end_turn" ? "end" : "other",
+          : data.stop_reason === "end_turn" ? "end"
+          : data.stop_reason === "refusal" ? "refusal"
+          : "other",
+        // Keep the native blocks (thinking included): they must go back unchanged on the next call.
+        raw: { provider: "anthropic", model: req.model, content: blocks },
       };
     },
   };
 }
 
 /**
- * Anthropic no tiene rol "tool": los resultados de tools van dentro de un mensaje
- * de usuario como bloques "tool_result". Varios resultados seguidos se juntan en un mensaje.
+ * Anthropic has no "tool" role: tool results go inside a user message as "tool_result"
+ * blocks, and consecutive results are merged into one message.
+ *
+ * Assistant turns produced by this same model are sent back exactly as the API returned them
+ * (thinking blocks included). Turns from another model (e.g. a local one before escalating)
+ * are rebuilt from text and tool calls.
  */
-function toAnthropic(messages: Message[]): unknown[] {
+export function toAnthropic(messages: Message[], model: string): unknown[] {
   const out: Array<{ role: string; content: unknown[] }> = [];
   for (const m of messages) {
     if (m.role === "user") {
-      out.push({ role: "user", content: [{ type: "text", text: m.content }] });
+      out.push({ role: "user", content: [{ type: "text", text: m.content || "(empty)" }] });
     } else if (m.role === "assistant") {
+      if (m.raw?.provider === "anthropic" && m.raw.model === model && Array.isArray(m.raw.content) && m.raw.content.length) {
+        out.push({ role: "assistant", content: m.raw.content });
+        continue;
+      }
       const content: unknown[] = [];
       if (m.content) content.push({ type: "text", text: m.content });
       for (const tc of m.toolCalls ?? []) content.push({ type: "tool_use", id: tc.id, name: tc.name, input: tc.args ?? {} });
+      // The API rejects an assistant message with no content blocks.
+      if (!content.length) content.push({ type: "text", text: "(empty)" });
       out.push({ role: "assistant", content });
     } else {
       const block = { type: "tool_result", tool_use_id: m.toolCallId, content: m.content };

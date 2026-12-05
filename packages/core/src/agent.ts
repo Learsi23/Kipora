@@ -2,11 +2,11 @@ import type { Privacy, RouterConfig } from "@kipora/models";
 import type { Tool } from "./tool.ts";
 
 export interface Budget {
-  /** Gasto máximo por ejecución, en USD. */
+  /** Maximum spend per run, in USD (estimated before each call, settled with the real usage after). */
   maxUsd?: number;
-  /** Máximo de llamadas al modelo por ejecución. Por defecto 10. */
+  /** Maximum number of model calls per run. Default 10. */
   maxSteps?: number;
-  /** Tokens máximos que puede escribir el modelo en cada llamada. Por defecto 1024. */
+  /** Maximum tokens the model may write in each call (thinking included). Default 4096. */
   maxTokensPerCall?: number;
 }
 
@@ -16,14 +16,14 @@ export interface AgentDef {
   tools?: Tool[];
   model: RouterConfig;
   budget?: Budget;
-  /** "local-only": los datos nunca salen a un modelo en la nube. */
+  /** "local-only": data never goes to a cloud model. */
   privacy?: Privacy;
 }
 
 export function agent(def: AgentDef): AgentDef {
   const names = new Set<string>();
   for (const t of def.tools ?? []) {
-    if (names.has(t.name)) throw new Error(`El agente "${def.name}" tiene dos tools llamadas "${t.name}"`);
+    if (names.has(t.name)) throw new Error(`Agent "${def.name}" has two tools named "${t.name}"`);
     names.add(t.name);
   }
   return def;

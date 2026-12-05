@@ -2,12 +2,12 @@ import { postJson, safeParseJson } from "./http.ts";
 import type { Message, ModelProvider, ModelRequest, ModelResponse, Pricing, ToolCall } from "./types.ts";
 
 export interface OpenAICompatibleOptions {
-  /** Prefijo para el router: "openai", "local", "lmstudio"... */
+  /** Prefix for the router: "openai", "local", "lmstudio"... */
   id: string;
-  /** Ejemplos: https://api.openai.com/v1 · http://localhost:11434/v1 (Ollama) · http://localhost:1234/v1 (LM Studio) */
+  /** Examples: https://api.openai.com/v1 · http://localhost:11434/v1 (Ollama) · http://localhost:1234/v1 (LM Studio) */
   baseURL: string;
   apiKey?: string;
-  /** Si no se indica, se considera local cuando la URL apunta a localhost / 127.0.0.1. */
+  /** If not set, the provider counts as local when the URL points to localhost / 127.0.0.1. */
   local?: boolean;
   pricing?: Record<string, Pricing> & { default?: Pricing };
   /**
@@ -60,7 +60,7 @@ function matchingBrace(text: string, start: number): number {
 }
 
 /**
- * Un solo adaptador para todo lo que hable la API "chat/completions" de OpenAI:
+ * One adapter for everything that speaks OpenAI's "chat/completions" API:
  * OpenAI, Ollama, LM Studio, llama.cpp server, vLLM, OpenRouter, Groq...
  */
 export function openaiCompatible(opts: OpenAICompatibleOptions): ModelProvider {

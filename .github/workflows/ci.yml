@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: kipora
+          POSTGRES_USER: kipora_admin
+          POSTGRES_PASSWORD: kipora_admin_dev
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U kipora_admin -d kipora"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      KIPORA_PG_ADMIN_URL: postgres://kipora_admin:kipora_admin_dev@127.0.0.1:5434/kipora
+      KIPORA_PG_URL: postgres://kipora_app:kipora_app_dev@127.0.0.1:5434/kipora
+      # In CI the Postgres tests must run, never be skipped.
+      KIPORA_REQUIRE_PG: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Create the app role (same script docker compose runs locally)
+        run: sh docker/postgres/init/01-app-role.sh
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5434"
+          PGPASSWORD: kipora_admin_dev
+          POSTGRES_USER: kipora_admin
+          POSTGRES_DB: kipora
+          KIPORA_APP_PASSWORD: kipora_app_dev
+
+      - run: pnpm db:migrate
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test

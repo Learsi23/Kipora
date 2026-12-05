@@ -1,29 +1,29 @@
 import { ProviderError, type ModelProvider, type ModelRequest, type ModelResponse, type Usage } from "./types.ts";
 
-/** Motivos por los que se sube al siguiente modelo de la lista. */
+/** Reasons to move up to the next model in the list. */
 export type EscalateReason = "error" | "timeout" | "invalid_output";
 
 export type Privacy = "any" | "local-only";
 
 export interface RouterConfig {
-  /** Modelos en orden: del más barato al más capaz. Formato "proveedor/modelo". */
+  /** Models in order: cheapest first, most capable last. Format "provider/model". */
   tiers: string[];
-  /** Último recurso si fallan todos los niveles (por ejemplo, otro proveedor). */
+  /** Last resort if every tier fails (for example, another provider). */
   fallback?: string[];
-  /** Cuándo subir de nivel. Por defecto: los tres motivos. */
+  /** When to escalate. Default: all three reasons. */
   escalateOn?: EscalateReason[];
-  /** Tiempo máximo por llamada, en milisegundos. Por defecto 60 s. */
+  /** Maximum time per call, in milliseconds. Default 60 s. */
   timeoutMs?: number;
 }
 
-/** Ayuda para escribir la configuración con autocompletado. */
+/** Helper to write the configuration with autocompletion. */
 export function router(config: RouterConfig): RouterConfig {
-  if (!config.tiers.length) throw new Error("router(): necesitas al menos un modelo en tiers");
+  if (!config.tiers.length) throw new Error("router(): tiers needs at least one model");
   return config;
 }
 
 export interface Candidate {
-  /** "proveedor/modelo" tal como se escribió en la configuración. */
+  /** "provider/model" exactly as written in the configuration. */
   ref: string;
   provider: ModelProvider;
   model: string;
@@ -43,40 +43,40 @@ export class CallError extends Error {
 }
 
 /**
- * Conoce a todos los proveedores registrados y sabe:
- *  - qué modelos se pueden usar (respetando la privacidad),
- *  - llamar a un modelo con un tiempo máximo,
- *  - calcular cuánto costó la llamada.
- * La decisión de "subir de nivel" la toma el motor (core), que además la registra en el ledger.
+ * Knows every registered provider and can:
+ *  - tell which models may be used (respecting privacy),
+ *  - call a model with a time limit,
+ *  - work out what the call cost.
+ * The decision to escalate is made by the engine (core), which also records it in the ledger.
  */
 export class ModelRouter {
   private providers = new Map<string, ModelProvider>();
 
   constructor(providers: ModelProvider[]) {
     for (const p of providers) {
-      if (this.providers.has(p.id)) throw new Error(`Proveedor repetido: ${p.id}`);
+      if (this.providers.has(p.id)) throw new Error(`Duplicate provider: ${p.id}`);
       this.providers.set(p.id, p);
     }
   }
 
   parse(ref: string): Candidate {
     const slash = ref.indexOf("/");
-    if (slash <= 0) throw new Error(`Modelo "${ref}" no válido: usa el formato "proveedor/modelo"`);
+    if (slash <= 0) throw new Error(`Invalid model "${ref}": use the format "provider/model"`);
     const id = ref.slice(0, slash);
     const provider = this.providers.get(id);
-    if (!provider) throw new Error(`No hay ningún proveedor registrado con id "${id}" (modelo "${ref}")`);
+    if (!provider) throw new Error(`No provider registered with id "${id}" (model "${ref}")`);
     return { ref, provider, model: ref.slice(slash + 1) };
   }
 
-  /** Lista ordenada de modelos a probar. Con "local-only" se descartan los de la nube. */
+  /** Ordered list of models to try. With "local-only", cloud models are dropped. */
   candidates(config: RouterConfig, privacy: Privacy = "any"): Candidate[] {
     const all = [...config.tiers, ...(config.fallback ?? [])].map((r) => this.parse(r));
     const allowed = privacy === "local-only" ? all.filter((c) => c.provider.local) : all;
     if (!allowed.length) {
       throw new Error(
         privacy === "local-only"
-          ? "Privacidad local-only: no hay ningún modelo local en la configuración del router"
-          : "El router no tiene modelos",
+          ? "Privacy local-only: the router configuration has no local model"
+          : "The router has no models",
       );
     }
     return allowed;
@@ -90,7 +90,7 @@ export class ModelRouter {
       const latencyMs = Math.round(performance.now() - start);
       return { response, latencyMs, costUsd: this.cost(c, response.usage) };
     } catch (err) {
-      if (signal.aborted) throw new CallError(`${c.ref} superó el tiempo máximo (${timeoutMs} ms)`, "timeout", err);
+      if (signal.aborted) throw new CallError(`${c.ref} exceeded the time limit (${timeoutMs} ms)`, "timeout", err);
       if (err instanceof ProviderError) throw new CallError(err.message, "error", err);
       throw new CallError(`${c.ref}: ${err instanceof Error ? err.message : String(err)}`, "error", err);
     }
@@ -102,7 +102,7 @@ export class ModelRouter {
     return (usage.inputTokens * p.input + usage.outputTokens * p.output) / 1_000_000;
   }
 
-  /** Costo estimado ANTES de llamar (para no pasarse del presupuesto). Aproximación: 4 caracteres ≈ 1 token. */
+  /** Estimated cost BEFORE calling (to stay within budget). Approximation: 4 characters ≈ 1 token. */
   estimate(c: Candidate, approxInputChars: number, maxOutputTokens: number): number {
     return this.cost(c, { inputTokens: Math.ceil(approxInputChars / 4), outputTokens: maxOutputTokens });
   }

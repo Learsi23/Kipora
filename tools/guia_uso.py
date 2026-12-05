@@ -92,9 +92,9 @@ def build(root: Path, out: Path):
         ["Dónde", "Cómo", "Estado en la Fase 1"],
         ["<b>Dentro del monorepo</b>", "Crea una carpeta en " + C("examples/") + " (copia " + C("soporte-basico") + ") y ejecuta con " + C("tsx") + ".",
          "Listo. Es la forma recomendada para empezar."],
-        ["<b>En otro proyecto Node/TypeScript</b>", "Enlaza los paquetes con " + C("pnpm add link:C:/Source/Kipora/packages/core") + " (y " + C("models") + ", " + C("store-sqlite") + "), más " + C("zod@4") + ". "
-         "El proyecto debe ejecutar TypeScript: " + C("tsx") + ", o " + C("transpilePackages") + " en Next.js.",
-         "Probado con " + C("tsx") + ". Los paquetes aún no se publican compilados."],
+        ["<b>En otro proyecto Node/TypeScript</b>", "<b>A)</b> Enlaza los paquetes con " + C("pnpm add link:C:/Source/Kipora/packages/core") + " (y " + C("models") + ", " + C("store-sqlite") + "), más " + C("zod@4") + "; el proyecto debe ejecutar TypeScript (" + C("tsx") + "). "
+         "<b>B)</b> " + C("pnpm build") + ", luego " + C("pnpm pack") + " en cada paquete e instala los " + C(".tgz") + ": funciona con Node a secas, con tipos incluidos.",
+         "Las dos probadas: A con " + C("tsx") + ", B con " + C("node") + "."],
         ["<b>Desde C#, Python, PHP...</b>", "Arranca el servidor HTTP (" + C("pnpm --filter soporte-basico servidor") + ") y llámalo con JSON.",
          "Ejemplo funcional, solo en " + C("127.0.0.1") + " y sin autenticación."],
         ["<b>En un servidor propio</b>", "Node + Ollama (si hay GPU) o solo modelos en la nube, con el ledger en <b>Postgres</b> (el mismo " +
@@ -160,15 +160,15 @@ const kipora = new Kipora({
   store: sqliteStore("kipora.db"),
   providers: [
     openaiCompatible({ id: "local", baseURL: "http://localhost:11434/v1" }),       // Ollama
-    anthropic({ apiKey: process.env.ANTHROPIC_API_KEY!, pricing: { default: { input: 1, output: 5 } } }),
+    anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! }),        // precios oficiales incluidos (ANTHROPIC_PRICING)
   ],
   agents: [atencion],
 });
 
 const r = await kipora.run("atencion", "Hola, soy ana@ejemplo.com, ¿qué plan tengo?");
 console.log(r.status, r.output, r.costUsd);''', "Crear Kipora y ejecutar")
-    g.warn(["Los <b>precios</b> (" + C("pricing") + ") son USD por millón de tokens y los pones tú: compruébalos en la web del proveedor. "
-            "Si no los pones, el costo aparecerá como 0 y el presupuesto no podrá protegerte.",
+    g.warn(["Los <b>precios</b> (" + C("pricing") + ") son USD por millón de tokens. Para Claude vienen incluidos (" + C("ANTHROPIC_PRICING") + ": Haiku 5.5, Sonnet 5.5 y Opus 5.5); "
+            "para otros proveedores de pago los pones tú. Si faltan, el costo aparecerá como 0 y el presupuesto no podrá protegerte.",
             "Nunca escribas claves en el código: usa variables de entorno (" + C("$env:ANTHROPIC_API_KEY = \"...\"") + " en PowerShell)."])
     H2("5.2 Lo que devuelve run()")
     g.table([
@@ -230,6 +230,17 @@ console.log(r.status, r.output, r.costUsd);''', "Crear Kipora y ejecutar")
   },
   run: async ({ pedidoId, monto }, ctx) => pagos.reembolsar(pedidoId, monto, ctx.idempotencyKey),
 });''', "Política: máximo 100 € y una vez por ejecución")
+    g.code('''const enviarSms = tool({
+  name: "enviar_sms",
+  description: "Envía un SMS al cliente.",
+  input: z.object({ telefono: z.string(), texto: z.string().max(160) }),
+  effect: "idempotent",
+  policy: { rateLimit: "100/hour" },                   // máximo 100 por hora, sumando TODOS los runs
+  run: async (a, ctx) => sms.enviar(a.telefono, a.texto, ctx.idempotencyKey),
+});''', "Política: límite de uso en el tiempo")
+    P(C("maxPerRun") + " cuenta dentro de una conversación; " + C("rateLimit") + " cuenta <b>todas</b> las conversaciones en una ventana de tiempo "
+      "(" + C("second") + ", " + C("minute") + ", " + C("hour") + ", " + C("day") + "). Lo cuenta en el ledger, así que sobrevive a reinicios. "
+      "Con varios procesos a la vez es un límite suave: se puede pasar por una o dos llamadas.")
     P("Si la política bloquea la llamada, la herramienta <b>no se ejecuta</b>, el modelo recibe el motivo (y puede explicárselo "
       "al cliente) y el bloqueo queda en el ledger como " + C("tool.blocked") + ".")
 
@@ -318,7 +329,7 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         ["Oculta claves, tokens y tarjetas antes de guardar.", "Guardar las claves en variables de entorno, nunca en el código."],
         ["Valida los datos de cada herramienta con Zod.", "Escribir esquemas estrictos (" + C(".email()") + ", " + C(".positive()") + ", " + C(".max()") + "...)."],
         ["Solo deja usar las herramientas del agente.", "Dar a cada agente <b>solo</b> las herramientas que necesita."],
-        ["Políticas " + C("maxPerRun") + " y " + C("args") + ".", "Poner límites a todo lo que mueva dinero o datos."],
+        ["Políticas " + C("maxPerRun") + ", " + C("args") + " y " + C("rateLimit") + ".", "Poner límites a todo lo que mueva dinero o datos, o cueste por uso."],
         ["Presupuesto, máximo de pasos, bucles.", "Configurar precios reales y presupuestos con margen."],
         ["Nunca repite a ciegas una acción " + C("unsafe") + ".", "Marcar como " + C("unsafe") + " todo lo que no se pueda deshacer."],
         [C("local-only") + " para datos sensibles.", "Decidir qué agentes tratan datos personales."],
@@ -347,6 +358,8 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
          ". Nunca entrega basura como respuesta. Para más fiabilidad, añade un nivel en la nube."),
         ("¿El agente puede hacer cosas que no le pedí?", "Sí: en las pruebas, el modelo envió un email que el cliente no había pedido. Las instrucciones "
          "ayudan pero no garantizan nada. Protege las herramientas " + C("unsafe") + " con políticas (" + C("maxPerRun") + ", " + C("args") + "); en la Fase 2 llega la aprobación humana."),
+        ("¿Cómo pruebo con Claude de verdad?", "Pon tu clave en " + C(".env") + " (" + C("ANTHROPIC_API_KEY=...") + ") y ejecuta " + C("pnpm test:live") + ". "
+         "Hace una consulta real con Claude Haiku 5.5 (cuesta una fracción de céntimo). " + C("pnpm test") + " nunca gasta dinero."),
         ("¿Necesito Docker?", "Solo para Postgres. Con SQLite no hace falta nada más que Node."),
     ]
     for q, a in faq:
@@ -360,7 +373,8 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         [C("agent({ name, instructions, tools, model, budget?, privacy? })"), "Define un agente."],
         [C("router({ tiers, fallback?, escalateOn?, timeoutMs? })"), "Configura los modelos y el escalado."],
         [C("openaiCompatible({ id, baseURL, apiKey?, local?, pricing? })"), "Proveedor Ollama / OpenAI / LM Studio..."],
-        [C("anthropic({ apiKey, pricing? })"), "Proveedor Claude."],
+        [C("anthropic({ apiKey, pricing? })"), "Proveedor Claude (precios por defecto: " + C("ANTHROPIC_PRICING") + ")."],
+        [C("policy: { maxPerRun?, rateLimit?, args? }"), "Límites de una herramienta."],
         [C("sqliteStore(ruta)"), "Guardar en un archivo SQLite."],
         [C("postgresStore(url)") + " · " + C("migrate(adminUrl, { appRole })"), "Guardar en Postgres · crear el esquema."],
         [C("new Kipora({ agents, providers, store? })"), "Crea el motor."],
@@ -370,7 +384,9 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
     ], [9.5, 7.5])
     g.table([
         ["Comando", "Qué hace"],
-        [C("pnpm test"), "Ejecuta los 50 tests (los de Postgres se saltan si no está arrancado)."],
+        [C("pnpm test"), "Ejecuta los 66 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
+        [C("pnpm test:live"), "Prueba real con Claude (necesita " + C("ANTHROPIC_API_KEY") + ")."],
+        [C("pnpm build"), "Compila los paquetes a " + C("packages/*/dist") + "."],
         [C("pnpm db:up") + " / " + C("pnpm db:down"), "Arranca / para Postgres en Docker."],
         [C("pnpm db:migrate"), "Crea las tablas, triggers y permisos en Postgres."],
         [C("pnpm typecheck"), "Comprueba los tipos de TypeScript."],

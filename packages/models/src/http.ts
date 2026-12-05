@@ -1,6 +1,6 @@
 import { ProviderError } from "./types.ts";
 
-/** POST JSON con manejo de errores común a todos los adaptadores. */
+/** POST JSON with the error handling shared by every adapter. */
 export async function postJson(
   provider: string,
   url: string,
@@ -17,15 +17,15 @@ export async function postJson(
       signal,
     });
   } catch (err) {
-    // Red caída, servidor apagado, timeout (AbortSignal)...
+    // Network down, server off, timeout (AbortSignal)...
     const msg = err instanceof Error ? err.message : String(err);
-    throw new ProviderError(`No se pudo contactar con ${provider}: ${msg}`, provider);
+    throw new ProviderError(`Could not reach ${provider}: ${msg}`, provider);
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    // 4xx (salvo 408 y 429) suele ser un error nuestro: reintentar no sirve.
+    // 4xx (except 408 and 429) is usually our own mistake: retrying will not help.
     const retryable = res.status >= 500 || res.status === 408 || res.status === 429;
-    throw new ProviderError(`${provider} respondió ${res.status}: ${text.slice(0, 300)}`, provider, res.status, retryable);
+    throw new ProviderError(`${provider} returned ${res.status}: ${text.slice(0, 300)}`, provider, res.status, retryable);
   }
   return res.json();
 }
@@ -34,7 +34,7 @@ export function safeParseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    // Lo devolvemos como texto: la validación Zod de la tool lo rechazará con un mensaje claro.
+    // Return it as text: the tool's Zod validation will reject it with a clear message.
     return text;
   }
 }

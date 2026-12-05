@@ -2,26 +2,32 @@ import { z } from "zod";
 import type { ToolSpec } from "@kipora/models";
 
 /**
- * Qué tipo de efecto tiene una herramienta. Decide qué hace Kipora si el proceso
- * se cae justo mientras la herramienta se ejecutaba:
- *  - "read":       solo lee (consultar un pedido). Se puede repetir sin miedo.
- *  - "idempotent": cambia algo, pero repetirla con la misma clave no duplica (crear factura con id único).
- *  - "unsafe":     repetirla puede causar daño (enviar un email, cobrar). Kipora se detiene y espera a un humano.
+ * What kind of effect a tool has. It decides what Kipora does if the process
+ * dies right while the tool was running:
+ *  - "read":       only reads (look up an order). Safe to repeat.
+ *  - "idempotent": changes something, but repeating it with the same key does not duplicate (invoice with a unique id).
+ *  - "unsafe":     repeating it can cause harm (send an email, charge a card). Kipora stops and waits for a human.
  */
 export type Effect = "read" | "idempotent" | "unsafe";
 
 export interface ToolContext {
   runId: string;
-  /** Identificador estable del paso, por ejemplo "tool:2:0" (paso 2, primera tool). */
+  /** Stable step id, for example "tool:2:0" (step 2, first tool). */
   stepKey: string;
-  /** Igual en cada reintento del mismo paso: pásalo a la API externa para que no duplique. */
+  /** Same value on every retry of the same step: pass it to the external API so it does not duplicate. */
   idempotencyKey: string;
 }
 
 export interface ToolPolicy<I> {
-  /** Máximo de veces que se puede usar en una misma ejecución. */
+  /** Maximum number of uses within one run. */
   maxPerRun?: number;
-  /** Regla sobre los argumentos. Devuelve true para permitir, o un texto con el motivo del bloqueo. */
+  /**
+   * Maximum number of uses across ALL runs in a time window: "10/minute", "100/hour", "1000/day"
+   * (also "s", "m", "h", "d"). Counted from the ledger, so it survives restarts.
+   * With several processes it is a soft limit: two processes can pass the check at the same instant.
+   */
+  rateLimit?: string;
+  /** Rule on the arguments. Return true to allow, or a string with the reason for blocking. */
   args?: (args: I) => true | string;
 }
 
@@ -36,7 +42,25 @@ export interface Tool<I = any, O = unknown> {
 
 const NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
-/** Define una herramienta. El tipo de `args` sale automáticamente del esquema Zod. */
+const WINDOWS: Record<string, number> = {
+  s: 1_000, sec: 1_000, second: 1_000,
+  m: 60_000, min: 60_000, minute: 60_000,
+  h: 3_600_000, hour: 3_600_000,
+  d: 86_400_000, day: 86_400_000,
+};
+
+/** Parses "10/hour" into { max: 10, windowMs: 3600000 }. Throws on anything else. */
+export function parseRateLimit(spec: string): { max: number; windowMs: number } {
+  const m = /^\s*(\d+)\s*\/\s*([a-z]+?)s?\s*$/i.exec(spec);
+  const windowMs = m ? WINDOWS[m[2]!.toLowerCase()] : undefined;
+  const max = m ? Number(m[1]) : 0;
+  if (!windowMs || max < 1) {
+    throw new Error(`Invalid rateLimit "${spec}": use "<number>/<second|minute|hour|day>", for example "10/hour"`);
+  }
+  return { max, windowMs };
+}
+
+/** Defines a tool. The type of `args` comes automatically from the Zod schema. */
 export function tool<S extends z.ZodType, O>(def: {
   name: string;
   description: string;
@@ -46,12 +70,13 @@ export function tool<S extends z.ZodType, O>(def: {
   run: (args: z.infer<S>, ctx: ToolContext) => O | Promise<O>;
 }): Tool<z.infer<S>, O> {
   if (!NAME.test(def.name)) {
-    throw new Error(`Nombre de tool no válido "${def.name}": usa letras, números, _ o - (máx. 64)`);
+    throw new Error(`Invalid tool name "${def.name}": use letters, digits, _ or - (max 64)`);
   }
+  if (def.policy?.rateLimit) parseRateLimit(def.policy.rateLimit); // fail early, at definition time
   return def as unknown as Tool<z.infer<S>, O>;
 }
 
-/** Convierte la tool al formato que entienden los modelos (esquema JSON de los argumentos). */
+/** Converts the tool to the format models understand (JSON Schema of the arguments). */
 export function toToolSpec(t: Tool): ToolSpec {
   const { $schema: _ignored, ...parameters } = z.toJSONSchema(t.input) as Record<string, unknown>;
   return { name: t.name, description: t.description, parameters };

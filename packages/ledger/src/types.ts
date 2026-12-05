@@ -1,10 +1,10 @@
 /**
- * Tipos del Ledger: el "quipu" de Kipora.
+ * Ledger types: Kipora's "quipu".
  *
- * Todo lo que ocurre en una ejecución (Run) se guarda como un Evento,
- * en orden estricto (seq = 1, 2, 3...). Cada evento lleva el hash del
- * anterior, como los nudos de una cuerda: si alguien cambia un nudo
- * antiguo, toda la cuerda deja de cuadrar.
+ * Everything that happens in an execution (Run) is stored as an Event,
+ * in strict order (seq = 1, 2, 3...). Each event carries the hash of the
+ * previous one, like the knots on a cord: if someone changes an old knot,
+ * the whole cord stops adding up.
  */
 
 export type EventType =
@@ -29,7 +29,7 @@ export interface KiporaEvent {
   seq: number;
   type: EventType;
   payload: Record<string, unknown>;
-  at: string; // fecha ISO
+  at: string; // ISO date
   prevHash: string;
   hash: string;
 }
@@ -50,14 +50,14 @@ export interface RunRecord {
 }
 
 /**
- * Lo que debe saber hacer cualquier almacenamiento (memoria, SQLite, Postgres...).
- * El motor de Kipora solo habla con esta interfaz, nunca con una base de datos concreta.
+ * What any storage backend must do (memory, SQLite, Postgres...).
+ * Kipora's engine only talks to this interface, never to a specific database.
  */
 export interface Store {
   createRun(run: RunRecord): Promise<void>;
   updateRun(id: string, patch: Partial<Omit<RunRecord, "id">>): Promise<void>;
   getRun(id: string): Promise<RunRecord | undefined>;
-  /** Añade un evento. Debe fallar si ya existe (runId, seq): el ledger es solo-añadir. */
+  /** Appends an event. Must fail if (runId, seq) already exists: the ledger is append-only. */
   appendEvent(event: KiporaEvent): Promise<void>;
   listEvents(runId: string): Promise<KiporaEvent[]>;
   /**
@@ -65,6 +65,11 @@ export interface Store {
    * Returns null if someone else holds it.
    */
   acquireRunLock?(runId: string): Promise<RunLock | null>;
+  /**
+   * Optional: how many "tool.called" events for this tool exist, across ALL runs, with `at >= since`
+   * (ISO string). Used by the rateLimit tool policy; without it Kipora counts in-process only.
+   */
+  countToolCalls?(tool: string, since: string): Promise<number>;
 }
 
 export interface RunLock {

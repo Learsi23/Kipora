@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 
-/** Hash del primer evento de cada run: no hay evento anterior. */
+/** prevHash of the first event of every run: there is no previous event. */
 export const GENESIS = "GENESIS";
 
 /**
- * JSON "canónico": las claves de los objetos siempre en orden alfabético.
- * Así el mismo contenido produce siempre el mismo texto, y por tanto el mismo hash,
- * aunque el objeto se haya creado con las claves en otro orden.
+ * "Canonical" JSON: object keys always in alphabetical order.
+ * The same content always produces the same text, and therefore the same hash,
+ * even if the object was built with its keys in a different order.
  */
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";

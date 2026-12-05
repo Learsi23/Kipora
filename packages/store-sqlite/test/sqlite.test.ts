@@ -3,7 +3,7 @@ import { Ledger } from "@kipora/ledger";
 import { SqliteStore } from "../src/index.ts";
 
 describe("SqliteStore", () => {
-  it("guarda runs y eventos, y la cadena se verifica", async () => {
+  it("stores runs and events, and the chain verifies", async () => {
     const store = new SqliteStore(":memory:");
     const now = new Date().toISOString();
     await store.createRun({ id: "r1", agent: "a", status: "running", input: { mensaje: "hola" }, output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now, updatedAt: now });
@@ -24,7 +24,7 @@ describe("SqliteStore", () => {
     const now = new Date().toISOString();
     await store.createRun({ id: "r1", agent: "a", status: "running", input: "", output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now, updatedAt: now });
     await new Ledger(store).append("r1", "run.started", {});
-    expect(() => store.raw.exec("UPDATE events SET payload = '{}'")).toThrow(/solo-añadir/);
-    expect(() => store.raw.exec("DELETE FROM events")).toThrow(/solo-añadir/);
+    expect(() => store.raw.exec("UPDATE events SET payload = '{}'")).toThrow(/append-only/);
+    expect(() => store.raw.exec("DELETE FROM events")).toThrow(/append-only/);
   });
 });

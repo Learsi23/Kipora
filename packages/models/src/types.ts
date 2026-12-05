@@ -1,7 +1,7 @@
 /**
- * Formato común de mensajes y respuestas.
- * Cada proveedor (Anthropic, OpenAI, Ollama...) habla "su idioma";
- * los adaptadores traducen entre ese idioma y este formato común.
+ * Common message and response format.
+ * Each provider (Anthropic, OpenAI, Ollama...) speaks "its own language";
+ * adapters translate between that language and this common format.
  */
 
 export interface ToolCall {
@@ -10,20 +10,30 @@ export interface ToolCall {
   args: unknown;
 }
 
+/**
+ * The assistant turn exactly as the provider returned it. Some providers (Anthropic with
+ * thinking) require it to be sent back unchanged; adapters use it only for the same provider+model.
+ */
+export interface RawTurn {
+  provider: string;
+  model: string;
+  content: unknown;
+}
+
 export type Message =
   | { role: "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls?: ToolCall[] }
+  | { role: "assistant"; content: string; toolCalls?: ToolCall[]; raw?: RawTurn }
   | { role: "tool"; toolCallId: string; name: string; content: string };
 
 export interface ToolSpec {
   name: string;
   description: string;
-  /** Esquema JSON de los argumentos (se genera a partir del esquema Zod de la tool). */
+  /** JSON Schema of the arguments (generated from the tool's Zod schema). */
   parameters: Record<string, unknown>;
 }
 
 export interface ModelRequest {
-  /** Nombre del modelo SIN el prefijo del proveedor: "claude-haiku-5-5", "qwen2.5:14b"... */
+  /** Model name WITHOUT the provider prefix: "claude-haiku-5-5", "qwen2.5:14b"... */
   model: string;
   system?: string;
   messages: Message[];
@@ -41,26 +51,28 @@ export interface ModelResponse {
   text: string;
   toolCalls: ToolCall[];
   usage: Usage;
-  stopReason: "end" | "tool_calls" | "max_tokens" | "other";
+  /** "refusal": the model declined for safety reasons; Kipora treats it as an invalid output. */
+  stopReason: "end" | "tool_calls" | "max_tokens" | "refusal" | "other";
+  raw?: RawTurn;
 }
 
-/** Precio en USD por cada MILLÓN de tokens. */
+/** Price in USD per MILLION tokens. */
 export interface Pricing {
   input: number;
   output: number;
 }
 
 export interface ModelProvider {
-  /** Prefijo que se usa en el router: "anthropic", "openai", "local"... */
+  /** Prefix used in the router: "anthropic", "openai", "local"... */
   id: string;
-  /** true si el modelo corre en tu máquina o tu red (los datos no salen). */
+  /** true if the model runs on your machine or network (data never leaves). */
   local: boolean;
   generate(req: ModelRequest): Promise<ModelResponse>;
-  /** Precio por modelo. Si un modelo no aparece, se usa `default` (o 0). */
+  /** Per-model price. If a model is missing, `default` is used (or 0). */
   pricing?: Record<string, Pricing> & { default?: Pricing };
 }
 
-/** Error del proveedor: caído, timeout, límite de peticiones, error 5xx... */
+/** Provider error: down, timeout, rate limit, 5xx... */
 export class ProviderError extends Error {
   constructor(
     message: string,

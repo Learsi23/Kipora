@@ -2,11 +2,11 @@ import { DatabaseSync } from "node:sqlite";
 import { LocalRunLocks, type KiporaEvent, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
 
 /**
- * Almacenamiento en SQLite usando el módulo integrado de Node (node:sqlite).
- * No necesita instalar nada más: la base de datos es un solo archivo.
+ * SQLite store using Node's built-in module (node:sqlite).
+ * Nothing else to install: the database is a single file.
  *
- * Lo importante: los TRIGGERS impiden modificar o borrar eventos.
- * Aunque alguien tenga acceso al archivo y lance un UPDATE, SQLite lo rechaza.
+ * The key part: TRIGGERS stop events from being modified or deleted.
+ * Even if someone with access to the file runs an UPDATE, SQLite rejects it.
  */
 export class SqliteStore implements Store {
   private db: DatabaseSync;
@@ -48,11 +48,15 @@ export class SqliteStore implements Store {
         UNIQUE (run_id, seq)
       );
 
+      -- For the rateLimit tool policy: recent calls of one tool across all runs.
+      CREATE INDEX IF NOT EXISTS events_tool_calls_idx ON events (json_extract(payload, '$.tool'), at)
+        WHERE type = 'tool.called';
+
       CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
-      BEGIN SELECT RAISE(ABORT, 'El ledger es solo-añadir: no se pueden modificar eventos'); END;
+      BEGIN SELECT RAISE(ABORT, 'Kipora ledger is append-only: events cannot be modified'); END;
 
       CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
-      BEGIN SELECT RAISE(ABORT, 'El ledger es solo-añadir: no se pueden borrar eventos'); END;
+      BEGIN SELECT RAISE(ABORT, 'Kipora ledger is append-only: events cannot be deleted'); END;
     `);
   }
 
@@ -109,7 +113,14 @@ export class SqliteStore implements Store {
     }));
   }
 
-  /** Acceso directo a la base de datos (por ejemplo, para comprobar en tests que los triggers funcionan). */
+  async countToolCalls(tool: string, since: string): Promise<number> {
+    const row = this.db
+      .prepare(`SELECT COUNT(*) AS n FROM events WHERE type = 'tool.called' AND json_extract(payload, '$.tool') = ? AND at >= ?`)
+      .get(tool, since) as { n: number };
+    return Number(row.n);
+  }
+
+  /** Direct database access (for example, to check in tests that the triggers work). */
   get raw(): DatabaseSync {
     return this.db;
   }

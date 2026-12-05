@@ -74,6 +74,14 @@ export class PostgresStore implements Store {
     }));
   }
 
+  async countToolCalls(tool: string, since: string): Promise<number> {
+    const { rows } = await this.pool.query(
+      "SELECT COUNT(*)::int AS n FROM kipora_events WHERE type = 'tool.called' AND payload->>'tool' = $1 AND at >= $2",
+      [tool, since],
+    );
+    return rows[0]?.n ?? 0;
+  }
+
   /**
    * Session-level advisory lock on the run id. It is held by a dedicated connection until release(),
    * and Postgres frees it automatically if that connection dies (for example, the process crashes).

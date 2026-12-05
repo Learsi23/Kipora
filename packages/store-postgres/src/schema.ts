@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS kipora_events (
   UNIQUE (run_id, seq)
 );
 CREATE INDEX IF NOT EXISTS kipora_events_type_idx ON kipora_events (type);
+-- For the rateLimit tool policy: recent calls of one tool across all runs.
+CREATE INDEX IF NOT EXISTS kipora_events_tool_calls_idx ON kipora_events ((payload->>'tool'), at)
+  WHERE type = 'tool.called';
 
 -- Append-only, enforced by the database itself (even for the table owner).
 CREATE OR REPLACE FUNCTION kipora_events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$

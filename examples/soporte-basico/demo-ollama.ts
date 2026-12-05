@@ -21,11 +21,8 @@ const providers: ModelProvider[] = [openaiCompatible({ id: "local", baseURL: "ht
 const tiers = [`local/${modeloLocal}`];
 
 if (process.env.ANTHROPIC_API_KEY) {
-  providers.push(anthropic({
-    apiKey: process.env.ANTHROPIC_API_KEY,
-    // Precios de ejemplo en USD por millón de tokens: compruébalos en la web de Anthropic.
-    pricing: { default: { input: 1, output: 5 } },
-  }));
+  // Los precios vienen de ANTHROPIC_PRICING (USD por millón de tokens); compruébalos en la web de Anthropic.
+  providers.push(anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }));
   tiers.push(`anthropic/${process.env.KIPORA_CLOUD_MODEL ?? "claude-haiku-5-5"}`);
 }
 

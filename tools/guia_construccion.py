@@ -30,7 +30,7 @@ def build(root: Path, out: Path):
     H2("Cómo leer esta guía")
     g.bullets([
         "Los capítulos 1 y 2 son <b>teoría</b>: qué vamos a construir y por qué. Léelos aunque tengas prisa.",
-        "Del capítulo 3 al 9 hay <b>pasos prácticos</b>. Cada paso termina con un recuadro verde "
+        "Del capítulo 3 al 12 hay <b>pasos prácticos</b>. Cada paso termina con un recuadro verde "
         "<i>Comprueba que funciona</i>. No sigas hasta que funcione.",
         "Los recuadros azules (<i>¿Por qué?</i>) explican las decisiones de diseño. Los amarillos son advertencias.",
         "Todo el código aparece completo. También está en la carpeta " + C("C:\\Source\\Kipora") + ".",
@@ -41,7 +41,7 @@ def build(root: Path, out: Path):
         "<b>En inglés</b>: nombres en el código (variables, funciones, tipos), comentarios nuevos, mensajes de commit y nombres de ramas. "
         "Así cualquier desarrollador del mundo puede leer y contribuir.",
         "<b>En español</b>: estas guías, la documentación para usuarios y los ejemplos de negocio (" + C("consultar_pedido") + ", " + C("pedidos") + "...).",
-        "El código de la primera versión tiene comentarios en español; se irán pasando a inglés.",
+        "La primera versión tenía comentarios en español; en el Paso 9 (capítulo 12) se pasaron todos a inglés. Los nombres de negocio de los ejemplos siguen en español.",
     ])
     H2("Vocabulario mínimo")
     g.table([
@@ -212,9 +212,9 @@ def build(root: Path, out: Path):
     g.code_file("vitest.config.ts")
     P("Cada paquete tiene su propio " + C("package.json") + " mínimo. Por ejemplo el del ledger:")
     g.code_file("packages/ledger/package.json")
-    g.why("El campo " + C('"exports": "./src/index.ts"') + " apunta directamente al código TypeScript, sin compilar. En la Fase 1 es lo más "
-          "simple: las herramientas (" + C("tsx") + ", " + C("vitest") + ") entienden TypeScript directamente. Cuando publiquemos Kipora "
-          "como librería añadiremos un paso de compilación.")
+    g.why("El campo " + C('"exports": "./src/index.ts"') + " apunta directamente al código TypeScript, sin compilar. Para trabajar es lo más "
+          "simple: las herramientas (" + C("tsx") + ", " + C("vitest") + ") entienden TypeScript directamente. Para publicar Kipora "
+          "como librería, en el Paso 9 (capítulo 12) añadimos " + C("publishConfig") + ", que apunta al código compilado en " + C("dist") + ".")
     H2("Instalar las dependencias")
     g.code("pnpm add -w -D typescript vitest tsx @types/node\npnpm add -w zod\n"
            "pnpm --filter @kipora/core add zod \"@kipora/ledger@workspace:*\" \"@kipora/models@workspace:*\"\n"
@@ -298,6 +298,14 @@ def build(root: Path, out: Path):
     H2("7.3 El adaptador de Anthropic (Claude)")
     P("La API de Anthropic es distinta: los resultados de las herramientas no tienen rol propio, van dentro de un mensaje del "
       "usuario como bloques " + C("tool_result") + ". El adaptador hace esa traducción.")
+    g.bullets([
+        "Los modelos Claude actuales <b>piensan antes de responder</b> (bloques " + C("thinking") + "). La API exige que esos bloques se "
+        "devuelvan <b>sin cambios</b> en la siguiente llamada. Por eso la respuesta guarda los bloques originales en " + C("raw") + " y "
+        + C("toAnthropic") + " los reenvía tal cual si el modelo es el mismo.",
+        "Si Claude se niega a responder por seguridad, la API devuelve " + C('stop_reason: "refusal"') + ". Kipora lo trata como salida "
+        "inválida: reintenta y, si sigue, escala al siguiente modelo.",
+        C("ANTHROPIC_PRICING") + " trae los precios oficiales (USD por millón de tokens) de Haiku 5.5, Sonnet 5.5 y Opus 5.5.",
+    ])
     g.code_file("packages/models/src/anthropic.ts")
     H2("7.4 El router")
     P("El " + C("ModelRouter") + " conoce a todos los proveedores, sabe qué modelos se pueden usar (respetando la privacidad), llama "
@@ -355,7 +363,7 @@ def build(root: Path, out: Path):
         ["#", "Control", "Si falla"],
         ["1", "¿La herramienta existe y la tiene este agente?", C("tool.blocked") + " (el modelo pudo «inventarse» una herramienta)"],
         ["2", "¿Los argumentos cumplen el esquema Zod?", C("tool.failed") + " con " + C("invalid: true") + ". El modelo recibe el error y puede corregirse."],
-        ["3", "Políticas: " + C("maxPerRun") + " y regla " + C("args"), C("tool.blocked") + " con el motivo"],
+        ["3", "Políticas: " + C("maxPerRun") + ", regla " + C("args") + " y " + C("rateLimit"), C("tool.blocked") + " con el motivo"],
         ["4", "¿Quedó a medias en una ejecución anterior y es " + C("unsafe") + "?", "Pausa (" + C("run.paused") + ") salvo decisión humana"],
         ["5", "Ejecutar: " + C("tool.called") + " → función → " + C("tool.completed"), "Si la función lanza un error: " + C("tool.failed") + " (el modelo lo ve)"],
     ], [0.7, 8.3, 8.0])
@@ -363,7 +371,7 @@ def build(root: Path, out: Path):
       "apunta " + C("model.failed") + " y " + C("model.escalated") + " y lo intenta con el siguiente. El nivel alcanzado se mantiene "
       "durante el resto del run. Si la respuesta llega <b>cortada</b> (se agotaron los tokens y no pidió herramientas), "
       "se trata como salida inválida, igual que una <b>llamada mal formada</b> en el texto (por ejemplo " + C('spNeticiar_pedido {"pedidoId": "1234"}') + ", "
-      "otro caso real). En ambos casos, y ante errores transitorios del proveedor (500, 429, red), Kipora <b>reintenta una vez con el mismo "
+      "otro caso real), o una <b>negativa</b> del modelo (" + C("refusal") + "). En todos esos casos, y ante errores transitorios del proveedor (500, 429, red), Kipora <b>reintenta una vez con el mismo "
       "modelo</b>; si vuelve a fallar, escala; y si no hay más niveles, el run falla. Nunca se entrega basura como respuesta final. "
       "La respuesta rechazada queda en el ledger marcada con " + C("rejected: true") + ", y el replay la ignora.")
     g.why(["<b>¿Por qué los errores de base de datos no se capturan?</b> Si el ledger no se puede escribir, no podemos garantizar nada. "
@@ -387,17 +395,19 @@ def build(root: Path, out: Path):
         ["unsafe + retry", "Al repetir, la clave de idempotencia es <b>la misma</b>."],
         ["SQLite + otro proceso", "Una instancia nueva de Kipora, con el mismo archivo, continúa el run de otra."],
         ["escalado", "Proveedor caído → nube. Timeout → siguiente. Argumentos mal 2 veces → modelo mayor."],
-        ["respuesta cortada / mal formada", "No se da por buena: reintento con el mismo modelo, luego escalado o fallo controlado."],
+        ["respuesta cortada / mal formada / negativa", "No se da por buena: reintento con el mismo modelo, luego escalado o fallo controlado."],
+        ["bloques raw", "La respuesta original del proveedor (con su «thinking») llega intacta a la siguiente llamada."],
         ["error transitorio", "Un 500 del proveedor se reintenta una vez sin subir a la nube."],
         ["bloqueo por run", "Dos " + C("resume()") + " a la vez del mismo run: uno gana, el otro recibe " + C("RunLockedError") + "."],
         ["local-only", "Aunque lo local falle, la nube no recibe ni una llamada."],
         ["políticas", "Monto > 100 bloqueado, " + C("maxPerRun") + ", herramienta inventada bloqueada."],
+        [C("rateLimit"), "La tercera llamada de " + C('"2/hour"') + " se bloquea aunque sea en otro run (memoria, SQLite y sin store)."],
         ["límites", "Bucles, presupuesto, " + C("maxSteps") + " y que los secretos no llegan al ledger."],
     ], [4.2, 12.8])
     g.code_file("packages/core/test/kipora.test.ts")
     g.check(["Ejecuta " + C("pnpm typecheck") + " (sin errores) y " + C("pnpm test") + ". Resultado esperado:",
-             C("Test Files  6 passed (6)") + "<br/>" + C("Tests  50 passed (50)"),
-             "Si Postgres no está arrancado, sus 8 tests aparecen como <i>skipped</i> (saltados): es normal."])
+             C("Test Files  7 passed (7)") + "<br/>" + C("Tests  66 passed (66)"),
+             "Si Postgres no está arrancado, sus 9 tests aparecen como <i>skipped</i> (saltados): es normal."])
 
     # =================================================================
     H1("10. Paso 7: el ejemplo de soporte")
@@ -476,30 +486,37 @@ def build(root: Path, out: Path):
     H2("11.4 Los tests de integración")
     P("Estos tests usan el Postgres real de Docker. Si no está arrancado, se <b>saltan</b> automáticamente en lugar de fallar.")
     g.code_file("packages/store-postgres/test/postgres.test.ts")
-    g.check(["Con " + C("pnpm db:up") + " y " + C("pnpm db:migrate") + " hechos, " + C("pnpm test") + " → " + C("Tests  50 passed (50)") + ".",
+    g.check(["Con " + C("pnpm db:up") + " y " + C("pnpm db:migrate") + " hechos, " + C("pnpm test") + " → " + C("Tests  66 passed (66)") + ".",
              "Con " + C(".env") + " creado, " + C("pnpm demo:ollama") + " muestra " + C("Ledger:   Postgres") + "."])
 
     # =================================================================
-    H1("12. Si algo falla")
+    paso9(g, P, H1, H2, C)
+
+    # =================================================================
+    H1("13. Si algo falla")
     g.table([
         ["Síntoma", "Causa probable y solución"],
         [C("Cannot find package '@kipora/...'"), "Falta enlazar el paquete. Añádelo con " + C('pnpm --filter <paquete> add "@kipora/x@workspace:*"') + "."],
-        [C("No se pudo contactar con local"), "Ollama no está abierto. Ábrelo (icono de la bandeja) o ejecuta " + C("ollama serve") + "."],
-        [C("local respondió 404 ... model not found"), "El modelo no está descargado: " + C("ollama pull qwen2.5:14b") + "."],
+        [C("Could not reach local"), "Ollama no está abierto. Ábrelo (icono de la bandeja) o ejecuta " + C("ollama serve") + "."],
+        [C("local returned 404 ... model not found"), "El modelo no está descargado: " + C("ollama pull qwen2.5:14b") + "."],
         ["El modelo responde sin usar la herramienta", "Modelo demasiado pequeño o sin soporte de tools. Usa uno mayor o añade un nivel en la nube."],
-        [C("superó el tiempo máximo"), "Sube " + C("timeoutMs") + " en el router (la primera carga del modelo es lenta)."],
-        [C("anthropic respondió 401"), "Clave incorrecta en " + C("ANTHROPIC_API_KEY") + "."],
-        [C("Presupuesto agotado"), "Funciona como debe. Sube " + C("budget.maxUsd") + " si el límite era demasiado bajo."],
+        [C("exceeded the time limit"), "Sube " + C("timeoutMs") + " en el router (la primera carga del modelo es lenta)."],
+        [C("anthropic returned 401"), "Clave incorrecta en " + C("ANTHROPIC_API_KEY") + "."],
+        [C("anthropic returned 404 ... model"), "Nombre de modelo mal escrito. Usa los de " + C("ANTHROPIC_PRICING") + ", por ejemplo " + C("claude-haiku-5-5") + "."],
+        [C("model refused (stop_reason: refusal)"), "Claude se negó por seguridad. Kipora ya reintentó y escaló; revisa la pregunta o añade otro nivel."],
+        [C("reached its rate limit"), "Funciona como debe: la herramienta ya se usó el máximo de veces en la ventana. Espera o sube el límite."],
+        [C("Budget exhausted"), "Funciona como debe. Sube " + C("budget.maxUsd") + " si el límite era demasiado bajo."],
         ["Run en estado " + C("running") + " para siempre", "El proceso se cayó. Llama a " + C("kipora.resume(id)") + "."],
         [C("RunLockedError"), "Otro proceso está ejecutando ese run. Espera a que termine."],
         [C("ERR_PNPM_IGNORED_BUILDS"), "pnpm bloquea scripts de instalación. Ya está permitido esbuild en " + C("pnpm-workspace.yaml") + " (" + C("allowBuilds") + ")."],
+        [C("KIPORA_REQUIRE_PG=1 but Postgres is not reachable"), "En el CI la base de datos debe existir; en local, quita esa variable o arranca " + C("pnpm db:up") + "."],
         [C("ECONNREFUSED 127.0.0.1:5434"), "Postgres no está arrancado: " + C("pnpm db:up") + " (Docker Desktop debe estar abierto)."],
         [C('relation "kipora_runs" does not exist'), "Falta crear las tablas: " + C("pnpm db:migrate") + "."],
         [C("permission denied for table kipora_events"), "Correcto si intentabas modificar eventos: el usuario de la aplicación no puede."],
     ], [6.0, 11.0])
 
     # =================================================================
-    H1("13. Qué falta y qué viene después")
+    H1("14. Qué falta y qué viene después")
     H2("Limitaciones conocidas de la Fase 1")
     P("Es importante conocerlas antes de usar Kipora con datos reales:")
     g.bullets([
@@ -510,7 +527,8 @@ def build(root: Path, out: Path):
         "<b>Los modelos locales fallan a veces.</b> Kipora reintenta y escala, pero con un solo modelo local algunas ejecuciones terminarán en " + C("failed") + ". Añade un nivel en la nube si necesitas fiabilidad.",
         "<b>El modelo puede usar herramientas sin que se lo pidan</b> (se vio con " + C("enviar_email") + "). Hasta la aprobación humana de la Fase 2, limita las herramientas " + C("unsafe") + " con políticas.",
         "<b>La pausa es manual.</b> Hoy se decide con código (" + C("resume(id, { unsafe })") + "). Las notificaciones llegan en la Fase 2.",
-        "<b>Los paquetes no se publican compilados.</b> Para usar Kipora en otro proyecto hay que enlazarlo (ver la guía de uso).",
+        "<b>" + C("rateLimit") + " es un límite suave entre procesos.</b> Dos procesos pueden pasar la comprobación en el mismo instante. Dentro de un proceso es exacto.",
+        "<b>Los precios de " + C("ANTHROPIC_PRICING") + " están fijados en el código</b> (noviembre de 2026). Si cambian, pásale " + C("pricing") + " propio al adaptador.",
     ])
     H2("El plan")
     g.table([
@@ -529,8 +547,89 @@ def build(root: Path, out: Path):
         "Un <b>router</b> con niveles, timeouts, costos y privacidad " + C("local-only") + ".",
         "Un <b>motor durable</b>: reanuda tras una caída sin repetir llamadas, y nunca repite a ciegas una acción peligrosa.",
         "Un <b>store Postgres</b> en Docker con doble protección del ledger (triggers y permisos) y <b>bloqueo por run</b> entre procesos.",
-        "<b>Políticas</b>, <b>presupuestos</b>, detección de <b>bucles</b>, reintentos y <b>50 tests</b> que lo demuestran.",
+        "<b>Políticas</b> (también " + C("rateLimit") + "), <b>presupuestos</b>, detección de <b>bucles</b>, reintentos y <b>66 tests</b> que lo demuestran.",
+        "Paquetes <b>compilados</b> listos para publicar y un <b>CI</b> que lo comprueba todo en cada cambio.",
     ])
     P("Siguiente lectura: la <b>Guía de uso de Kipora</b>, que explica para qué, cómo y dónde usarlo en tus sistemas.", "h3")
 
     g.build(out, "Kipora · Fase 1 · Guía de construcción", "Cómo construir un framework de agentes durable, paso a paso")
+
+
+def paso9(g, P, H1, H2, C):
+    """Chapter 12: the debt that was left after Phase 1, closed."""
+    H1("12. Paso 9: listo para producción")
+    P("Al terminar la Fase 1 quedaba una pequeña «deuda»: cosas que no impiden usar Kipora, pero que hay que cerrar antes de "
+      "confiar en él. Este paso las cierra todas:")
+    g.table([
+        ["Deuda", "Solución"],
+        ["El adaptador de Claude no se había probado contra la API real", "Revisado contra la referencia oficial, con 3 arreglos, tests sin red y un test real opcional."],
+        ["Comentarios y errores mezclados en español", "Todo el código en inglés (las guías y los ejemplos siguen en español)."],
+        ["Sin límite de uso de herramientas en el tiempo", "Nueva política " + C("rateLimit") + ", por ejemplo " + C('"10/hour"') + "."],
+        ["Los paquetes no se podían publicar", "Paso de compilación con " + C("tsc -b") + " y " + C("publishConfig") + "."],
+        ["Nadie comprobaba los cambios automáticamente", "CI en GitHub Actions, con Postgres incluido."],
+    ], [7.0, 10.0])
+
+    H2("12.1 El adaptador de Claude, revisado")
+    P("Comparando el adaptador con la documentación actual de la API de Anthropic aparecieron tres problemas reales:")
+    g.bullets([
+        "<b>Los bloques de «thinking» se perdían.</b> Los modelos Claude actuales piensan antes de responder, y la API exige recibir esos bloques "
+        "intactos en la siguiente llamada. El adaptador reconstruía el mensaje solo con texto y herramientas. Ahora la respuesta guarda los bloques "
+        "originales en " + C("raw") + ", el núcleo los pasa en el historial y " + C("toAnthropic") + " los reenvía tal cual.",
+        "<b>Las negativas no se trataban.</b> Con " + C('stop_reason: "refusal"') + " el run terminaba «bien» con una respuesta vacía. "
+        "Ahora es una salida inválida: reintento, escalado o fallo controlado.",
+        "<b>1024 tokens eran pocos.</b> El pensamiento cuenta dentro de " + C("max_tokens") + ". El valor por defecto de " + C("maxTokensPerCall") + " pasa a 4096.",
+    ])
+    P("Además el adaptador trae los precios oficiales en " + C("ANTHROPIC_PRICING") + ", y nunca se manda un mensaje vacío (la API lo rechaza).")
+    g.code_file("packages/models/test/anthropic.test.ts")
+    H2("12.2 La prueba real con Claude")
+    P("Los tests normales no gastan dinero: usan un " + C("fetch") + " falso. Para probar con la API de verdad hay un test aparte que "
+      "<b>solo se ejecuta si tú lo pides</b> con " + C("pnpm test:live") + ", y se salta si no hay clave:")
+    g.code_file("vitest.live.config.ts")
+    g.code_file("packages/core/test/anthropic.live.test.ts")
+    g.code("# 1. Pon tu clave en .env (Git lo ignora):  ANTHROPIC_API_KEY=...\n# 2. Lanza la prueba (cuesta una fracción de céntimo con Haiku 5.5)\npnpm test:live", "PowerShell")
+    g.warn(["La clave la escribes <b>tú</b> en " + C(".env") + ". Nunca la pegues en un chat, un commit ni un issue.",
+            "Para probar otro modelo: " + C("KIPORA_CLOUD_MODEL=claude-sonnet-5-5") + " en " + C(".env") + "."], "Tu clave")
+    g.check(["Con clave: " + C("[live] completed | $0.000... | ... tokens | Tu pedido 1234 ...") + " y " + C("1 passed") + ".",
+             "Sin clave: " + C("1 skipped") + ". También es correcto."])
+
+    H2("12.3 La política rateLimit")
+    P(C("maxPerRun") + " limita dentro de una conversación. Pero hay herramientas que no deben usarse demasiado en <b>total</b>: "
+      "enviar SMS, llamar a una API de pago... Para eso está " + C("rateLimit") + ":")
+    g.code("const enviarSms = tool({\n  name: \"enviar_sms\",\n  ...\n  effect: \"idempotent\",\n"
+           "  policy: { rateLimit: \"100/hour\" },   // como máximo 100 por hora, sumando TODOS los runs\n  run: ...\n});")
+    g.bullets([
+        "Las ventanas aceptadas son " + C("second") + ", " + C("minute") + ", " + C("hour") + " y " + C("day") + " (o " + C("s/m/h/d") + "). "
+        "Un formato incorrecto falla al <b>definir</b> la herramienta, no a mitad de un run.",
+        "La cuenta se hace con los eventos " + C("tool.called") + " del <b>ledger</b>, así que sobrevive a reinicios. Cada store sabe contarlos "
+        "(" + C("countToolCalls") + "); en Postgres y SQLite hay un índice para que sea rápido.",
+        "Si se supera, el modelo recibe " + C("Blocked by policy: ... reached its rate limit") + " y puede responder sin la herramienta.",
+    ])
+    g.why("<b>¿Por qué «suave» entre procesos?</b> Dos procesos pueden contar a la vez, ver 99 y ejecutar los dos. Hacerlo exacto exigiría un "
+          "candado global en cada llamada. Para limitar costos y abusos, pasarse en uno o dos es aceptable; dentro de un proceso es exacto.")
+
+    H2("12.4 Compilar los paquetes")
+    P("En desarrollo los paquetes apuntan a " + C("src/*.ts") + ". Para usarlos desde otro proyecto (o publicarlos) hacen falta archivos "
+      + C(".js") + " y sus tipos " + C(".d.ts") + ". Cada paquete tiene un " + C("tsconfig.build.json") + ":")
+    g.code_file("packages/core/tsconfig.build.json")
+    g.code_file("tsconfig.build.json")
+    g.bullets([
+        C("composite") + " y " + C("references") + " forman un <b>build por proyectos</b>: " + C("tsc -b") + " compila cada paquete en orden "
+        "(primero el ledger, luego models...), y cada uno usa los tipos ya compilados de sus dependencias.",
+        C("rewriteRelativeImportExtensions") + " cambia " + C("./tool.ts") + " por " + C("./tool.js") + " en el código compilado.",
+        C("publishConfig.exports") + " solo se aplica al empaquetar: el paquete publicado apunta a " + C("dist") + ", y el workspace sigue con " + C("src") + ".",
+    ])
+    g.code_file("packages/core/package.json")
+    g.code("pnpm build                       # compila todo en packages/*/dist\ncd packages\\core; pnpm pack      # crea kipora-core-0.1.0.tgz", "PowerShell")
+    g.check(["Se probó instalando los 4 " + C(".tgz") + " en una carpeta vacía con " + C("npm install") + " y ejecutando un agente con "
+             + C("node") + " a secas (sin " + C("tsx") + "): " + C("completed done true") + "."])
+
+    H2("12.5 Integración continua (CI)")
+    P("El CI es un robot de GitHub que, en cada " + C("push") + " o pull request, prepara una máquina limpia y comprueba que todo sigue funcionando. "
+      "Si algo se rompe, lo verás en rojo antes de fusionar.")
+    g.code_file(".github/workflows/ci.yml")
+    g.why(["<b>Postgres como «service».</b> GitHub arranca el mismo Postgres 17 que usas con Docker, en el mismo puerto 5434.",
+           "<b>El mismo script de rol.</b> El CI ejecuta " + C("docker/postgres/init/01-app-role.sh") + ": se prueba lo mismo que usas en local.",
+           "<b>" + C("KIPORA_REQUIRE_PG=1") + ".</b> En tu PC los tests de Postgres se saltan si no está arrancado. En el CI eso escondería un fallo, "
+           "así que con esa variable fallan en lugar de saltarse."])
+    g.check(["El flujo se simuló en local con un Postgres nuevo y vacío: rol creado, migración y " + C("Tests  66 passed (66)") + ".",
+             "En GitHub: pestaña <b>Actions</b> del repositorio, tras el primer " + C("git push") + "."])
