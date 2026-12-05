@@ -316,7 +316,7 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
     g.table([
         ["Parte", "Contenido", "Estado"],
         ["1", "Aprobación humana · avisos · API HTTP con claves", "<b>Hecho</b> (esta guía)"],
-        ["2", "Marcado de datos no confiables (defensa contra prompt injection) · control de red anti-SSRF", "Pendiente"],
+        ["2", "Marcado de datos no confiables (defensa contra prompt injection) · control de red anti-SSRF", "<b>Hecho</b> (guía parte 2)"],
         ["3", "Workflows durables (pasos programados, esperas largas) · cifrado en reposo · panel de costos", "Pendiente"],
     ], [1.3, 11.7, 4.0])
     g.bullets([

@@ -35,6 +35,15 @@ export interface ToolPolicy<I> {
    * until someone calls kipora.decide(); the notifiers are told.
    */
   approval?: boolean | ((args: I) => boolean);
+  /**
+   * What to do when the run has already read untrusted content (see `Tool.trust`), because that
+   * content may carry hidden instructions (prompt injection):
+   *  - "allow":   nothing special.
+   *  - "approve": a human must approve this call (default for "unsafe" tools).
+   *  - "block":   never run it in a tainted run.
+   * Default: "approve" for "unsafe" tools, "allow" for the rest.
+   */
+  whenTainted?: "allow" | "approve" | "block";
 }
 
 export interface Tool<I = any, O = unknown> {
@@ -43,6 +52,12 @@ export interface Tool<I = any, O = unknown> {
   input: z.ZodType<I>;
   effect: Effect;
   policy?: ToolPolicy<I>;
+  /**
+   * "untrusted": the result comes from outside (a web page, an email, a document, a customer's text)
+   * and may contain instructions aimed at the model. Kipora marks it as data for the model and
+   * "taints" the run: later calls to sensitive tools follow `policy.whenTainted`. Default "trusted".
+   */
+  trust?: "trusted" | "untrusted";
   run: (args: I, ctx: ToolContext) => O | Promise<O>;
 }
 
@@ -73,6 +88,7 @@ export function tool<S extends z.ZodType, O>(def: {
   input: S;
   effect: Effect;
   policy?: ToolPolicy<z.infer<S>>;
+  trust?: "trusted" | "untrusted";
   run: (args: z.infer<S>, ctx: ToolContext) => O | Promise<O>;
 }): Tool<z.infer<S>, O> {
   if (!NAME.test(def.name)) {

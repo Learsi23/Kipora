@@ -18,6 +18,11 @@ export interface AgentDef {
   budget?: Budget;
   /** "local-only": data never goes to a cloud model. */
   privacy?: Privacy;
+  /**
+   * The input comes from someone you don't control (a public chat, an incoming email).
+   * The run starts tainted: see `Tool.trust` and `ToolPolicy.whenTainted`.
+   */
+  untrustedInput?: boolean;
 }
 
 export function agent(def: AgentDef): AgentDef {

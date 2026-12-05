@@ -6,7 +6,8 @@
  *
  * Variables (.env): KIPORA_API_KEYS (obligatoria), KIPORA_API_PORT, KIPORA_MODEL, ANTHROPIC_API_KEY,
  * KIPORA_PG_URL (Postgres en lugar de SQLite), KIPORA_WEBHOOK_URL y KIPORA_WEBHOOK_FORMAT ("json" o "slack"),
- * KIPORA_PUBLIC_URL (para que el aviso incluya el enlace para decidir).
+ * KIPORA_PUBLIC_URL (para que el aviso incluya el enlace para decidir),
+ * KIPORA_WEB_HOSTS (dominios que el agente puede leer, separados por comas: "midominio.com,*.midominio.com").
  */
 import { Kipora, consoleNotifier, webhookNotifier, type Notifier } from "@kipora/core";
 import { anthropic, openaiCompatible, router, type ModelProvider } from "@kipora/models";
@@ -38,7 +39,10 @@ const kipora = new Kipora({
   store,
   providers,
   notifiers,
-  agents: [crearAgenteSoporte(router({ tiers, timeoutMs: 120_000 }), { aprobarEmails: true })],
+  agents: [crearAgenteSoporte(router({ tiers, timeoutMs: 120_000 }), {
+    aprobarEmails: true,
+    dominiosWeb: process.env.KIPORA_WEB_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean),
+  })],
 });
 
 const port = Number(process.env.KIPORA_API_PORT ?? 4320);

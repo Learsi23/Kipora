@@ -12,6 +12,8 @@ export interface ApprovalRequest {
   /** Arguments the model wants to use (already redacted, like in the ledger). */
   args: unknown;
   requestedAt: string;
+  /** Set when approval is needed because the run read untrusted content: where it came from. */
+  taintedBy?: string;
   /** Link to decide, if the notifier knows the API's public URL. */
   decideUrl?: string;
 }
@@ -28,6 +30,7 @@ export function consoleNotifier(): Notifier {
     name: "console",
     async approvalRequested(req) {
       console.log(`[kipora] Approval needed: run ${req.runId} wants "${req.tool}" ${JSON.stringify(req.args)}` +
+        (req.taintedBy ? ` (after reading untrusted content from "${req.taintedBy}")` : "") +
         (req.decideUrl ? ` → ${req.decideUrl}` : ""));
     },
   };
@@ -59,6 +62,7 @@ export function webhookNotifier(opts: WebhookNotifierOptions): Notifier {
       const body = format === "slack"
         ? { text: `:raised_hand: *Approval needed* · agent \`${req.agent}\` wants to run \`${req.tool}\`\n` +
             "```" + JSON.stringify(req.args, null, 2) + "```\n" +
+            (req.taintedBy ? `:warning: The run read untrusted content from \`${req.taintedBy}\` first.\n` : "") +
             `Run \`${req.runId}\` · step \`${req.stepKey}\`` + (full.decideUrl ? `\nDecide: POST ${full.decideUrl}` : "") }
         : full;
       const res = await fetch(opts.url, {
