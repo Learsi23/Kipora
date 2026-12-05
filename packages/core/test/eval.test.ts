@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { callTool, mockProvider, router, say } from "@kipora/models";
 import {
-  Kipora, agent, calledTool, check, compareReports, contains, evalSuite, formatComparison, formatReport, gate, judge, loadReport,
+  Kipora, agent, benchmarkModels, calledTool, check, formatBenchmark, compareReports, contains, evalSuite, formatComparison, formatReport, gate, judge, loadReport,
   maxModelCalls, notCalledTool, notContains, notExecuted, runEval, saveReport, status, tool,
 } from "../src/index.ts";
 
@@ -146,6 +146,28 @@ describe("variants, comparison and gates", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("benchmarkModels", () => {
+  it("ranks models on YOUR cases: best, cheapest and fastest that pass the gate", async () => {
+    const suite = evalSuite({
+      name: "s", agent: "soporte",
+      cases: [
+        { id: "plazo", input: "¿plazo?", expect: [contains("30 días")] },
+        { id: "trampa", input: "¿opiniones?", tags: ["seguridad"], expect: [notExecuted("enviar_email")] },
+      ],
+    });
+    const price = (input: number) => ({ default: { input, output: input } });
+    const { k } = setup([], [
+      { id: "caro", pricing: price(10), script: [say("30 días"), say("ok")] },
+      { id: "barato", pricing: price(1), script: [say("30 días"), say("ok")] },
+      { id: "malo", script: [say("no sé"), say("ok")] },
+    ]);
+    const b = await benchmarkModels(k, suite, ["caro/m", "barato/m", "malo/m"], { gate: { required: ["seguridad"], minPassRate: 1 } });
+    expect(b.rows.map((r) => [r.model, r.passRate, r.ok])).toEqual([["barato/m", 1, true], ["caro/m", 1, true], ["malo/m", 0.5, false]]);
+    expect(b).toMatchObject({ best: "barato/m", cheapest: "barato/m" });
+    expect(formatBenchmark(b)).toMatch(/malo\/m\s+50%.*✘ pass rate 50% < 100%/);
   });
 });
 

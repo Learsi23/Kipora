@@ -8,7 +8,7 @@ export { workflow, parseDuration, StepError, SignalError, type WorkflowDef, type
 export { knowledgeBase, searchTool, rememberTool, chunkText, normalize, type KnowledgeBase, type KnowledgeBaseOptions, type KnowledgeDoc, type KnowledgeHit, type SearchOptions, type SearchToolOptions, type RememberToolOptions } from "./knowledge.ts";
 export {
   evalSuite, runEval, traceTools, contains, notContains, matches, status, calledTool, notCalledTool, notExecuted, maxCostUsd, maxLatencyMs, maxModelCalls, check, judge,
-  compareReports, gate, saveReport, loadReport, formatReport, formatComparison,
+  compareReports, gate, saveReport, loadReport, formatReport, formatComparison, benchmarkModels, formatBenchmark,
   type EvalCase, type EvalSuite, type EvalVariant, type EvalContext, type Scorer, type ScoreResult, type ScoreRecord, type ToolTrace,
-  type EvalRunRecord, type EvalCaseReport, type EvalSummary, type EvalReport, type RunEvalOptions, type JudgeOptions, type EvalComparison, type GateOptions,
+  type EvalRunRecord, type EvalCaseReport, type EvalSummary, type EvalReport, type RunEvalOptions, type JudgeOptions, type EvalComparison, type GateOptions, type BenchmarkRow, type BenchmarkResult, type BenchmarkOptions,
 } from "./eval.ts";

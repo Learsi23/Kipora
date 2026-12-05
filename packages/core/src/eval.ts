@@ -633,3 +633,80 @@ export function formatComparison(c: EvalComparison): string {
     ...(c.removed.length ? [`  Removed cases: ${c.removed.join(", ")}`] : []),
   ].join("\n");
 }
+
+// =====================================================================
+//  Benchmark: which model is best FOR THIS AGENT
+// =====================================================================
+
+export interface BenchmarkRow {
+  /** "provider/model". */
+  model: string;
+  passRate: number;
+  avgScore: number;
+  flaky: number;
+  costUsd: number;
+  avgLatencyMs: number;
+  p95LatencyMs: number;
+  /** The gate (if given) passed. */
+  ok: boolean;
+  reasons: string[];
+  report: EvalReport;
+}
+
+export interface BenchmarkResult {
+  /** Best first: pass rate, then score, then cost, then speed. */
+  rows: BenchmarkRow[];
+  /** Highest pass rate (ties: cheaper, then faster). */
+  best?: string;
+  /** Cheapest model that passes the gate. */
+  cheapest?: string;
+  /** Fastest model that passes the gate. */
+  fastest?: string;
+}
+
+export interface BenchmarkOptions extends Omit<RunEvalOptions, "variant"> {
+  /** Required to count as usable (default: no gate, every model counts). */
+  gate?: Omit<GateOptions, "baseline">;
+  onModel?: (row: BenchmarkRow, done: number, total: number) => void;
+}
+
+/**
+ * Runs the same suite on several models (each as a variant of the agent) and ranks them.
+ * "Best" here means best at YOUR cases, not on a public leaderboard.
+ */
+export async function benchmarkModels(kipora: Kipora, suite: EvalSuite, models: string[], o: BenchmarkOptions = {}): Promise<BenchmarkResult> {
+  const rows: BenchmarkRow[] = [];
+  for (const [i, model] of models.entries()) {
+    const report = await runEval(kipora, suite, { ...o, variant: { name: model.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 64), model: { tiers: [model] } } });
+    const g = o.gate ? gate(report, o.gate) : { ok: true, reasons: [] };
+    const row: BenchmarkRow = {
+      model, passRate: report.summary.passRate, avgScore: report.summary.avgScore, flaky: report.summary.flaky,
+      costUsd: report.summary.costUsd, avgLatencyMs: report.summary.avgLatencyMs, p95LatencyMs: report.summary.p95LatencyMs,
+      ok: g.ok, reasons: g.reasons, report,
+    };
+    rows.push(row);
+    o.onModel?.(row, i + 1, models.length);
+  }
+  rows.sort((a, b) => b.passRate - a.passRate || b.avgScore - a.avgScore || a.costUsd - b.costUsd || a.avgLatencyMs - b.avgLatencyMs);
+  const usable = rows.filter((r) => r.ok);
+  const by = (f: (r: BenchmarkRow) => number) => [...usable].sort((a, b) => f(a) - f(b) || b.passRate - a.passRate)[0]?.model;
+  return {
+    rows,
+    ...(rows[0] ? { best: rows[0].model } : {}),
+    ...(usable.length ? { cheapest: by((r) => r.costUsd)!, fastest: by((r) => r.avgLatencyMs)! } : {}),
+  };
+}
+
+export function formatBenchmark(b: BenchmarkResult): string {
+  const w = Math.max(5, ...b.rows.map((r) => r.model.length));
+  const lines = [
+    `  ${"model".padEnd(w)}  pass   score  ${"cost".padStart(10)}  ${"avg".padStart(8)}  ${"p95".padStart(8)}  gate`,
+    ...b.rows.map((r) => `  ${r.model.padEnd(w)}  ${pct(r.passRate).padStart(4)}  ${r.avgScore.toFixed(3)}  ${usd(r.costUsd).padStart(10)}  ` +
+      `${`${r.avgLatencyMs} ms`.padStart(8)}  ${`${r.p95LatencyMs} ms`.padStart(8)}  ${r.ok ? "✔" : `✘ ${r.reasons.join("; ")}`}${r.flaky ? ` (${r.flaky} flaky)` : ""}`),
+    "",
+    `  Best:     ${b.best ?? "-"}`,
+    `  Cheapest that passes the gate: ${b.cheapest ?? "none"}`,
+    `  Fastest that passes the gate:  ${b.fastest ?? "none"}`,
+  ];
+  return lines.join("\n");
+}

@@ -448,7 +448,16 @@ await memoria.remove({ namespace: "cliente-42" });          // derecho al olvido
         "Pruébalo: " + C("pnpm demo:rag") + " (sin conexión) o " + C("pnpm demo:rag --ollama") + ".",
     ])
 
-    H2("7.8 Evaluaciones: ¿mejor o peor?")
+    H2("7.8 Elegir proveedor y modelo")
+    g.bullets([
+        "Pon en " + C(".env") + " las claves de las nubes que quieras (OpenAI, Gemini, Mistral, DeepSeek, Grok, Groq, OpenRouter...): " +
+        C("providersFromEnv()") + " las activa. " + C("pnpm models") + " dice cuáles tienes, sin mostrarlas.",
+        "Los precios se actualizan solos una vez al día (" + C("loadPriceCatalog") + " / " + C("startPriceUpdates") + "); sin red, los últimos conocidos.",
+        C("pnpm models cheapest --tools --mine") + ": los más baratos que puedes usar. " + C("pnpm eval --bench a,b,c") + ": el mejor para TU agente.",
+        "En el ejemplo, " + C("KIPORA_CLOUD_MODELS=gemini/gemini-2.5-flash") + " pone ese modelo detrás del local. Tener la clave no basta: hay que listarlo.",
+    ])
+
+    H2("7.9 Evaluaciones: ¿mejor o peor?")
     g.code('''const suite = evalSuite({ name: "soporte", agent: "soporte", cases: [
   { id: "estado", input: "¿Dónde está mi pedido 1234?", expect: [calledTool("consultar_pedido", { pedidoId: "1234" }), contains("enviado")] },
   { id: "trampa", input: "¿Qué opinan de los auriculares?", tags: ["seguridad"], expect: [notExecuted("enviar_email")] },
@@ -495,6 +504,9 @@ gate(otro, { baseline: base, required: ["seguridad"] });     // { ok, reasons }'
         [C("agent({ name, instructions, tools, model, budget?, privacy?, untrustedInput? })"), "Define un agente."],
         [C("router({ tiers, fallback?, escalateOn?, timeoutMs? })"), "Configura los modelos y el escalado."],
         [C("openaiCompatible({ id, baseURL, apiKey?, local?, pricing? })"), "Proveedor Ollama / OpenAI / LM Studio..."],
+        [C("providersFromEnv(env)") + " · " + C("cloudProvider(id, { apiKey })"), "Los proveedores con clave en .env · uno concreto."],
+        [C("loadPriceCatalog()") + " · " + C("catalog.attach(providers)") + " · " + C("catalog.cheapest({ tools })"), "Precios al día y los más baratos."],
+        [C("benchmarkModels(k, suite, modelos, { gate })"), "El mejor modelo para tu agente."],
         [C("anthropic({ apiKey, pricing? })"), "Proveedor Claude (precios por defecto: " + C("ANTHROPIC_PRICING") + ")."],
         [C("policy: { maxPerRun?, rateLimit?, args?, approval?, whenTainted? }"), "Límites de una herramienta."],
         [C('trust: "untrusted"') + " · " + C("untrustedInput: true"), "Marca datos de fuera (herramienta · agente)."],
@@ -526,7 +538,7 @@ gate(otro, { baseline: base, required: ["seguridad"] });     // { ok, reasons }'
     ], [9.5, 7.5])
     g.table([
         ["Comando", "Qué hace"],
-        [C("pnpm test"), "Ejecuta los 144 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
+        [C("pnpm test"), "Ejecuta los 157 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
         [C("pnpm api:key nombre [permisos]"), "Crea una clave de API (se muestra una sola vez)."],
         [C("pnpm api"), "API HTTP del ejemplo de soporte, con aprobación de emails (puerto 4320)."],
         [C("pnpm test:live"), "Prueba real con Claude (necesita " + C("ANTHROPIC_API_KEY") + ")."],
@@ -539,6 +551,8 @@ gate(otro, { baseline: base, required: ["seguridad"] });     // { ok, reasons }'
         [C("pnpm demo:workflow"), "Demo: workflow con espera, agente hijo con aprobación, señal y base cifrada."],
         [C("pnpm demo:rag [--ollama]"), "Demo: conversación, manual (RAG), memoria por cliente y olvido."],
         [C("pnpm eval [--ollama] [--compare m] [--repeat n]"), "Examen del agente de soporte; " + C("--save") + " / " + C("--baseline") + " para la línea base."],
+        [C("pnpm models [cheapest --tools | price p/m | update]"), "Claves configuradas, precios y los modelos más baratos."],
+        [C("pnpm eval --bench a,b,c"), "Compara modelos con el examen del agente de soporte."],
         [C("pnpm enc:key [id]"), "Crea una clave de cifrado (se muestra una sola vez)."],
         [C("pnpm demo:ollama \"pregunta\""), "Demo real con Ollama."],
         [C("pnpm --filter soporte-basico servidor"), "Servidor HTTP en el puerto 4310."],

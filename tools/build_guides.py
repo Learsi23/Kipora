@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import guia_construccion, guia_fase2, guia_fase2_parte2, guia_fase2_parte3, guia_fase3_parte1, guia_fase3_parte2, guia_uso
+import guia_construccion, guia_fase2, guia_fase2_parte2, guia_fase2_parte3, guia_fase3_parte1, guia_fase3_parte2, guia_fase3_parte3, guia_uso
 
 root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 guia_construccion.build(root, root / "docs" / "Kipora_Fase1_Guia_Construccion.pdf")
@@ -13,4 +13,5 @@ guia_fase2_parte2.build(root, root / "docs" / "Kipora_Fase2_Parte2_Guia_Construc
 guia_fase2_parte3.build(root, root / "docs" / "Kipora_Fase2_Parte3_Guia_Construccion.pdf")
 guia_fase3_parte1.build(root, root / "docs" / "Kipora_Fase3_Parte1_Guia_Construccion.pdf")
 guia_fase3_parte2.build(root, root / "docs" / "Kipora_Fase3_Parte2_Guia_Construccion.pdf")
+guia_fase3_parte3.build(root, root / "docs" / "Kipora_Fase3_Parte3_Guia_Construccion.pdf")
 guia_uso.build(root, root / "docs" / "Kipora_Guia_de_Uso.pdf")

@@ -4,7 +4,9 @@ AI agent framework with a **durable, auditable ledger**.
 
 - **Ledger**: every step of every run is recorded in order, hash-chained and append-only.
 - **Durability**: after a crash, `resume()` continues without repeating model calls or unsafe actions.
-- **Model router**: local first (Ollama), cloud (Claude) as fallback; retries, timeouts, costs and `privacy: "local-only"`.
+- **Any provider**: OpenAI, Anthropic, Gemini, Mistral, DeepSeek, xAI, Groq, Cerebras, Together, Fireworks, OpenRouter, Perplexity, Cohere, Moonshot, Qwen (DashScope), Ollama and LM Studio. `providersFromEnv()` turns on each one whose key the customer put in `.env`.
+- **Prices that update themselves**: daily from LiteLLM's price list and OpenRouter's catalog (validated, cached in `.kipora/`, offline fallback to a shipped snapshot); `pnpm models cheapest --tools`; `benchmarkModels` finds the best model for your own eval suite.
+- **Model router**: local first (Ollama), cloud as fallback; retries, timeouts, costs and `privacy: "local-only"`.
 - **Safety**: Zod validation, per-tool policies (`maxPerRun`, `args`, `rateLimit` such as `"10/hour"`), budgets, loop detection and secret redaction.
 - **Human approval**: `policy: { approval: true }` (or a rule) pauses the run until a person approves or denies; denials reach the model with the reviewer's note. Notifiers: console and webhook (JSON or Slack).
 - **HTTP API** (`@kipora/server`, Hono): API keys stored as SHA-256 hashes, scopes (`runs:read`, `runs:write`, `approvals:decide`), secure headers and body limits.
@@ -21,13 +23,15 @@ AI agent framework with a **durable, auditable ledger**.
 
 ```powershell
 pnpm install
-pnpm test            # 144 tests, no network or API spend (Postgres tests are skipped if the database is not running)
+pnpm test            # 157 tests, no network or API spend (Postgres tests are skipped if the database is not running)
 pnpm test:live       # real Claude call; needs ANTHROPIC_API_KEY in .env (costs a fraction of a cent)
 pnpm build           # compiles every package to packages/*/dist (tsc -b)
 pnpm demo            # offline demo
 pnpm demo:ollama     # real demo (needs: ollama pull qwen2.5:14b)
 pnpm demo:inyeccion  # offline demo: a review hides an instruction; Kipora stops the email
 pnpm demo:workflow   # offline demo: sleep, child agent with approval, signal, encrypted store
+pnpm models          # which provider keys are set (never shown), prices, `cheapest --tools`, `price gemini/gemini-2.5-flash`
+pnpm eval --bench local/qwen2.5:14b,local/llama3.1:8b   # the best model for the support agent
 pnpm eval            # offline eval of the support agent vs a careless variant (--ollama, --compare llama3.1:8b, --repeat 3, --save/--baseline)
 pnpm demo:rag        # offline demo: threads, a manual (RAG), per-customer memory, forgetting (--ollama for real)
 pnpm enc:key k1      # creates an encryption key for KIPORA_ENCRYPTION_KEYS (shown once)
@@ -66,6 +70,7 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 - [docs/Kipora_Fase2_Parte3_Guia_Construccion.pdf](docs/Kipora_Fase2_Parte3_Guia_Construccion.pdf): Phase 2, part 3: durable workflows, encryption at rest and the cost panel.
 - [docs/Kipora_Fase3_Parte1_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte1_Guia_Construccion.pdf): Phase 3, part 1: conversation threads, knowledge bases (RAG) and long-term memory.
 - [docs/Kipora_Fase3_Parte2_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte2_Guia_Construccion.pdf): Phase 3, part 2: evals (scorers, LLM judge, variants, comparison and gates).
+- [docs/Kipora_Fase3_Parte3_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte3_Guia_Construccion.pdf): Phase 3, part 3: every popular cloud provider, prices that update themselves, cheapest and best model.
 - [docs/Kipora_Guia_de_Uso.pdf](docs/Kipora_Guia_de_Uso.pdf): what it is for, how and where to use it.
 - Rebuild the PDFs: `pnpm guides` (needs Python with `reportlab`).
 
@@ -76,7 +81,7 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 | `@kipora/ledger` | Events, hash chain, redaction, `Store` and `VectorStore` interfaces, `MemoryStore`, `MemoryVectorStore`, `encryptedStore`, `encryptedVectorStore` |
 | `@kipora/store-sqlite` | SQLite `Store` (`node:sqlite`) with append-only triggers; `SqliteVectorStore` |
 | `@kipora/store-postgres` | Postgres `Store`: triggers + grants, advisory lock per run, `migrate()`; `PostgresVectorStore` |
-| `@kipora/models` | Anthropic (thinking blocks preserved, refusals handled, `ANTHROPIC_PRICING`) and OpenAI-compatible (Ollama) adapters, router, mock; embedders (`openaiEmbedder`, `mockEmbedder`) |
+| `@kipora/models` | Anthropic (thinking blocks preserved, refusals handled, `ANTHROPIC_PRICING`) and OpenAI-compatible (Ollama) adapters, router, mock; embedders; provider catalog (`providersFromEnv`, `cloudProvider`) and price catalog (`loadPriceCatalog`, `startPriceUpdates`), `pnpm models` |
 | `@kipora/core` | `Kipora`, `agent()`, `tool()`, approvals (`decide`, `pendingApprovals`), notifiers, tainting, `safeFetch`, `webFetchTool`, `workflow()` and scheduler, `knowledgeBase()`, `searchTool`, `rememberTool`, evals (`runEval`, scorers, `judge`, `gate`) |
 | `@kipora/server` | Authenticated HTTP API (Hono): runs, workflows, signals, approvals, costs, web panel; `pnpm api:key` |
 

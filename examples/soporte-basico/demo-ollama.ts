@@ -1,30 +1,25 @@
 /**
  * Demo REAL con un modelo local en Ollama (gratis, los datos no salen de tu PC).
- * Si defines ANTHROPIC_API_KEY, Kipora usará Claude como segundo nivel si lo local falla.
+ * Con KIPORA_CLOUD_MODELS (p. ej. "gemini/gemini-2.5-flash") y su clave, usará ese modelo de la nube si lo local falla.
  *
  *   ollama pull qwen2.5:14b        (una sola vez)
  *   pnpm demo:ollama
  *   pnpm demo:ollama "¿Cómo va mi pedido 5678?"
  *
- * Variables opcionales (se leen de .env): KIPORA_MODEL (por defecto qwen2.5:14b), ANTHROPIC_API_KEY,
- * KIPORA_CLOUD_MODEL y KIPORA_PG_URL (si existe, el ledger se guarda en Postgres en lugar de SQLite).
+ * Variables opcionales (se leen de .env): KIPORA_MODEL (por defecto qwen2.5:14b), KIPORA_CLOUD_MODELS y las claves
+ * de cada proveedor (ver modelos.ts), y KIPORA_PG_URL (si existe, el ledger se guarda en Postgres en lugar de SQLite).
  */
 import { Kipora } from "@kipora/core";
-import { anthropic, openaiCompatible, router, type ModelProvider } from "@kipora/models";
+import { loadPriceCatalog, router } from "@kipora/models";
 import { sqliteStore } from "@kipora/store-sqlite";
 import { postgresStore } from "@kipora/store-postgres";
 import { crearAgenteSoporte } from "./agente.ts";
+import { configurarModelos } from "./modelos.ts";
 import { mostrar } from "./mostrar.ts";
 
-const modeloLocal = process.env.KIPORA_MODEL ?? "qwen2.5:14b";
-const providers: ModelProvider[] = [openaiCompatible({ id: "local", baseURL: "http://localhost:11434/v1" })];
-const tiers = [`local/${modeloLocal}`];
-
-if (process.env.ANTHROPIC_API_KEY) {
-  // Los precios vienen de ANTHROPIC_PRICING (USD por millón de tokens); compruébalos en la web de Anthropic.
-  providers.push(anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }));
-  tiers.push(`anthropic/${process.env.KIPORA_CLOUD_MODEL ?? "claude-haiku-5-5"}`);
-}
+const { providers, tiers } = configurarModelos();
+// Precios al día de los modelos de la nube (caché diaria; sin red, los últimos conocidos).
+(await loadPriceCatalog({ onWarning: (m) => console.warn(m) })).attach(providers);
 
 // Con KIPORA_PG_URL: Postgres (docker compose). Si no: SQLite en examples/soporte-basico/kipora.db
 const store = process.env.KIPORA_PG_URL ? postgresStore(process.env.KIPORA_PG_URL) : sqliteStore("kipora.db");

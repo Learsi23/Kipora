@@ -226,8 +226,9 @@ Puerta: ✘ NO publicar: regressions: estado-enviado, saludo''')
         ["Parte", "Contenido", "Estado"],
         ["1", "Conversaciones · bases de conocimiento (RAG) · memoria por cliente", "<b>Hecho</b>"],
         ["2", "Evaluaciones: casos, comprobaciones, juez, comparar y la puerta", "<b>Hecho</b> (esta guía)"],
-        ["3", "Depurador «viaje en el tiempo» y replay sobre el ledger", "Siguiente"],
-        ["4", "MCP, sandbox de código, firma del ledger e interfaz web completa", "Pendiente"],
+        ["3", "Todos los proveedores de la nube · precios al día · el más barato y el mejor", "<b>Hecho</b> (parte 3)"],
+        ["4", "Depurador «viaje en el tiempo» y replay sobre el ledger", "Siguiente"],
+        ["5", "MCP, sandbox de código, firma del ledger e interfaz web completa", "Pendiente"],
     ], [1.3, 11.7, 4.0])
 
     g.build(out, "Kipora · Fase 3 · Parte 2", "Evaluaciones de agentes")

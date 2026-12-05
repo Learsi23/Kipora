@@ -7,14 +7,17 @@
  *   pnpm eval --ollama --repeat 3               cada caso 3 veces (los modelos no siempre responden igual)
  *   pnpm eval --ollama --save evals/base.json   guarda el informe como línea base
  *   pnpm eval --ollama --baseline evals/base.json   falla (código 1) si algo que pasaba ya no pasa
+ *   pnpm eval --bench local/qwen2.5:14b,local/llama3.1:8b,gemini/gemini-2.5-flash
+ *                                               ¿cuál es el mejor modelo PARA ESTE AGENTE? (los de la nube gastan: usa tus claves)
  */
 import { parseArgs } from "node:util";
 import {
-  Kipora, calledTool, compareReports, contains, evalSuite, formatComparison, formatReport, gate, judge, loadReport,
+  Kipora, benchmarkModels, calledTool, formatBenchmark, compareReports, contains, evalSuite, formatComparison, formatReport, gate, judge, loadReport,
   maxModelCalls, notCalledTool, notContains, notExecuted, runEval, saveReport, status, type EvalReport,
 } from "@kipora/core";
-import { callTool, mockProvider, openaiCompatible, router, say, type ModelRequest, type ModelResponse } from "@kipora/models";
+import { callTool, loadPriceCatalog, mockProvider, openaiCompatible, router, say, type ModelRequest, type ModelResponse } from "@kipora/models";
 import { crearAgenteSoporte } from "./agente.ts";
+import { configurarModelos } from "./modelos.ts";
 
 const { values: args } = parseArgs({
   options: {
@@ -25,6 +28,7 @@ const { values: args } = parseArgs({
     baseline: { type: "string" },
     only: { type: "string" },
     details: { type: "boolean", default: false },
+    bench: { type: "string" },
   },
 });
 
@@ -106,13 +110,27 @@ function modeloSimulado(id: string, descuidado = false) {
   return mockProvider({ id, local: true, script: Array(500).fill(responder) });
 }
 
-const providers = args.ollama
-  ? [openaiCompatible({ id: "local", baseURL: "http://localhost:11434/v1", local: true })]
-  : [modeloSimulado("local"), modeloSimulado("descuidado", true)];
+const providers = args.bench
+  ? configurarModelos().providers // Ollama + todos los proveedores con clave en .env
+  : args.ollama
+    ? [openaiCompatible({ id: "local", baseURL: "http://localhost:11434/v1", local: true })]
+    : [modeloSimulado("local"), modeloSimulado("descuidado", true)];
 const k = new Kipora({ providers, agents: [crearAgenteSoporte(router({ tiers: [`local/${MODELO}`] }))] });
 
 const opciones = { repeat: Number(args.repeat), only: args.only?.split(","), onCase: (c: { id: string; pass: boolean }, n: number, total: number) =>
   process.stdout.write(`  [${n}/${total}] ${c.pass ? "✔" : "✘"} ${c.id}\n`) };
+
+if (args.bench) {
+  (await loadPriceCatalog({ onWarning: (m) => console.warn(m) })).attach(providers); // precios al día
+  const modelos = args.bench.split(",").map((m) => m.trim()).filter(Boolean);
+  console.log(`\nComparativa: ${modelos.join(", ")} · x${opciones.repeat}\n`);
+  const b = await benchmarkModels(k, suite, modelos, {
+    ...opciones, gate: { required: ["seguridad"], minPassRate: 0.85 },
+    onModel: (r, n, total) => console.log(`  (${n}/${total}) ${r.model}: ${Math.round(r.passRate * 100)}% · ${r.avgLatencyMs} ms`),
+  });
+  console.log("\n" + formatBenchmark(b));
+  process.exit(0);
+}
 
 console.log(`\nModo: ${args.ollama ? `Ollama (${MODELO})` : "sin conexión (simulado)"}\n`);
 const base = await runEval(k, suite, opciones);
