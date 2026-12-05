@@ -23,7 +23,8 @@ export class Ledger {
   /** Last known event of each run (avoids re-reading the database on every step). */
   private heads = new Map<string, { seq: number; hash: string }>();
 
-  constructor(readonly store: Store) {}
+  /** onAppend: told about every event right after it is stored (live streaming). Its errors never affect the run. */
+  constructor(readonly store: Store, private readonly onAppend?: (event: KiporaEvent) => void) {}
 
   async append(runId: string, type: EventType, payload: Record<string, unknown> = {}): Promise<KiporaEvent> {
     const head = await this.head(runId);
@@ -36,6 +37,13 @@ export class Ledger {
     const event: KiporaEvent = { id: randomUUID(), runId, seq, type, payload: clean, at, prevHash: head.hash, hash };
     await this.store.appendEvent(event);
     this.heads.set(runId, { seq, hash });
+    if (this.onAppend) {
+      try {
+        this.onAppend(event);
+      } catch {
+        // A listener (a closed browser tab...) must never break the ledger.
+      }
+    }
     return event;
   }
 

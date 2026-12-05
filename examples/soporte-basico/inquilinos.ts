@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import type { TenantConfig } from "@kipora/core";
 import { openaiCompatible, providersFromEnv } from "@kipora/models";
+import { ollamaUrl } from "./modelos.ts";
 
 interface Inquilino {
   maxUsdPerDay?: number;
@@ -46,7 +47,7 @@ export function configurarInquilinos(env = process.env): { tenants?: TenantConfi
       // Con claves propias: el modelo local más SUS proveedores. Nunca se mezclan con las claves de .env.
       providers: (id) => {
         const keys = datos[id]?.keys;
-        return keys ? [openaiCompatible({ id: "local", baseURL: "http://localhost:11434/v1" }), ...providersFromEnv(keys, { local: [] })] : undefined;
+        return keys ? [openaiCompatible({ id: "local", baseURL: ollamaUrl() }), ...providersFromEnv(keys, { local: [] })] : undefined;
       },
     },
   };

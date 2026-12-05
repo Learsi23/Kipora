@@ -1,10 +1,15 @@
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
+import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import { ApprovalError, ForkError, QuotaError, RunLockedError, SignalError, type Kipora } from "@kipora/core";
+import { ApprovalError, ForkError, QuotaError, RunLockedError, SignalError, type Kipora, type MetricsCollector, type RunResult, type StreamChunk } from "@kipora/core";
 import { findApiKey, type ApiKey, type Scope } from "./auth.ts";
+import { ChannelAuthError, DEFAULT_TEXTS, type Channel } from "./channels.ts";
 import { PANEL_CSP, PANEL_CSS, PANEL_HTML, PANEL_JS } from "./panel.ts";
+import { RateLimiter, parseLimit } from "./ratelimit.ts";
+import { WIDGET_JS } from "./widget.ts";
 
 export interface ApiOptions {
   kipora: Kipora;
@@ -13,9 +18,24 @@ export interface ApiOptions {
   maxBodyBytes?: number;
   /** Where unexpected errors are reported. Default: console.error. */
   onError?: (err: unknown) => void;
+  /**
+   * Behind a reverse proxy (Caddy, nginx): take the visitor's IP from X-Forwarded-For. Only turn it on if the proxy
+   * sets that header itself; otherwise anyone can fake it. Default false.
+   */
+  trustProxy?: boolean;
+  /** Public chat widget: messages allowed per visitor (IP) and widget key. Default ["10/minute", "200/day"]. */
+  widgetLimits?: string[];
+  /** Requests allowed per API key (a key's own rateLimit wins). Default ["600/minute"]. false: no limit. */
+  rateLimit?: string[] | false;
+  /** Serve GET /metrics (scope metrics:read) and count HTTP requests in it. */
+  metrics?: MetricsCollector;
+  /** While true, GET /ready answers 503 so the load balancer stops sending traffic (set by startServer on shutdown). */
+  draining?: () => boolean;
+  /** Telegram, WhatsApp, Slack, email...: POST /channels/<id> (see channels.ts). */
+  channels?: Channel[];
 }
 
-type Env = { Variables: { apiKey: ApiKey } };
+type Env = { Variables: { apiKey: ApiKey }; Bindings: { incoming?: { socket?: { remoteAddress?: string } } } };
 
 // `agent` is the name of an agent OR a workflow (`workflow` is accepted as an alias).
 const id = z.string().regex(/^[A-Za-z0-9_.@:-]{1,200}$/, "letters, digits and _ . @ : - (max 200)");
@@ -27,6 +47,11 @@ const runBody = z.object({
 })
   .refine((b) => b.input !== undefined, { message: "input is required", path: ["input"] })
   .refine((b) => !!(b.agent ?? b.workflow), { message: "agent (or workflow) is required", path: ["agent"] });
+const widgetBody = z.object({
+  message: z.string().trim().min(1).max(2000),
+  thread: z.string().max(200).optional(),
+  agent: z.string().max(64).optional(),
+});
 const signalBody = z.object({ data: z.unknown().optional() });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/, "use YYYY-MM-DD or an ISO date");
 const costQuery = z.object({
@@ -63,13 +88,39 @@ export function createApi(opts: ApiOptions): Hono<Env> {
   const { kipora } = opts;
   const app = new Hono<Env>();
 
-  app.use("*", secureHeaders());
+  // The widget is loaded by OTHER web sites: it needs other headers (CORS, cross-origin resources).
+  const strict = secureHeaders();
+  const widgetHeaders = secureHeaders({ crossOriginResourcePolicy: "cross-origin", crossOriginOpenerPolicy: false });
+  app.use("*", (c, next) => (c.req.path === "/widget.js" || c.req.path === "/widget/chat" ? widgetHeaders(c, next) : strict(c, next)));
   app.use("*", bodyLimit({
     maxSize: opts.maxBodyBytes ?? 1024 * 1024,
     onError: (c) => c.json({ error: "payload_too_large", message: "Request body is too large" }, 413),
   }));
 
+  // HTTP metrics: the route pattern ("/runs/:id"), never the real path (ids would make endless series).
+  if (opts.metrics) {
+    const m = opts.metrics;
+    app.use("*", async (c, next) => {
+      const start = performance.now();
+      try {
+        await next();
+      } finally {
+        m.recordHttp(c.req.method, c.req.routePath || "unmatched", c.res.status, (performance.now() - start) / 1000);
+      }
+    });
+  }
+
+  // Liveness: the process answers. Readiness: it can also reach its database, and it is not shutting down.
   app.get("/health", (c) => c.json({ ok: true }));
+  app.get("/ready", async (c) => {
+    if (opts.draining?.()) return c.json({ ok: false, reason: "shutting down" }, 503);
+    try {
+      await kipora.store.getRun("_ready_probe");
+      return c.json({ ok: true });
+    } catch {
+      return c.json({ ok: false, reason: "database unreachable" }, 503);
+    }
+  });
 
   // ---------- web panel (public files, no data: the page asks for an API key) ----------
   const asset = (body: string, type: string) => (c: Context) => {
@@ -81,6 +132,33 @@ export function createApi(opts: ApiOptions): Hono<Env> {
   app.get("/panel/app.css", asset(PANEL_CSS, "text/css"));
   app.get("/panel/app.js", asset(PANEL_JS, "text/javascript"));
 
+  // ---------- public chat widget (the script is public; chatting needs a widget key) ----------
+  app.get("/widget.js", (c) => {
+    c.header("Cache-Control", "public, max-age=300");
+    return c.body(WIDGET_JS, 200, { "Content-Type": "text/javascript; charset=utf-8" });
+  });
+  const widgetOrigins = new Set(opts.keys.flatMap((k) => (k.scopes.includes("widget") ? k.origins ?? [] : [])));
+  const cors = (c: Context, origin: string) => {
+    c.header("Access-Control-Allow-Origin", origin);
+    c.header("Vary", "Origin");
+  };
+  // The browser asks first (preflight) without the key: answer for any origin that some widget key allows.
+  app.options("/widget/chat", (c) => {
+    const origin = c.req.header("origin") ?? "";
+    if (!widgetOrigins.has(origin)) return c.body(null, 403);
+    cors(c, origin);
+    c.header("Access-Control-Allow-Methods", "POST");
+    c.header("Access-Control-Allow-Headers", "authorization, content-type");
+    c.header("Access-Control-Max-Age", "600");
+    return c.body(null, 204);
+  });
+
+  mountChannels(app, opts);
+
+  const defaultLimiter = new RateLimiter((opts.rateLimit || ["600/minute"]).map(parseLimit));
+  const keyLimiters = new Map(opts.keys.filter((k) => k.rateLimit).map((k) => [k.name, new RateLimiter([parseLimit(k.rateLimit!)])]));
+  const limiterFor = (k: ApiKey) => keyLimiters.get(k.name) ?? defaultLimiter;
+
   app.use("*", async (c, next) => {
     const header = c.req.header("authorization") ?? "";
     const match = /^Bearer\s+(\S+)$/i.exec(header);
@@ -90,6 +168,14 @@ export function createApi(opts: ApiOptions): Hono<Env> {
       throw new HttpError(401, "Missing or invalid API key");
     }
     c.set("apiKey", key);
+    // Per-key limit (widget keys have their own, per visitor).
+    if (opts.rateLimit !== false && !key.scopes.includes("widget")) {
+      const wait = limiterFor(key).take(key.name);
+      if (wait) {
+        c.header("Retry-After", String(wait));
+        throw new HttpError(429, "Too many requests for this API key: slow down");
+      }
+    }
     await next();
   });
 
@@ -112,11 +198,31 @@ export function createApi(opts: ApiOptions): Hono<Env> {
     return run;
   };
 
+  /** The agent/workflow a run request names, checked against what exists and what this key may run. */
+  const runnable = (c: Context<Env>, name: string) => {
+    if (!kipora.agentNames().includes(name) && !kipora.workflowNames().includes(name)) throw new HttpError(404, `Agent or workflow "${name}" not found`);
+    const allowed = c.get("apiKey").agents;
+    if (allowed && !allowed.includes(name)) throw new HttpError(403, `This API key cannot run "${name}"`);
+    return name;
+  };
+
+  // ---------- metrics (Prometheus) ----------
+  if (opts.metrics) {
+    const m = opts.metrics;
+    app.get("/metrics", need("metrics:read"), (c) => c.body(m.render(), 200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" }));
+  }
+
+  // ---------- agents ----------
+  app.get("/agents", need("runs:read"), (c) => {
+    const allowed = c.get("apiKey").agents;
+    const keep = (n: string) => !allowed || allowed.includes(n);
+    return c.json({ agents: kipora.agentNames().filter(keep), workflows: kipora.workflowNames().filter(keep) });
+  });
+
   // ---------- runs ----------
   app.post("/runs", need("runs:write"), async (c) => {
     const body = await parse(c, runBody);
-    const name = (body.agent ?? body.workflow)!;
-    if (!kipora.agentNames().includes(name) && !kipora.workflowNames().includes(name)) throw new HttpError(404, `Agent or workflow "${name}" not found`);
+    const name = runnable(c, (body.agent ?? body.workflow)!);
     try {
       const tenantId = scopeTenant(c, body.tenantId);
       return c.json(await kipora.run(name, body.input, { threadId: body.threadId, resourceId: body.resourceId, ...(tenantId ? { tenantId } : {}) }), 201);
@@ -124,6 +230,17 @@ export function createApi(opts: ApiOptions): Hono<Env> {
       if (err instanceof z.ZodError) throw new HttpError(400, issues(err)); // workflow input schema
       throw err;
     }
+  });
+
+  // The same, answered as Server-Sent Events while it runs: "text" (the answer as it is written), "event" (each
+  // ledger event), and at the end "done" (the same JSON POST /runs returns) or "error" ({ error, message }).
+  app.post("/runs/stream", need("runs:write"), async (c) => {
+    const body = await parse(c, runBody);
+    const name = runnable(c, (body.agent ?? body.workflow)!);
+    const tenantId = scopeTenant(c, body.tenantId);
+    return sseRun(c, (stream) => kipora.run(name, body.input, {
+      threadId: body.threadId, resourceId: body.resourceId, ...(tenantId ? { tenantId } : {}), stream,
+    }), (chunk) => ({ event: chunk.type, data: chunk }), (r) => r, opts.onError);
   });
 
   app.get("/runs", need("runs:read"), async (c) => {
@@ -217,10 +334,54 @@ export function createApi(opts: ApiOptions): Hono<Env> {
     }
   });
 
+  // ---------- public chat widget ----------
+  const widgetLimiter = new RateLimiter((opts.widgetLimits ?? ["10/minute", "200/day"]).map(parseLimit));
+  // The conversation id is chosen by the server and signed with the key's hash: a visitor cannot jump into another thread.
+  const signThread = (k: ApiKey, id: string) => createHmac("sha256", k.hash).update(`widget-thread:${id}`).digest("base64url").slice(0, 22);
+  const threadOf = (k: ApiKey, token?: string) => {
+    if (token) {
+      const [id, sig] = token.split(".");
+      const good = id && sig && /^[0-9a-f-]{36}$/.test(id) ? signThread(k, id) : "";
+      if (good && sig!.length === good.length && timingSafeEqual(Buffer.from(sig!), Buffer.from(good))) return { id: id!, token };
+    }
+    const id = randomUUID();
+    return { id, token: `${id}.${signThread(k, id)}` };
+  };
+  app.post("/widget/chat", need("widget"), async (c) => {
+    const key = c.get("apiKey");
+    const origin = c.req.header("origin") ?? "";
+    if (!key.origins?.includes(origin)) throw new HttpError(403, "This widget key is not allowed on this web site");
+    cors(c, origin);
+    const body = await parse(c, widgetBody);
+    const agentName = body.agent ?? key.agents![0]!;
+    if (!key.agents!.includes(agentName)) throw new HttpError(403, `This widget key cannot chat with "${agentName}"`);
+    const wait = widgetLimiter.take(`${key.name}|${clientIp(c, opts.trustProxy)}`);
+    if (wait) {
+      c.header("Retry-After", String(wait));
+      throw new HttpError(429, "Too many messages: try again in a moment");
+    }
+    const thread = threadOf(key, body.thread);
+    return sseRun(c, (stream) => kipora.run(runnable(c, agentName), body.message, {
+      threadId: `w_${thread.id}`, ...(key.tenant ? { tenantId: key.tenant } : {}), stream,
+    }), (chunk) => (chunk.type === "text" ? { event: "text", data: { stepKey: chunk.stepKey, delta: chunk.delta } }
+      // A visitor sees that the agent is working, never what its tools do or receive.
+      : chunk.event === "tool.called" ? { event: "busy", data: {} } : undefined),
+    (r) => ({
+      thread: thread.token, status: r.status,
+      text: r.status === "completed" && typeof r.output === "string" ? r.output
+        : r.status === "paused" ? "Una persona del equipo revisará tu petición y te responderá."
+        : "Ahora mismo no puedo responder. Inténtalo de nuevo en unos minutos.",
+    }), opts.onError);
+  });
+
   // ---------- errors ----------
   app.notFound((c) => c.json({ error: "not_found", message: "Route not found" }, 404));
   app.onError((err, c) => {
-    if (err instanceof HttpError) return c.json({ error: codeFor(err.status), message: err.message }, err.status);
+    if (err instanceof HttpError) {
+      // 429 from the widget limiter is "too many requests", not a tenant quota.
+      const error = err.status === 429 && /^Too many/.test(err.message) ? "rate_limited" : codeFor(err.status);
+      return c.json({ error, message: err.message }, err.status);
+    }
     if (err instanceof RunLockedError) return c.json({ error: "conflict", message: err.message }, 409);
     if (err instanceof ApprovalError || err instanceof SignalError) return c.json({ error: "conflict", message: err.message }, 409);
     if (err instanceof ForkError) return c.json({ error: "bad_request", message: err.message }, 400);
@@ -230,6 +391,167 @@ export function createApi(opts: ApiOptions): Hono<Env> {
   });
 
   return app;
+}
+
+/** Visitor IP: the socket's, or the first X-Forwarded-For entry behind a trusted proxy. */
+const CHANNEL_THREAD = "channel:";
+const b64 = (s: string) => Buffer.from(s).toString("base64url");
+
+/**
+ * Channel webhooks. They have no API key: each platform proves itself with its own signature. The answer to the
+ * platform is immediate; the agent runs afterwards, and its answer (or "waiting for a person", or "it failed") is sent
+ * when the run gets there, also if that happens later, after a human approval.
+ */
+function mountChannels(app: Hono<Env>, opts: ApiOptions): void {
+  const { kipora } = opts;
+  const report = opts.onError ?? console.error;
+  const channels = new Map<string, Channel>();
+  for (const ch of opts.channels ?? []) {
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(ch.id)) throw new Error(`Channel id "${ch.id}": letters, digits, - and _`);
+    if (channels.has(ch.id)) throw new Error(`Two channels with id "${ch.id}"`);
+    if (!kipora.agentNames().includes(ch.agent) && !kipora.workflowNames().includes(ch.agent)) throw new Error(`Channel "${ch.id}": agent "${ch.agent}" does not exist`);
+    if (kipora.agentNames().includes(ch.agent) && !kipora.agentDef(ch.agent).untrustedInput) {
+      console.warn(`Channel "${ch.id}": the agent "${ch.agent}" does not have untrustedInput: true. Anyone can write to it: consider turning it on.`);
+    }
+    channels.set(ch.id, ch);
+  }
+  if (!channels.size) return;
+
+  const limiters = new Map([...channels.values()].map((ch) => [ch.id, new RateLimiter((ch.limits ?? ["20/minute", "300/day"]).map(parseLimit))]));
+  // Platforms retry a webhook they think failed: the same message id is handled once.
+  const seen = new Set<string>();
+  const firstTime = (key: string) => {
+    if (seen.has(key)) return false;
+    if (seen.size >= 20_000) seen.delete(seen.values().next().value!);
+    seen.add(key);
+    return true;
+  };
+  const text = (ch: Channel, k: keyof typeof DEFAULT_TEXTS) => ch.texts?.[k] ?? DEFAULT_TEXTS[k];
+  const deliver = (ch: Channel, conversation: string, body: string) => {
+    ch.send(conversation, body).catch((err) => report(new Error(`Channel "${ch.id}": could not send the answer: ${err instanceof Error ? err.message : err}`)));
+  };
+
+  // Answers go out when the run reaches them: now, or after an approval hours later.
+  kipora.observe((e) => {
+    if (e.type !== "run.completed" && e.type !== "run.failed" && e.type !== "run.paused") return;
+    if (e.type === "run.paused" && !["approval_required", "waiting_child"].includes(String(e.payload.reason))) return;
+    void (async () => {
+      const run = await kipora.getRun(e.runId);
+      const t = run?.threadId;
+      if (!t?.startsWith(CHANNEL_THREAD)) return;
+      const [, id, conv] = t.split(":");
+      const ch = channels.get(id!);
+      if (!ch || !conv) return;
+      const to = Buffer.from(conv, "base64url").toString();
+      if (e.type === "run.completed") {
+        // From the event: the run record is updated just after it.
+        const out = e.payload.output;
+        const body = typeof out === "string" ? out : JSON.stringify(out);
+        if (body?.trim()) deliver(ch, to, body);
+      } else {
+        deliver(ch, to, text(ch, e.type === "run.failed" ? "failed" : "waiting"));
+      }
+    })().catch(report);
+  });
+
+  const handle = async (c: Context<Env>) => {
+    const ch = channels.get(c.req.param("id") ?? "");
+    if (!ch) throw new HttpError(404, "Channel not found");
+    if (c.req.method === "GET") {
+      const res = ch.verify?.(new URL(c.req.url));
+      if (!res) throw new HttpError(404, "Nothing here");
+      return res;
+    }
+    const raw = await c.req.text();
+    let got;
+    try {
+      got = await ch.receive(raw, c.req.raw.headers);
+    } catch (err) {
+      if (err instanceof ChannelAuthError) throw new HttpError(401, "Invalid signature");
+      if (err instanceof SyntaxError) throw new HttpError(400, "Invalid JSON");
+      throw err;
+    }
+    for (const u of got.unsupported ?? []) {
+      if (firstTime(`${ch.id}|${u.id}`)) deliver(ch, u.conversation, text(ch, "notText"));
+    }
+    for (const m of got.messages) {
+      if (!firstTime(`${ch.id}|${m.id}`)) continue;
+      if (ch.allow && !ch.allow(m.from)) continue;
+      const threadId = `${CHANNEL_THREAD}${ch.id}:${b64(m.conversation)}`;
+      if (threadId.length > 200) continue;
+      if (limiters.get(ch.id)!.take(m.from)) {
+        deliver(ch, m.conversation, text(ch, "limited"));
+        continue;
+      }
+      const resourceId = `${ch.id}:${m.from.replace(/[^A-Za-z0-9_.@-]/g, "_")}`.slice(0, 200);
+      kipora.run(ch.agent, m.text.slice(0, 4000), { threadId, resourceId, ...(ch.tenant ? { tenantId: ch.tenant } : {}) })
+        .catch((err) => {
+          report(err);
+          deliver(ch, m.conversation, text(ch, "failed"));
+        });
+    }
+    return got.response;
+  };
+  app.get("/channels/:id", handle);
+  app.post("/channels/:id", handle);
+}
+
+function clientIp(c: Context<Env>, trustProxy?: boolean): string {
+  if (trustProxy) {
+    const fwd = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+    if (fwd) return fwd;
+  }
+  return c.env?.incoming?.socket?.remoteAddress ?? "unknown";
+}
+
+/**
+ * Runs something that reports StreamChunks and answers as Server-Sent Events. `map` decides what each chunk becomes
+ * (undefined = not sent), `done` the final message. A comment every 15 s keeps proxies from closing the connection.
+ * If the client goes away the run goes on: it is durable, and its result is in the ledger.
+ */
+function sseRun(
+  c: Context<Env>,
+  start: (stream: (chunk: StreamChunk) => void) => Promise<RunResult>,
+  map: (chunk: StreamChunk) => { event: string; data: unknown } | undefined,
+  done: (r: RunResult) => unknown,
+  onError: (err: unknown) => void = console.error,
+) {
+  c.header("Cache-Control", "no-cache");
+  c.header("X-Accel-Buffering", "no"); // nginx: do not buffer the stream
+  return streamSSE(c, async (sse) => {
+    let open = true;
+    sse.onAbort(() => {
+      open = false;
+    });
+    // Chunks arrive synchronously; writes are chained so they keep their order.
+    let chain = Promise.resolve();
+    const send = (event: string, data: unknown) => {
+      if (!open) return;
+      chain = chain.then(() => sse.writeSSE({ event, data: JSON.stringify(data) })).catch(() => {
+        open = false;
+      });
+    };
+    const ping = setInterval(() => {
+      if (open) chain = chain.then(() => sse.write(": ping\n\n")).then(() => {}, () => {});
+    }, 15_000);
+    try {
+      const result = await start((chunk) => {
+        const m = map(chunk);
+        if (m) send(m.event, m.data);
+      });
+      send("done", done(result));
+    } catch (err) {
+      const [error, message] = err instanceof QuotaError ? ["quota_exceeded", err.message]
+        : err instanceof RunLockedError ? ["conflict", err.message]
+        : err instanceof z.ZodError ? ["bad_request", issues(err)]
+        : ["internal", "Internal error"];
+      if (error === "internal") onError(err);
+      send("error", { error, message });
+    } finally {
+      clearInterval(ping);
+      await chain;
+    }
+  });
 }
 
 async function parse<T>(c: Context, schema: z.ZodType<T>, optional = false): Promise<T> {

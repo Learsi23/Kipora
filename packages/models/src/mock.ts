@@ -23,11 +23,15 @@ export function mockProvider(opts: {
     calls,
     async generate(req) {
       // Store a copy: the engine keeps appending messages to the same array afterwards.
-      const { signal: _signal, ...rest } = req;
+      const { signal: _signal, onText: _onText, ...rest } = req;
       calls.push(structuredClone(rest));
       const step = opts.script[calls.length - 1];
       if (!step) throw new ProviderError(`mock ${opts.id}: no more scripted responses`, opts.id, 500, false);
-      if (typeof step === "function") return step(req);
+      if (typeof step === "function") {
+        const r = await step(req);
+        if (req.onText && r.text) req.onText(r.text);
+        return r;
+      }
       if ("throw" in step) {
         if (step.throw === "timeout") {
           // Wait until the router aborts the call.
@@ -35,6 +39,8 @@ export function mockProvider(opts: {
         }
         throw new ProviderError(`mock ${opts.id}: provider down`, opts.id, 503);
       }
+      // Streaming: the text arrives in a few pieces, like a real model.
+      if (req.onText && step.text) for (const piece of step.text.match(/\S+\s*|\s+/g) ?? []) req.onText(piece);
       return step;
     },
   };

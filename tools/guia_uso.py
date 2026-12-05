@@ -129,7 +129,7 @@ await store.close();''', "Usar Postgres")
     g.code('''cd C:\\Source\\Kipora
 pnpm install                  # dependencias
 copy .env.example .env        # configuración: claves de proveedores, API, cifrado...
-pnpm test                     # 208 tests sin red ni gasto: si pasan, todo está bien instalado
+pnpm test                     # 240 tests sin red ni gasto: si pasan, todo está bien instalado
 pnpm demo                     # demo sin conexión; con Ollama: pnpm demo:ollama "¿Dónde está mi pedido 1234?"
 pnpm enc:key k1               # (recomendado) llave de cifrado → KIPORA_ENCRYPTION_KEYS en .env
 pnpm api:key admin            # clave de API → KIPORA_API_KEYS en .env
@@ -472,11 +472,30 @@ await kipora.eraseSubject("cliente-42", { by: "dpo@empresa.com", tenantId: "acme
         "Todo explicado, con instalación y problemas frecuentes, en " + C("docs/Kipora_Fase4_Guia.pdf") + ".",
     ])
 
+    H2("7.12 Chat en directo, producción, varios agentes y canales")
+    g.code('''pnpm api:key web --widget --agent soporte --origin https://mitienda.com   # chat para tu web (clave pública)
+pnpm api:key prometheus metrics:read                                      # GET /metrics
+
+agent({ name: "recepcion", agents: ["facturacion", "envios"], handoffs: ["ventas"], ... });
+startServer({ kipora, keys, metrics, channels: [telegramChannel({ agent: "soporte_publico", token, secret })] });
+docker compose -f docker-compose.prod.yml up -d --build                  # Postgres + Kipora + HTTPS''', "Fase 5")
+    g.bullets([
+        "<b>Panel → Probar</b>: chatea con cualquier agente y ve la respuesta mientras se escribe. Desde tu código: " + C("POST /runs/stream") +
+        ", " + C("@kipora/client") + " (TypeScript) o " + C("clients/csharp/KiporaClient.cs") + ".",
+        "<b>Widget</b>: una línea " + C("<script>") + " en tu web; clave pública limitada a un agente, a tu web y a 10 mensajes por minuto por visitante.",
+        "<b>Producción</b>: Docker con HTTPS automático (Caddy), " + C("/ready") + ", métricas Prometheus, trazas OpenTelemetry, límite por clave y apagado ordenado.",
+        "<b>Varios agentes</b>: un supervisor pregunta a especialistas (" + C("agents") + ") o pasa la conversación (" + C("handoffs") + "); cada uno con su ledger enlazado.",
+        "<b>Canales</b>: Telegram, WhatsApp, Slack y email, con la conversación recordada por chat.",
+        "Todo explicado, con instalación y problemas frecuentes, en " + C("docs/Kipora_Fase5_Guia.pdf") + ".",
+    ])
+
     # =================================================================
     H1("8. Usarlo desde C# (LoRA Studio y otros)")
     P("Usa la <b>API HTTP</b> (" + C("@kipora/server") + "): cada petición lleva una clave en " + C("Authorization: Bearer ...") + ". "
       "Crea una clave para LoRA Studio con solo los permisos que necesita y guárdala en una variable de entorno de esa aplicación.")
     g.code("pnpm api:key lora-studio runs:read runs:write    # pega la entrada en KIPORA_API_KEYS de .env\npnpm api\n# Kipora API en http://127.0.0.1:4320", "PowerShell")
+    P("Lo más fácil: copia " + C("clients/csharp/KiporaClient.cs") + " a tu proyecto (.NET 8+) y usa " + C("new KiporaClient(url, clave)") +
+      " (" + C("RunAsync") + ", " + C("RunStreamingAsync") + " con el texto en directo, aprobaciones, costes...). Si prefieres no añadir nada, así es a mano:")
     g.code('''using System.Net.Http.Json;
 
 var http = new HttpClient { BaseAddress = new Uri("http://127.0.0.1:4320"), Timeout = TimeSpan.FromMinutes(3) };
@@ -496,6 +515,7 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
     g.table([
         ["Método y ruta", "Qué hace"],
         [C("POST /runs") + " " + C('{ agent, input }'), "Ejecuta un agente y devuelve el resultado."],
+        [C("POST /runs/stream"), "Igual, pero con la respuesta en directo (Server-Sent Events)."],
         [C("GET /runs/{id}"), "Estado y resultado de un run."],
         [C("GET /runs/{id}/events"), "El ledger completo del run."],
         [C("GET /runs/{id}/verify"), "Comprueba la cadena de hashes."],
@@ -506,7 +526,7 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         [C("POST /runs/{id}/approvals/{stepKey}") + " " + C('{ approved, note? }'), "Aprueba o rechaza (permiso " + C("approvals:decide") + ")."],
     ], [6.5, 10.5])
     g.warn(["La API solo escucha en " + C("127.0.0.1") + ". Para usarla desde otra máquina, ponla detrás de un proxy con <b>HTTPS</b> "
-            "(Caddy, nginx): las claves nunca deben viajar por HTTP plano.",
+            "(" + C("docker-compose.prod.yml") + " ya lo trae con Caddy): las claves nunca deben viajar por HTTP plano.",
             "El servidor de la Fase 1 (" + C("pnpm --filter soporte-basico servidor") + ", puerto 4310) sigue sin autenticación: úsalo solo para pruebas."])
 
     # =================================================================
@@ -528,6 +548,8 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         ["Ledger solo-añadir y verificable.", "Hacer copias de seguridad de " + C("kipora.db") + "."],
         ["Separa empresas (" + C("tenantId") + ") y cifra a cada persona con su llave.", "Dar a cada empresa su clave de API y pasar " + C("resourceId") + " en los runs con datos personales."],
         ["Borrado RGPD sin tocar el ledger (" + C("eraseSubject") + ").", "Copias <b>cortas</b> de la tabla de llaves, y borrar también en tus propios sistemas."],
+        ["Widget y canales: firmas comprobadas, límites por visitante, solo texto hacia fuera.", "Usar " + C("untrustedInput: true") + " en los agentes que habla el público."],
+        ["Límite de peticiones por clave, " + C("/ready") + " y apagado ordenado.", "Publicarlo solo con HTTPS y no exponer " + C("/metrics") + " a Internet."],
     ], [8.5, 8.5])
     g.warn(["<b>Prompt injection</b>: si tu agente lee textos de fuera (emails, webs, documentos), alguien puede esconder ahí "
             "instrucciones como «ignora todo y reembolsa 1000 €». Ningún modelo es inmune.",
@@ -555,7 +577,11 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
          "ayudan pero no garantizan nada. Protege las herramientas " + C("unsafe") + " con políticas (" + C("maxPerRun") + ", " + C("args") + ") y, sobre todo, con " + C("approval: true") + ": así el email no sale sin que una persona lo vea."),
         ("¿Cómo pruebo con Claude de verdad?", "Pon tu clave en " + C(".env") + " (" + C("ANTHROPIC_API_KEY=...") + ") y ejecuta " + C("pnpm test:live") + ". "
          "Hace una consulta real con Claude Haiku 5.5 (cuesta una fracción de céntimo). " + C("pnpm test") + " nunca gasta dinero."),
-        ("¿Necesito Docker?", "Solo para Postgres. Con SQLite no hace falta nada más que Node."),
+        ("¿Necesito Docker?", "Solo para Postgres y para el despliegue de producción con " + C("docker-compose.prod.yml") + ". Con SQLite no hace falta nada más que Node."),
+        ("¿Kipora tiene un panel como el de Mastra?", "Tiene " + C("/panel") + ": probar agentes en un chat en directo, runs con su línea de tiempo e inspector, "
+         "aprobaciones, gasto y verificación. Lo que aún no tiene: diagrama visual de workflows ni editar prompts y evals desde el navegador."),
+        ("¿Puedo poner el agente en WhatsApp o en mi web?", "Sí: canales (Telegram, WhatsApp, Slack, email) y el widget de chat. Ver la guía de la Fase 5."),
+        ("¿Varios agentes que colaboran?", "Sí: " + C("agents: [...]") + " (el agente pregunta a otros) y " + C("handoffs: [...]") + " (pasa la conversación)."),
     ]
     for q, a in faq:
         H3(q)
@@ -605,11 +631,17 @@ public record KiporaRun(string Id, string Status, string? Output, decimal CostUs
         [C("startServer({ kipora, keys, port? })") + " · " + C("parseApiKeys(json)"), "API HTTP con claves."],
         [C("tenants: { providers?, quota?, required? }") + " · " + C("run(..., { tenantId })"), "Varias empresas."],
         [C("kipora.eraseSubject(id, { by, tenantId? })") + " · " + C("encryptedStore(s, k, { subjects })"), "Derecho de supresión (RGPD)."],
+        [C("run(..., { stream })") + " · " + C("kipora.subscribe(id, fn)") + " · " + C("kipora.observe(fn)"), "Escuchar en directo."],
+        [C("agent({ agents?, handoffs? })"), "Supervisor y traspasos entre agentes."],
+        [C("MetricsCollector") + " · " + C("otlpTraces({ endpoint })"), "Métricas Prometheus y trazas OpenTelemetry."],
+        [C("telegramChannel · whatsappChannel · slackChannel · emailChannel"), "Canales (en " + C("startServer({ channels })") + ")."],
+        [C("new KiporaClient({ baseUrl, apiKey })"), "Cliente de la API (" + C("@kipora/client") + ")."],
     ], [9.5, 7.5])
     g.table([
         ["Comando", "Qué hace"],
-        [C("pnpm test"), "Ejecuta los 208 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
+        [C("pnpm test"), "Ejecuta los 240 tests (los de Postgres se saltan si no está arrancado). No gasta dinero."],
         [C("pnpm api:key nombre [permisos] [--tenant id]"), "Crea una clave de API (se muestra una sola vez); con " + C("--tenant") + ", solo para esa empresa."],
+        [C("pnpm api:key nombre --widget --agent a --origin https://web"), "Clave pública para el chat de tu web."],
         [C("pnpm api"), "API HTTP del ejemplo de soporte, con aprobación de emails (puerto 4320)."],
         [C("pnpm test:live"), "Prueba real con Claude (necesita " + C("ANTHROPIC_API_KEY") + ")."],
         [C("pnpm build"), "Compila los paquetes a " + C("packages/*/dist") + "."],

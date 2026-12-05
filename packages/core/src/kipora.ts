@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { z } from "zod";
 import {
   Ledger, MemoryStore, exportBundle, parsePublicKeys, verifySignatures,
   type EventType, type KiporaEvent, type RunBundle, type RunRecord, type RunStatus, type SignatureCheck, type Signer, type Store, type VerifyResult,
@@ -6,7 +7,7 @@ import {
 import { CallError, ModelRouter, ProviderError, type Candidate, type Message, type ModelProvider, type ModelResponse, type RouterConfig, type ToolCall } from "@kipora/models";
 import { buildTimeline, type Timeline } from "./timeline.ts";
 import { subjectSpace } from "./knowledge.ts";
-import type { AgentDef } from "./agent.ts";
+import { delegatesOf, type AgentDef, type Delegate } from "./agent.ts";
 import { parseRateLimit, toToolSpec, type Tool } from "./tool.ts";
 import type { ApprovalRequest, Notifier } from "./notify.ts";
 import { SignalError, StepInterrupted, WaitSignal, createContext, workflowState, type WaitInfo, type WorkflowDef } from "./workflow.ts";
@@ -29,6 +30,11 @@ export interface KiporaOptions {
   verifyKeys?: string;
   /** Several customer companies on one Kipora (Phase 4): their own model keys and daily limits. */
   tenants?: TenantConfig;
+  /**
+   * Told about every ledger event of every run, as it is written: metrics, traces, your own alerts.
+   * See MetricsCollector and otlpTraces(). An observer that throws is ignored.
+   */
+  observers?: Array<(event: KiporaEvent) => void>;
 }
 
 export interface TenantConfig {
@@ -104,7 +110,25 @@ export interface RunResult {
   tenantId?: string;
 }
 
+/**
+ * What a run tells you while it works (kipora.run(..., { stream }) or kipora.subscribe(runId, fn)):
+ *  - "text":  a piece of the model's answer as it is written (stepKey says which model call; a retried or
+ *             escalated call starts its text again, so show the latest stepKey's text);
+ *  - "event": an event was added to the ledger (tool called, approval requested, run completed...).
+ */
+export type StreamChunk =
+  | { type: "text"; runId: string; stepKey: string; delta: string }
+  | { type: "event"; runId: string; seq: number; event: EventType; at: string; data: Record<string, unknown> };
+
+/** Payload fields not sent in "event" chunks: big, and already part of the text or the final result. */
+const HEAVY_FIELDS = new Set(["response", "history", "recalled", "messages", "_salt"]);
+
 export interface RunOptions {
+  /**
+   * Live progress of this run: text as the model writes it, and each ledger event. Errors thrown by the
+   * callback are ignored. The final result is still what run() returns.
+   */
+  stream?: (chunk: StreamChunk) => void;
   /** Conversation id: runs with the same threadId see the previous turns (agent.memory.lastMessages). */
   threadId?: string;
   /** Who the run is for (a customer id...): memories are kept per resourceId, and eraseSubject() forgets them. */
@@ -160,6 +184,21 @@ class PauseSignal {
   ) {}
 }
 
+/** A sub-agent paused (an approval) or is waiting: the parent waits for it, and wakes up when it ends. */
+class ChildWaiting {
+  constructor(readonly agent: string, readonly childRunId: string) {}
+}
+
+/** Most levels of agents asking agents (A asks B, B asks C...): stops A→B→A loops. */
+const MAX_DELEGATION_DEPTH = 4;
+
+/** Extra facts a child agent run starts with (sub-agents and handoffs). */
+interface ChildStart {
+  depth?: number;
+  taintedBy?: string | null;
+  history?: Array<{ role: "user" | "assistant"; content: string }>;
+}
+
 /** Error that ends the run in a controlled way (budget, loop, every model failed...). */
 class RunFailure extends Error {
   constructor(readonly code: string, message: string) {
@@ -211,10 +250,25 @@ export class Kipora {
   private tenants?: TenantConfig;
   private tenantRouters = new Map<string, ModelRouter>();
   private verifyKeys?: ReturnType<typeof parsePublicKeys>;
+  /** Live listeners per run (this process only). */
+  private listeners = new Map<string, Set<(chunk: StreamChunk) => void>>();
+  private observers = new Set<(event: KiporaEvent) => void>();
 
   constructor(opts: KiporaOptions) {
     this.store = opts.store ?? new MemoryStore();
-    this.ledger = new Ledger(this.store);
+    for (const o of opts.observers ?? []) this.observers.add(o);
+    this.ledger = new Ledger(this.store, (e) => {
+      for (const o of this.observers) {
+        try {
+          o(e);
+        } catch {
+          // Telemetry must never break a run.
+        }
+      }
+      if (!this.listeners.has(e.runId)) return;
+      const data = Object.fromEntries(Object.entries(e.payload).filter(([k]) => !HEAVY_FIELDS.has(k)));
+      this.emit(e.runId, { type: "event", runId: e.runId, seq: e.seq, event: e.type, at: e.at, data });
+    });
     this.router = new ModelRouter(opts.providers);
     this.notifiers = opts.notifiers ?? [];
     this.signer = opts.signer;
@@ -231,9 +285,11 @@ export class Kipora {
 
   /** Starts a new run of an agent or a workflow. */
   async run(name: string, input: unknown, opts: RunOptions = {}): Promise<RunResult> {
-    for (const [k, v] of Object.entries(opts)) {
+    for (const k of ["threadId", "resourceId", "tenantId"] as const) {
+      const v = opts[k];
       if (v !== undefined && !ID.test(String(v))) throw new Error(`Invalid ${k} "${v}": letters, digits and _ . @ : - (max 200)`);
     }
+    if (opts.stream !== undefined && typeof opts.stream !== "function") throw new Error("stream must be a function");
     if (opts.tenantId !== undefined && !TENANT.test(opts.tenantId)) throw new Error(`Invalid tenantId "${opts.tenantId}": letters, digits and _ . - (max 64)`);
     if (this.tenants?.required && !opts.tenantId) throw new Error("This Kipora is multi-tenant: run() needs a tenantId");
     if (!this.agents.has(name) && !this.workflows.has(name)) throw new Error(`Agent "${name}" does not exist`);
@@ -242,10 +298,15 @@ export class Kipora {
     if (wf) {
       const parsed = wf.input ? wf.input.parse(input) : input;
       const id = await this.createRunRecord(name, parsed, undefined, opts);
-      return this.withLock(id, async () => {
-        await this.ledger.append(id, "run.started", { workflow: name, input: parsed, ...scopeOf(opts) });
-        return this.executeWorkflow(id, wf, parsed, {});
-      });
+      const stop = opts.stream ? this.subscribe(id, opts.stream) : undefined;
+      try {
+        return await this.withLock(id, async () => {
+          await this.ledger.append(id, "run.started", { workflow: name, input: parsed, ...scopeOf(opts) });
+          return this.executeWorkflow(id, wf, parsed, {});
+        });
+      } finally {
+        stop?.();
+      }
     }
     return this.startAgentRun(name, input, undefined, undefined, opts);
   }
@@ -271,6 +332,36 @@ export class Kipora {
     return r;
   }
 
+  /**
+   * Follows a run live (in this process): text as the model writes it and each new ledger event.
+   * Returns the function that stops listening. For a run started elsewhere, read events() for what happened before.
+   */
+  subscribe(runId: string, fn: (chunk: StreamChunk) => void): () => void {
+    let set = this.listeners.get(runId);
+    if (!set) this.listeners.set(runId, (set = new Set()));
+    set.add(fn);
+    return () => {
+      set!.delete(fn);
+      if (!set!.size && this.listeners.get(runId) === set) this.listeners.delete(runId);
+    };
+  }
+
+  /** Adds an observer of every ledger event (like KiporaOptions.observers). Returns the function that removes it. */
+  observe(fn: (event: KiporaEvent) => void): () => void {
+    this.observers.add(fn);
+    return () => this.observers.delete(fn);
+  }
+
+  private emit(runId: string, chunk: StreamChunk): void {
+    for (const fn of this.listeners.get(runId) ?? []) {
+      try {
+        fn(chunk);
+      } catch {
+        // A listener's problem is not the run's problem.
+      }
+    }
+  }
+
   /** Reloads a tenant's providers next time (after its keys changed). */
   refreshTenant(tenantId: string): void {
     this.tenantRouters.delete(tenantId);
@@ -293,20 +384,28 @@ export class Kipora {
 
   private async startAgentRun(
     agentName: string, input: unknown, id?: string, parent?: { runId: string; step: string }, opts: RunOptions = {},
+    child: ChildStart = {},
   ): Promise<RunResult> {
     const agent = this.getAgent(agentName);
     // Memory is read BEFORE the run exists (so this run is not its own history) and recorded in run.started:
     // a replay sees exactly the same history and recalled passages.
     const memory = await this.loadMemory(agent, input, opts);
+    if (child.history?.length) memory.history = child.history;
     const runId = await this.createRunRecord(agentName, input, id, opts);
-    return this.withLock(runId, async () => {
-      await this.ledger.append(runId, "run.started", {
-        agent: agentName, input, privacy: agent.privacy ?? "any", ...(parent ? { parent } : {}),
-        ...(opts.threadId ? { threadId: opts.threadId } : {}), ...scopeOf(opts),
-        ...memory,
+    const stop = opts.stream ? this.subscribe(runId, opts.stream) : undefined;
+    try {
+      return await this.withLock(runId, async () => {
+        await this.ledger.append(runId, "run.started", {
+          agent: agentName, input, privacy: agent.privacy ?? "any", ...(parent ? { parent } : {}),
+          ...(opts.threadId ? { threadId: opts.threadId } : {}), ...scopeOf(opts),
+          ...(child.depth ? { depth: child.depth } : {}), ...(child.taintedBy ? { taintedBy: child.taintedBy } : {}),
+          ...memory,
+        });
+        return this.execute(runId, agent, input, {});
       });
-      return this.execute(runId, agent, input, {});
-    });
+    } finally {
+      stop?.();
+    }
   }
 
   /** Previous turns of the thread and passages recalled from the agent's knowledge base. */
@@ -700,17 +799,24 @@ export class Kipora {
     }
     const escalateOn = agent.model.escalateOn ?? ["error", "timeout", "invalid_output"];
     const tools = new Map((agent.tools ?? []).map((t) => [t.name, t] as const));
+    // A child of a tainted run starts tainted: the task it got was written after reading untrusted content.
+    const inherited = typeof started.taintedBy === "string" ? started.taintedBy : null;
+    const handoffs = new Map<string, Delegate>();
+    for (const d of delegatesOf(agent)) {
+      tools.set(d.tool, this.delegateTool(runId, d, input, history, Number(started.depth ?? 0), meta, () => taintedBy));
+      if (d.kind === "handoff") handoffs.set(d.tool, d);
+    }
     const toolSpecs = [...tools.values()].map(toToolSpec);
     const maxSteps = agent.budget?.maxSteps ?? 10;
     const maxTokens = agent.budget?.maxTokensPerCall ?? 4096;
 
     const inputText = typeof input === "string" ? input : JSON.stringify(input);
-    const userText = (t: string) => (agent.untrustedInput ? wrapUntrusted("input", t) : t);
+    const userText = (t: string) => (agent.untrustedInput || inherited ? wrapUntrusted("input", t) : t);
     const messages: Message[] = [
       ...history.map((m): Message => m.role === "user" ? { role: "user", content: userText(m.content) } : { role: "assistant", content: m.content }),
       { role: "user", content: userText(inputText) },
     ];
-    const usesUntrusted = agent.untrustedInput || recalledUntrusted || [...tools.values()].some((t) => t.trust === "untrusted");
+    const usesUntrusted = agent.untrustedInput || !!inherited || recalledUntrusted || [...tools.values()].some((t) => t.trust === "untrusted");
     let system = usesUntrusted ? `${agent.instructions}\n\n${UNTRUSTED_NOTE}`.trim() : agent.instructions;
     if (recalled?.hits.length) {
       const body = recalled.hits.map((h) => h.text).join("\n---\n");
@@ -718,7 +824,7 @@ export class Kipora {
         (recalledUntrusted ? wrapUntrusted(`memory:${recalled.kb}`, body) : `<context source="${recalled.kb}">\n${body}\n</context>`);
     }
     // Where untrusted content first entered the run (null = clean).
-    let taintedBy: string | null = agent.untrustedInput ? "input" : recalledUntrusted ? `memory:${recalled!.kb}` : null;
+    let taintedBy: string | null = inherited ?? (agent.untrustedInput ? "input" : recalledUntrusted ? `memory:${recalled!.kb}` : null);
     const usesPerTool = new Map<string, number>();
     let lastSignature = "";
     let repeats = 0;
@@ -761,7 +867,7 @@ export class Kipora {
           const replayed = state.done.get(toolKey);
           const outcome = replayed
             ? {
-                content: String(replayed.payload.content), invalid: replayed.payload.invalid === true,
+                content: String(replayed.payload.content), invalid: replayed.payload.invalid === true, ok: replayed.type === "tool.completed",
                 executed: replayed.payload.executed === true, untrusted: replayed.payload.untrusted === true,
               }
             : await this.runTool(runId, toolKey, call, tools, usesPerTool, state, opts, stepTaint, meta);
@@ -771,6 +877,14 @@ export class Kipora {
             role: "tool", toolCallId: call.id, name: call.name,
             content: outcome.untrusted ? wrapUntrusted(call.name, outcome.content) : outcome.content,
           });
+
+          // Handoff done: the other agent's answer is this run's answer.
+          const handoff = handoffs.get(call.name);
+          if (handoff && outcome.ok) {
+            await this.ledger.append(runId, "run.completed", { output: outcome.content, handoff: { agent: handoff.agent, stepKey: toolKey } });
+            await this.store.updateRun(runId, { status: "completed", output: outcome.content, ...totals(state) });
+            return this.toResult((await this.store.getRun(runId))!);
+          }
 
           // If the model keeps getting the arguments wrong, escalate.
           invalidInARow = outcome.invalid ? invalidInARow + 1 : 0;
@@ -784,6 +898,11 @@ export class Kipora {
         }
       }
     } catch (err) {
+      if (err instanceof ChildWaiting) {
+        await this.ledger.append(runId, "run.paused", { reason: "waiting_child", name: err.agent, childRunId: err.childRunId });
+        await this.store.updateRun(runId, { status: "waiting", wakeAt: null, ...totals(state) });
+        return { ...this.toResult((await this.store.getRun(runId))!), wait: { reason: "child", name: err.agent, childRunId: err.childRunId } };
+      }
       if (err instanceof PauseSignal) {
         await this.ledger.append(runId, "run.paused", { reason: err.reason, tool: err.tool, stepKey: err.stepKey });
         await this.store.updateRun(runId, { status: "paused", ...totals(state) });
@@ -834,7 +953,9 @@ export class Kipora {
 
       await this.ledger.append(runId, "model.requested", { stepKey, model: c.ref, tier: state.tier, messages: messages.length });
       try {
-        const r = await router.call(c, { system, messages, tools: toolSpecs, maxTokens }, agent.model.timeoutMs);
+        // Stream the text only when someone is listening (a provider that cannot stream simply ignores onText).
+        const onText = this.listeners.has(runId) ? (delta: string) => this.emit(runId, { type: "text", runId, stepKey, delta }) : undefined;
+        const r = await router.call(c, { system, messages, tools: toolSpecs, maxTokens, ...(onText ? { onText } : {}) }, agent.model.timeoutMs);
         state.costUsd += r.costUsd;
         state.tokensIn += r.response.usage.inputTokens;
         state.tokensOut += r.response.usage.outputTokens;
@@ -892,10 +1013,10 @@ export class Kipora {
   private async runTool(
     runId: string, stepKey: string, call: ToolCall, tools: Map<string, Tool>, usesPerTool: Map<string, number>,
     state: ReplayState, opts: ResumeOptions, taintedBy: string | null, meta: { threadId?: string; resourceId?: string } = {},
-  ): Promise<{ content: string; invalid: boolean; executed: boolean; untrusted: boolean }> {
+  ): Promise<{ content: string; invalid: boolean; executed: boolean; untrusted: boolean; ok: boolean }> {
     const record = async (type: EventType, content: string, extra: Record<string, unknown> = {}) => {
       await this.ledger.append(runId, type, { stepKey, tool: call.name, content, ...extra });
-      return { content, invalid: extra.invalid === true, executed: extra.executed === true, untrusted: extra.untrusted === true };
+      return { content, invalid: extra.invalid === true, executed: extra.executed === true, untrusted: extra.untrusted === true, ok: type === "tool.completed" };
     };
 
     // 1. Does it exist, and is it allowed for this agent?
@@ -977,8 +1098,61 @@ export class Kipora {
       const result = await t.run(args, ctx);
       return record("tool.completed", typeof result === "string" ? result : JSON.stringify(result ?? null), { executed: true, ...mark });
     } catch (err) {
+      // The sub-agent is waiting for a human, or another process holds it: not a tool error.
+      if (err instanceof ChildWaiting || err instanceof RunLockedError) throw err;
       return record("tool.failed", `Error running "${t.name}": ${err instanceof Error ? err.message : String(err)}`, { executed: true, ...mark });
     }
+  }
+
+  /**
+   * The tool behind `agents` and `handoffs`: runs the other agent as a child run. Its id comes from this run and
+   * step, so a retry (crash, resume) finds the same child instead of starting another one.
+   */
+  private delegateTool(
+    parentRunId: string, d: Delegate, parentInput: unknown, history: Array<{ role: "user" | "assistant"; content: string }>,
+    depth: number, meta: { resourceId?: string; tenantId?: string }, taint: () => string | null,
+  ): Tool {
+    const sub = this.agents.get(d.agent);
+    return {
+      name: d.tool,
+      description: d.description,
+      input: d.kind === "agent"
+        ? z.object({ task: z.string().min(1).describe("The complete task for the other agent") })
+        : z.object({ reason: z.string().optional().describe("Why it is that agent's job (for the record)") }),
+      // Repeating it is safe: the same step always finds the same child run.
+      effect: "idempotent",
+      // Its answer is untrusted if that agent can read untrusted content.
+      trust: sub && this.readsUntrusted(sub) ? "untrusted" : "trusted",
+      run: async (args: { task?: string }, ctx) => {
+        if (!this.agents.has(d.agent)) throw new Error(`agent "${d.agent}" does not exist`);
+        if (depth + 1 > MAX_DELEGATION_DEPTH) throw new Error(`too many nested agents (maximum ${MAX_DELEGATION_DEPTH} levels)`);
+        const h = createHash("sha256").update(`${parentRunId}|${ctx.stepKey}`).digest("hex");
+        const childRunId = `run_${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+        const input = d.kind === "agent" ? args.task! : parentInput;
+        const existing = await this.store.getRun(childRunId);
+        // In a handoff the other agent's text IS the answer: send it to whoever is listening to this run.
+        const forward = d.kind === "handoff" && this.listeners.has(parentRunId)
+          ? (c: StreamChunk) => { if (c.type === "text") this.emit(parentRunId, { ...c, stepKey: `${d.agent}/${c.stepKey}` }); }
+          : undefined;
+        const r = !existing
+          ? await this.startAgentRun(d.agent, input, childRunId, { runId: parentRunId, step: ctx.stepKey },
+              { ...(meta.tenantId ? { tenantId: meta.tenantId } : {}), ...(meta.resourceId ? { resourceId: meta.resourceId } : {}), ...(forward ? { stream: forward } : {}) },
+              { depth: depth + 1, taintedBy: taint(), history: d.kind === "handoff" ? history : undefined })
+          : existing.status === "running" ? await this.resumeRun(childRunId) // crashed half-way: continue it
+          : this.toResult(existing);
+        if (r.status === "paused" || r.status === "waiting") throw new ChildWaiting(d.agent, childRunId);
+        if (r.status === "failed") throw new Error(`the agent "${d.agent}" failed: ${r.error ?? "unknown error"}`);
+        return typeof r.output === "string" ? r.output : JSON.stringify(r.output ?? null);
+      },
+    };
+  }
+
+  /** Can this agent (or the agents it uses) read content from outside? */
+  private readsUntrusted(a: AgentDef, seen = new Set<string>()): boolean {
+    if (seen.has(a.name)) return false;
+    seen.add(a.name);
+    if (a.untrustedInput || a.memory?.recall?.kb.trust === "untrusted" || (a.tools ?? []).some((t) => t.trust === "untrusted")) return true;
+    return delegatesOf(a).some((d) => { const s = this.agents.get(d.agent); return !!s && this.readsUntrusted(s, seen); });
   }
 
   // =====================================================================

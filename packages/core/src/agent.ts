@@ -31,6 +31,15 @@ export interface Budget {
   maxTokensPerCall?: number;
 }
 
+/** Another agent this one can use. A plain string is the agent's name. */
+export interface SubAgentRef {
+  agent: string;
+  /** Name of the tool the model sees. Default "ask_<agent>" (agents) or "transfer_to_<agent>" (handoffs). */
+  tool?: string;
+  /** When to use it, for the model. Say what that agent knows or can do. */
+  description?: string;
+}
+
 export interface AgentDef {
   name: string;
   instructions: string;
@@ -46,6 +55,39 @@ export interface AgentDef {
   untrustedInput?: boolean;
   /** Conversation history and automatic recall (Phase 3). */
   memory?: MemoryConfig;
+  /**
+   * Supervisor (Phase 5): agents this one can ask for help, as tools ("ask_facturacion" with { task }).
+   * Each call is a child run with its own ledger, linked to this run; its answer comes back as the tool result.
+   */
+  agents?: Array<string | SubAgentRef>;
+  /**
+   * Handoff (Phase 5): pass the conversation to another agent ("transfer_to_ventas"). That agent gets the
+   * conversation so far, and its answer is the answer of this run. Typical: a receptionist that routes.
+   */
+  handoffs?: Array<string | SubAgentRef>;
+}
+
+export interface Delegate {
+  kind: "agent" | "handoff";
+  agent: string;
+  tool: string;
+  description: string;
+}
+
+/** The tools an agent gets from its `agents` and `handoffs`. */
+export function delegatesOf(def: AgentDef): Delegate[] {
+  const norm = (kind: Delegate["kind"]) => (ref: string | SubAgentRef): Delegate => {
+    const r = typeof ref === "string" ? { agent: ref } : ref;
+    const slug = r.agent.replace(/[^a-zA-Z0-9_-]/g, "_");
+    return {
+      kind, agent: r.agent,
+      tool: r.tool ?? (kind === "agent" ? `ask_${slug}` : `transfer_to_${slug}`).slice(0, 64),
+      description: r.description ?? (kind === "agent"
+        ? `Ask the agent "${r.agent}" to do a task and get its answer. Write the whole task, with every detail it needs: it does not see this conversation.`
+        : `Pass the conversation to the agent "${r.agent}", who will answer the user from here. Use it when the request is that agent's job.`),
+    };
+  };
+  return [...(def.agents ?? []).map(norm("agent")), ...(def.handoffs ?? []).map(norm("handoff"))];
 }
 
 export function agent(def: AgentDef): AgentDef {
@@ -53,6 +95,12 @@ export function agent(def: AgentDef): AgentDef {
   for (const t of def.tools ?? []) {
     if (names.has(t.name)) throw new Error(`Agent "${def.name}" has two tools named "${t.name}"`);
     names.add(t.name);
+  }
+  for (const d of delegatesOf(def)) {
+    if (d.agent === def.name) throw new Error(`Agent "${def.name}" cannot delegate to itself`);
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(d.tool)) throw new Error(`Agent "${def.name}": invalid tool name "${d.tool}"`);
+    if (names.has(d.tool)) throw new Error(`Agent "${def.name}" has two tools named "${d.tool}"`);
+    names.add(d.tool);
   }
   return def;
 }

@@ -9,7 +9,7 @@ AI agent framework with a **durable, auditable ledger**.
 - **Model router**: local first (Ollama), cloud as fallback; retries, timeouts, costs and `privacy: "local-only"`.
 - **Safety**: Zod validation, per-tool policies (`maxPerRun`, `args`, `rateLimit` such as `"10/hour"`), budgets, loop detection and secret redaction.
 - **Human approval**: `policy: { approval: true }` (or a rule) pauses the run until a person approves or denies; denials reach the model with the reviewer's note. Notifiers: console and webhook (JSON or Slack).
-- **HTTP API** (`@kipora/server`, Hono): API keys stored as SHA-256 hashes, scopes (`runs:read`, `runs:write`, `approvals:decide`, `subjects:erase`), secure headers and body limits.
+- **HTTP API** (`@kipora/server`, Hono): API keys stored as SHA-256 hashes, scopes (`runs:read`, `runs:write`, `approvals:decide`, `subjects:erase`, `metrics:read`, `widget`), keys limited to some agents (`--agent`), per-key rate limits (429 + `Retry-After`), secure headers and body limits.
 - **Untrusted data**: tools marked `trust: "untrusted"` (web pages, emails, reviews) taint the run; afterwards `unsafe` tools need approval or are blocked (`policy.whenTainted`), and the content reaches the model wrapped as data.
 - **Anti-SSRF**: `safeFetch` / `webFetchTool` block private, loopback, link-local and cloud-metadata addresses (checked at connect time, against DNS rebinding), re-check every redirect, and enforce timeouts, size limits and `allowHosts`.
 - **Durable workflows**: `workflow()` with `ctx.step` (saved once, retries), `ctx.sleep` (days, survives restarts), `ctx.waitForSignal` (with timeout) and `ctx.agent` (child runs, approvals included); `startScheduler()` wakes them.
@@ -22,14 +22,20 @@ AI agent framework with a **durable, auditable ledger**.
 - **Signed ledger**: with `signer`, every execution ends with an Ed25519 signature over the chain head (`run.signed`), so rewriting history needs a key that is not in the database; `exportRun()` + `pnpm ledger:verify run.json --keys ...` checks a run offline.
 - **Multi-tenant**: `tenantId` on every run; runs, threads, memories, costs and approvals are kept per tenant. Tenant API keys (`pnpm api:key acme-app --tenant acme`) only see their tenant (other tenants' runs answer 404). Daily quotas (`maxUsdPerDay`, `maxRunsPerDay`; 429 at run start, run fails with code `quota` mid-run) and per-tenant provider keys (`tenants.providers`).
 - **GDPR right to erasure on an append-only ledger**: with `encryptedStore(store, keys, { subjects })`, each person's (`resourceId`) data is encrypted with a key of their own (crypto-shredding). The database only stores an opaque `sub_...` reference; `kipora.eraseSubject()` / `DELETE /subjects/:id` (scope `subjects:erase`) deletes the key and the person's memories and records a signed `subject.erased` audit run. Erased events read as `{ _erased: true }`, the hash chain and signatures still verify (salted, so erased content cannot be brute-forced). Key tables: memory, SQLite, Postgres.
-- **Web panel** (`/panel`): spend by day, agent, model or tenant, one-click approvals, runs, and a run inspector (timeline slider, fork from any step, signature badge, export).
+- **Streaming**: model text arrives as it is written (OpenAI-compatible, Ollama and Anthropic, tool calls and thinking blocks rebuilt exactly); `run(..., { stream })`, `kipora.subscribe(runId)` and `POST /runs/stream` (Server-Sent Events) also deliver every ledger event live.
+- **Web chat widget**: `<script src=".../widget.js" data-key="kpw_..." data-agent="soporte">` on any site. Public widget keys are limited to some agents and origins (CORS), per-visitor rate limits, HMAC-signed threads, text-only output, Shadow DOM.
+- **Clients**: `@kipora/client` (TypeScript, no dependencies, streaming) and `clients/csharp/KiporaClient.cs` (.NET 8+, single file, `IAsyncEnumerable` streaming).
+- **Production**: `Dockerfile` and `docker-compose.prod.yml` (Postgres + Kipora + Caddy with automatic HTTPS), `/ready` (database probe, 503 while draining), graceful shutdown on SIGTERM, Prometheus `/metrics` (`MetricsCollector`) and OpenTelemetry traces (`otlpTraces`, OTLP/HTTP JSON, GenAI conventions, no content). `observers` / `kipora.observe()` receive every ledger event.
+- **Multi-agent**: `agent({ agents: [...] })` gives a supervisor `ask_<agent>` tools (each call is a linked child run) and `agent({ handoffs: [...] })` gives `transfer_to_<agent>` (the other agent gets the conversation and its answer is the run's answer). Child approvals make the parent wait; taint is inherited; depth is capped.
+- **Channels**: `telegramChannel`, `whatsappChannel` (Meta Cloud API), `slackChannel` (Events API) and `emailChannel` on `POST /channels/:id`: signatures checked, retries deduplicated, one thread per chat, per-sender limits, answers sent when the run completes (also after an approval).
+- **Web panel** (`/panel`): a live chat to try any agent, spend by day, agent, model or tenant, one-click approvals, runs, and a run inspector (timeline slider, fork from any step, signature badge, export).
 - **Stores**: memory, SQLite (`node:sqlite`) and Postgres (with a per-run lock across processes).
 
 ## Getting started
 
 ```powershell
 pnpm install
-pnpm test            # 208 tests, no network or API spend (Postgres tests are skipped if the database is not running)
+pnpm test            # 240 tests, no network or API spend (Postgres tests are skipped if the database is not running)
 pnpm test:live       # real Claude call; needs ANTHROPIC_API_KEY in .env (costs a fraction of a cent)
 pnpm build           # compiles every package to packages/*/dist (tsc -b)
 pnpm demo            # offline demo
@@ -44,7 +50,15 @@ pnpm enc:key k1      # creates an encryption key for KIPORA_ENCRYPTION_KEYS (sho
 pnpm api:key admin   # creates an API key (shown once); paste the entry into KIPORA_API_KEYS in .env
 pnpm api:key acme-app --tenant acme   # a key that only sees tenant "acme"
 pnpm api:key dpo subjects:erase       # a key that may erase a person's data (GDPR)
+pnpm api:key web --widget --agent soporte --origin https://your-site.com   # public key for the web chat widget
+pnpm api:key prometheus metrics:read  # a key for GET /metrics
 pnpm api             # example support API with email approval on http://127.0.0.1:4320
+```
+
+Production on one server (Postgres + Kipora + Caddy with HTTPS; set `KIPORA_DOMAIN` and the secrets in `.env`):
+
+```powershell
+docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 Postgres (optional, for several processes/servers):
@@ -81,6 +95,7 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 - [docs/Kipora_Fase3_Parte3_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte3_Guia_Construccion.pdf): Phase 3, part 3: every popular cloud provider, prices that update themselves, cheapest and best model.
 - [docs/Kipora_Fase3_Parte4_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte4_Guia_Construccion.pdf): Phase 3, parts 4 and 5: time travel and forks, MCP, code sandbox, ledger signing and the run inspector.
 - [docs/Kipora_Fase4_Guia.pdf](docs/Kipora_Fase4_Guia.pdf): Phase 4 manual: tenants, quotas, per-tenant keys and GDPR erasure (installation, usage, operations, troubleshooting).
+- [docs/Kipora_Fase5_Guia.pdf](docs/Kipora_Fase5_Guia.pdf): Phase 5 manual: streaming chat, widget, clients, Docker and HTTPS, metrics and traces, multi-agent and channels.
 - [docs/Kipora_Guia_de_Uso.pdf](docs/Kipora_Guia_de_Uso.pdf): what it is for, how and where to use it.
 - Rebuild the PDFs: `pnpm guides` (needs Python with `reportlab`).
 
@@ -92,8 +107,10 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 | `@kipora/store-sqlite` | SQLite `Store` (`node:sqlite`) with append-only triggers; `SqliteVectorStore`; `SqliteSubjectKeyStore` |
 | `@kipora/store-postgres` | Postgres `Store`: triggers + grants, advisory lock per run, `migrate()`; `PostgresVectorStore`; `PostgresSubjectKeyStore` |
 | `@kipora/models` | Anthropic (thinking blocks preserved, refusals handled, `ANTHROPIC_PRICING`) and OpenAI-compatible (Ollama) adapters, router, mock; embedders; provider catalog (`providersFromEnv`, `cloudProvider`) and price catalog (`loadPriceCatalog`, `startPriceUpdates`), `pnpm models` |
-| `@kipora/core` | `Kipora`, `agent()`, `tool()`, approvals (`decide`, `pendingApprovals`), notifiers, tainting, `safeFetch`, `webFetchTool`, `workflow()` and scheduler, `knowledgeBase()`, `searchTool`, `rememberTool`, evals (`runEval`, scorers, `judge`, `gate`), time travel (`timeline`, `fork`), MCP client (`mcpTools`), code sandbox (`codeTool`, `runCode`), tenants (`QuotaError`, `subjectSpace`) and `eraseSubject` |
-| `@kipora/server` | Authenticated HTTP API (Hono): runs, workflows, signals, approvals, costs, timeline, fork, export, web panel with run inspector; `pnpm api:key`; tenant keys (`--tenant`) and `DELETE /subjects/:id` |
+| `@kipora/core` | `Kipora`, `agent()`, `tool()`, approvals (`decide`, `pendingApprovals`), notifiers, tainting, `safeFetch`, `webFetchTool`, `workflow()` and scheduler, `knowledgeBase()`, `searchTool`, `rememberTool`, evals (`runEval`, scorers, `judge`, `gate`), time travel (`timeline`, `fork`), MCP client (`mcpTools`), code sandbox (`codeTool`, `runCode`), tenants (`QuotaError`, `subjectSpace`) and `eraseSubject`, streaming (`subscribe`, `StreamChunk`), sub-agents and handoffs, `MetricsCollector`, `otlpTraces` |
+| `@kipora/server` | Authenticated HTTP API (Hono): runs, workflows, signals, approvals, costs, timeline, fork, export, web panel with run inspector; `pnpm api:key`; tenant keys (`--tenant`) and `DELETE /subjects/:id`; `POST /runs/stream`, chat widget (`/widget.js`), `/ready`, `/metrics`, rate limits, graceful shutdown; channels (Telegram, WhatsApp, Slack, email) |
+| `@kipora/client` | TypeScript client for the HTTP API (Node, browsers, Deno, Bun), with streaming |
+| `clients/csharp` | `KiporaClient.cs`: single-file .NET 8+ client, with streaming |
 
 ## Conventions
 

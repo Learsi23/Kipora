@@ -40,6 +40,11 @@ export interface ModelRequest {
   tools?: ToolSpec[];
   maxTokens?: number;
   signal?: AbortSignal;
+  /**
+   * Streaming: called with each piece of the answer's text as the model writes it. Providers that can stream use it;
+   * the others ignore it (generate() still returns the whole response at the end, as always).
+   */
+  onText?: (delta: string) => void;
 }
 
 export interface Usage {

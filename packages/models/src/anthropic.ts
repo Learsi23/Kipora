@@ -1,5 +1,5 @@
-import { postJson } from "./http.ts";
-import type { Message, ModelProvider, ModelRequest, ModelResponse, Pricing } from "./types.ts";
+import { postJson, postStream, safeParseJson } from "./http.ts";
+import { ProviderError, type Message, type ModelProvider, type ModelRequest, type ModelResponse, type Pricing } from "./types.ts";
 
 /**
  * List prices in USD per million tokens (Anthropic first-party API, checked 2026-11).
@@ -40,13 +40,10 @@ export function anthropic(opts: AnthropicOptions): ModelProvider {
         body.tools = req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
       }
 
-      const data = await postJson(
-        "anthropic",
-        `${base}/v1/messages`,
-        body,
-        { "x-api-key": opts.apiKey, "anthropic-version": "2023-06-01" },
-        req.signal,
-      );
+      const headers = { "x-api-key": opts.apiKey, "anthropic-version": "2023-06-01" };
+      const data = req.onText
+        ? await streamMessage(`${base}/v1/messages`, body, headers, req)
+        : await postJson("anthropic", `${base}/v1/messages`, body, headers, req.signal);
 
       const blocks: any[] = data.content ?? [];
       const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("");
@@ -68,6 +65,60 @@ export function anthropic(opts: AnthropicOptions): ModelProvider {
       };
     },
   };
+}
+
+/**
+ * The same request with "stream": true, put back together into the shape of a normal answer. Every block is
+ * rebuilt exactly (thinking and its signature included), because it must be sent back unchanged on the next call.
+ */
+async function streamMessage(url: string, body: Record<string, unknown>, headers: Record<string, string>, req: ModelRequest): Promise<any> {
+  const blocks: any[] = [];
+  const json: string[] = [];
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  let stopReason: string | undefined;
+  await postStream("anthropic", url, { ...body, stream: true }, headers, req.signal, (_event, data) => {
+    let e: any;
+    try {
+      e = JSON.parse(data);
+    } catch {
+      return;
+    }
+    switch (e.type) {
+      case "message_start":
+        usage.input_tokens = e.message?.usage?.input_tokens ?? 0;
+        usage.output_tokens = e.message?.usage?.output_tokens ?? 0;
+        break;
+      case "content_block_start":
+        blocks[e.index] = { ...e.content_block };
+        json[e.index] = "";
+        break;
+      case "content_block_delta": {
+        const b = blocks[e.index];
+        const d = e.delta ?? {};
+        if (!b) break;
+        if (d.type === "text_delta") {
+          b.text = (b.text ?? "") + d.text;
+          if (d.text) req.onText!(d.text);
+        } else if (d.type === "input_json_delta") json[e.index] += d.partial_json ?? "";
+        else if (d.type === "thinking_delta") b.thinking = (b.thinking ?? "") + d.thinking;
+        else if (d.type === "signature_delta") b.signature = d.signature;
+        break;
+      }
+      case "content_block_stop": {
+        const b = blocks[e.index];
+        if (b?.type === "tool_use") b.input = json[e.index] ? safeParseJson(json[e.index]!) : (b.input ?? {});
+        break;
+      }
+      case "message_delta":
+        if (e.delta?.stop_reason) stopReason = e.delta.stop_reason;
+        if (e.usage?.output_tokens !== undefined) usage.output_tokens = e.usage.output_tokens;
+        if (e.usage?.input_tokens) usage.input_tokens = e.usage.input_tokens;
+        break;
+      case "error":
+        throw new ProviderError(`anthropic stream error: ${e.error?.message ?? "unknown"}`, "anthropic", undefined, e.error?.type === "overloaded_error");
+    }
+  });
+  return { content: blocks.filter(Boolean), usage, stop_reason: stopReason };
 }
 
 /**

@@ -1,5 +1,5 @@
 /**
- * The web panel: costs, approvals, runs and the run inspector (time travel, fork, verify, export), in one page served by the API itself (GET /panel).
+ * The web panel: a chat to try agents (streamed), costs, approvals, runs and the run inspector (time travel, fork, verify, export), in one page served by the API itself (GET /panel).
  * The page holds no data: it asks for an API key, keeps it in sessionStorage (gone when the tab closes)
  * and calls the same authenticated routes as any other client. Strict CSP: no inline scripts, same origin only.
  */
@@ -31,7 +31,26 @@ export const PANEL_HTML = `<!DOCTYPE html>
   <p id="status" class="status" role="status"></p>
 
   <main id="app" hidden>
-    <section>
+    <nav class="nav"><a href="#chat">Probar</a><a href="#gasto">Gasto</a><a href="#aprobaciones">Aprobaciones</a><a href="#runs-sec">Runs</a></nav>
+
+    <section id="chat">
+      <div class="row">
+        <h2>Probar un agente</h2>
+        <div class="filters">
+          <label>Agente <select id="ch-agent"></select></label>
+          <label>Persona <input id="ch-resource" placeholder="resourceId (opcional)" size="16"></label>
+          <button id="ch-new" class="ghost" type="button">Nueva conversación</button>
+        </div>
+      </div>
+      <p class="meta">Cada mensaje es un run real (queda en el ledger y cuesta lo que cueste el modelo). La respuesta aparece mientras se escribe. Conversación <span id="ch-thread" class="mono"></span></p>
+      <div id="ch-log" class="chatlog" aria-live="polite"></div>
+      <form id="ch-form" class="chatform">
+        <textarea id="ch-input" placeholder="Escribe como lo haría un cliente… (Enter envía, Mayús+Enter salto de línea)" maxlength="20000" required></textarea>
+        <button type="submit">Enviar</button>
+      </form>
+    </section>
+
+    <section id="gasto">
       <div class="row">
         <h2>Gasto</h2>
         <div class="filters">
@@ -53,12 +72,12 @@ export const PANEL_HTML = `<!DOCTYPE html>
       <table id="costs"><thead><tr><th id="c-key">Día</th><th class="num">Gasto (USD)</th><th class="num" id="c-count">Runs</th><th class="num">Tokens entrada</th><th class="num">Tokens salida</th></tr></thead><tbody></tbody></table>
     </section>
 
-    <section>
+    <section id="aprobaciones">
       <h2>Esperando aprobación</h2>
       <div id="approvals"></div>
     </section>
 
-    <section>
+    <section id="runs-sec">
       <div class="row">
         <h2>Runs</h2>
         <div class="filters">
@@ -198,6 +217,16 @@ h3 { font-size: 13px; margin: 14px 0 6px; color: var(--text-secondary); font-wei
 .fork h3, .fork p { flex-basis: 100%; }
 .fork label { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); font-size: 12px; }
 .fork label.wide { flex-basis: 100%; } .fork textarea { min-height: 60px; }
+.nav { display: flex; gap: 18px; margin-top: 12px; }
+.nav a { color: var(--text-secondary); text-decoration: none; } .nav a:hover { color: var(--text-primary); }
+.chatlog { display: flex; flex-direction: column; gap: 8px; min-height: 120px; max-height: 460px; overflow: auto;
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--surface-0); margin-top: 8px; }
+.bubble { max-width: 80%; padding: 8px 11px; border-radius: 12px; white-space: pre-wrap; word-break: break-word; }
+.bubble.user { align-self: flex-end; background: var(--series-1); color: #fff; border-bottom-right-radius: 4px; }
+.bubble.agent { align-self: flex-start; background: var(--surface-1); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+.activity { align-self: flex-start; font-size: 12px; color: var(--text-secondary); font-family: ui-monospace, Consolas, monospace; }
+.runline { align-self: flex-start; font-size: 12px; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; }
+.chatform { display: flex; gap: 8px; margin-top: 10px; } .chatform textarea { flex: 1; min-height: 44px; }
 `;
 
 export const PANEL_JS = `
@@ -405,6 +434,114 @@ $("i-fork").addEventListener("submit", async (e) => {
   } catch (err) { status(err.message, true); } finally { btn.disabled = false; }
 });
 
+// ---------- chat: try an agent, with the answer streamed as it is written ----------
+const NL = String.fromCharCode(10);
+let chatThread = "";
+function newThread() {
+  chatThread = "panel-" + crypto.randomUUID().slice(0, 8);
+  $("ch-thread").textContent = chatThread;
+  $("ch-log").replaceChildren();
+}
+async function loadAgents() {
+  const r = await api("/agents");
+  const sel = $("ch-agent");
+  const prev = sel.value;
+  sel.replaceChildren(...r.agents.map((n) => el("option", { value: n }, n)),
+    ...r.workflows.map((n) => el("option", { value: n }, n + " (workflow)")));
+  if (prev) sel.value = prev;
+}
+async function* sse(body) {
+  const reader = body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true }).split(String.fromCharCode(13)).join("");
+    let i;
+    while ((i = buf.indexOf(NL + NL)) !== -1) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      let event = "message", data = "";
+      for (const line of block.split(NL)) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) data += line.slice(5).trim();
+      }
+      if (data) yield { event, data: JSON.parse(data) };
+    }
+  }
+}
+const short = (v, n = 160) => { const s = typeof v === "string" ? v : JSON.stringify(v); return s && s.length > n ? s.slice(0, n) + "…" : s || ""; };
+function activityText(e) {
+  const d = e.data;
+  switch (e.event) {
+    case "tool.called": return "→ " + d.tool + " " + short(d.args);
+    case "tool.completed": return "← " + d.tool + ": " + short(d.content);
+    case "tool.failed": case "tool.blocked": return "✗ " + d.tool + ": " + short(d.content);
+    case "approval.requested": return "⏸ " + d.tool + " espera aprobación (sección Aprobaciones)";
+    case "model.escalated": return "↑ escala de " + d.from + " a " + d.to + " (" + d.reason + ")";
+    case "model.failed": return "⚠ " + d.model + " falló (" + d.reason + "), se reintenta";
+    default: return null;
+  }
+}
+$("ch-new").onclick = newThread;
+$("ch-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ch-form").requestSubmit(); } });
+$("ch-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("ch-input").value.trim();
+  const name = $("ch-agent").value;
+  if (!text || !name) return;
+  const log = $("ch-log");
+  const add = (node) => { log.append(node); log.scrollTop = log.scrollHeight; return node; };
+  const btn = e.target.querySelector("button");
+  btn.disabled = true;
+  $("ch-input").value = "";
+  add(el("div", { class: "bubble user" }, text));
+  const isWorkflow = $("ch-agent").selectedOptions[0].textContent.endsWith("(workflow)");
+  let input = text;
+  if (isWorkflow) { try { input = JSON.parse(text); } catch { /* plain text */ } }
+  const body = { agent: name, input, threadId: chatThread };
+  const resource = $("ch-resource").value.trim();
+  if (resource) body.resourceId = resource;
+  let bubble = null, step = "";
+  try {
+    const res = await fetch("/runs/stream", { method: "POST", body: JSON.stringify(body),
+      headers: { authorization: "Bearer " + sessionStorage.getItem(KEY), "content-type": "application/json" } });
+    if (res.status === 401) { logout(); throw new Error("Clave no válida"); }
+    if (!res.ok || !res.body) { const err = await res.json().catch(() => ({})); throw new Error(err.message || "Error " + res.status); }
+    for await (const m of sse(res.body)) {
+      if (m.event === "text") {
+        // A new bubble after tool activity; a retried model call (new stepKey, no activity) rewrites the same one.
+        if (!bubble) bubble = add(el("div", { class: "bubble agent" }));
+        if (m.data.stepKey !== step) { step = m.data.stepKey; bubble.textContent = ""; }
+        bubble.textContent += m.data.delta;
+        log.scrollTop = log.scrollHeight;
+      } else if (m.event === "event") {
+        const line = activityText(m.data);
+        if (line) { add(el("div", { class: "activity" }, line)); bubble = null; }
+      } else if (m.event === "done") {
+        const r = m.data;
+        if (r.status === "completed") {
+          const out = typeof r.output === "string" ? r.output : JSON.stringify(r.output, null, 2);
+          if (!bubble) bubble = add(el("div", { class: "bubble agent" }));
+          bubble.textContent = out;
+        }
+        const open = el("button", { class: "linklike mono", type: "button" }, "inspeccionar");
+        open.onclick = () => inspect(r.id).catch((err) => status(err.message, true));
+        add(el("div", { class: "runline" }, el("span", { class: "badge " + r.status }, r.status),
+          usd(r.costUsd) + " · " + int(r.tokensIn) + " / " + int(r.tokensOut) + " tokens" + (r.error ? " · " + r.error : ""), open));
+      } else if (m.event === "error") {
+        throw new Error(m.data.message);
+      }
+    }
+    refresh();
+  } catch (err) {
+    status(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 async function refresh() {
   try {
     await Promise.all([loadCosts(), loadApprovals(), loadRuns()]);
@@ -421,11 +558,12 @@ $("login").addEventListener("submit", (e) => {
   e.preventDefault();
   sessionStorage.setItem(KEY, $("key").value.trim());
   $("key").value = "";
-  show(true); refresh();
+  show(true); refresh(); loadAgents().catch((err) => status(err.message, true));
 });
 $("logout").onclick = () => { logout(); status(""); };
 for (const id of ["groupBy", "range"]) $(id).onchange = () => loadCosts().catch((e) => status(e.message, true));
 $("runStatus").onchange = () => loadRuns().catch((e) => status(e.message, true));
-if (sessionStorage.getItem(KEY)) { show(true); refresh(); } else show(false);
+newThread();
+if (sessionStorage.getItem(KEY)) { show(true); refresh(); loadAgents().catch((err) => status(err.message, true)); } else show(false);
 setInterval(() => { if (sessionStorage.getItem(KEY) && !document.hidden) refresh(); }, 15000);
 `;

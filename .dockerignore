@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/*.db
+**/*.db-journal
+**/.kipora
+.env
+.env.*
+!.env.example
+tenants.json
+.git
+docs
+tools
+clients
+**/__pycache__
+**/test

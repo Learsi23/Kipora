@@ -1,0 +1,80 @@
+# Kipora in production on one server: Postgres + Kipora + Caddy (automatic HTTPS with Let's Encrypt).
+#
+#   1. Point your domain (DNS A/AAAA record) at this server and open ports 80 and 443.
+#   2. Create .env next to this file (see .env.example): KIPORA_DOMAIN, the Postgres passwords, KIPORA_API_KEYS,
+#      KIPORA_ENCRYPTION_KEYS, KIPORA_SIGNING_KEY and the provider keys you use.
+#   3. docker compose -f docker-compose.prod.yml up -d --build
+#   4. docker compose -f docker-compose.prod.yml logs -f kipora
+#
+# Update: git pull, then step 3 again (the "migrate" service applies schema changes first).
+# Postgres is NOT published on any port: only Kipora reaches it, through the internal network.
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: kipora
+      POSTGRES_USER: ${KIPORA_PG_ADMIN_USER:-kipora_admin}
+      POSTGRES_PASSWORD: ${KIPORA_PG_ADMIN_PASSWORD:?set KIPORA_PG_ADMIN_PASSWORD in .env}
+      KIPORA_APP_PASSWORD: ${KIPORA_PG_APP_PASSWORD:?set KIPORA_PG_APP_PASSWORD in .env}
+    volumes:
+      - kipora-pg:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d kipora"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Creates or updates tables, triggers and grants (admin role), then exits.
+  migrate:
+    build: .
+    image: kipora:latest
+    working_dir: /app
+    command: ["/app/node_modules/.bin/tsx", "packages/store-postgres/src/migrate-cli.ts"]
+    environment:
+      KIPORA_PG_ADMIN_URL: postgres://${KIPORA_PG_ADMIN_USER:-kipora_admin}:${KIPORA_PG_ADMIN_PASSWORD}@db:5432/kipora
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  kipora:
+    image: kipora:latest
+    env_file: .env
+    environment:
+      # The app connects with the low-privilege role: it can append events, never change or delete them.
+      KIPORA_PG_URL: postgres://kipora_app:${KIPORA_PG_APP_PASSWORD}@db:5432/kipora
+      KIPORA_API_HOST: 0.0.0.0
+      KIPORA_TRUST_PROXY: "1"
+      KIPORA_PUBLIC_URL: https://${KIPORA_DOMAIN}
+      # Ollama on the host machine (remove if you only use cloud models).
+      KIPORA_OLLAMA_URL: ${KIPORA_OLLAMA_URL:-http://host.docker.internal:11434/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    # docker stop sends SIGTERM: Kipora gets this long to finish the runs in progress.
+    stop_grace_period: 40s
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      KIPORA_DOMAIN: ${KIPORA_DOMAIN:?set KIPORA_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - kipora
+    restart: unless-stopped
+
+volumes:
+  kipora-pg:
+  caddy-data:
+  caddy-config:

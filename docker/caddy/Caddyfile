@@ -1,0 +1,19 @@
+# HTTPS in front of Kipora. Caddy gets and renews the Let's Encrypt certificate by itself.
+{$KIPORA_DOMAIN} {
+	encode zstd gzip
+
+	# /metrics is for your Prometheus, inside your network: not on the Internet.
+	# (It already needs a key with metrics:read; this is one more lock.)
+	@metrics path /metrics
+	respond @metrics 404
+
+	reverse_proxy kipora:4320 {
+		# Streaming answers (SSE): send each piece as soon as it arrives.
+		flush_interval -1
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}

@@ -10,9 +10,12 @@
  */
 import { openaiCompatible, providersFromEnv, type ModelProvider } from "@kipora/models";
 
+/** Ollama: en tu máquina, localhost; desde un contenedor, KIPORA_OLLAMA_URL=http://host.docker.internal:11434/v1 */
+export const ollamaUrl = (env = process.env) => env.KIPORA_OLLAMA_URL ?? "http://localhost:11434/v1";
+
 export function configurarModelos(env = process.env): { providers: ModelProvider[]; tiers: string[] } {
   const providers: ModelProvider[] = [
-    openaiCompatible({ id: "local", baseURL: "http://localhost:11434/v1" }),
+    openaiCompatible({ id: "local", baseURL: ollamaUrl(env) }),
     ...providersFromEnv(env, { local: [] }),
   ];
   const tiers = [`local/${env.KIPORA_MODEL ?? "qwen2.5:14b"}`];
