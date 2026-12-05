@@ -52,6 +52,9 @@ services:
       KIPORA_OLLAMA_URL: ${KIPORA_OLLAMA_URL:-http://host.docker.internal:11434/v1}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      # Price cache: not downloaded again on every update of the container.
+      - kipora-cache:/app/examples/soporte-basico/.kipora
     depends_on:
       migrate: { condition: service_completed_successfully }
     # docker stop sends SIGTERM: Kipora gets this long to finish the runs in progress.
@@ -76,5 +79,6 @@ services:
 
 volumes:
   kipora-pg:
+  kipora-cache:
   caddy-data:
   caddy-config:
