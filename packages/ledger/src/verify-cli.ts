@@ -27,7 +27,7 @@ try {
 }
 const s = r.signatures;
 console.log(`Run ${bundle.run.id}: ${r.events} events`);
-console.log(`  Hash chain:  ${r.brokenAt === undefined ? "✔ intact" : `✘ broken at event ${r.brokenAt}: ${r.reason}`}`);
+console.log(`  Hash chain:  ${r.brokenAt === undefined ? `✔ intact${r.erased ? ` (${r.erased} events with erased personal data: checked as links)` : ""}` : `✘ broken at event ${r.brokenAt}: ${r.reason}`}`);
 const broken = r.brokenAt !== undefined;
 console.log(`  Signatures:  ${s.count} found · ${!keys ? "not checked (no --keys)"
   : !s.valid ? `✘ ${s.errors.join("; ")}`

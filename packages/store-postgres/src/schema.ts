@@ -34,6 +34,19 @@ CREATE INDEX IF NOT EXISTS kipora_runs_wake_idx ON kipora_runs (wake_at) WHERE s
 ALTER TABLE kipora_runs ADD COLUMN IF NOT EXISTS thread_id TEXT;
 CREATE INDEX IF NOT EXISTS kipora_runs_thread_idx ON kipora_runs (thread_id, created_at) WHERE thread_id IS NOT NULL;
 
+-- Phase 4: tenants (customer companies) and data subjects (stored as opaque references when encrypted).
+ALTER TABLE kipora_runs ADD COLUMN IF NOT EXISTS tenant_id TEXT;
+ALTER TABLE kipora_runs ADD COLUMN IF NOT EXISTS resource_id TEXT;
+CREATE INDEX IF NOT EXISTS kipora_runs_tenant_idx ON kipora_runs (tenant_id, created_at) WHERE tenant_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS kipora_runs_resource_idx ON kipora_runs (resource_id) WHERE resource_id IS NOT NULL;
+
+-- Phase 4: one data key per person (crypto-shredding). Deleting the row makes that person's data unreadable for good.
+CREATE TABLE IF NOT EXISTS kipora_subject_keys (
+  ref         TEXT PRIMARY KEY,
+  wrapped_key TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+
 -- Embeddings are normalized, so the dot product is the cosine similarity (exact search, no extension needed).
 CREATE TABLE IF NOT EXISTS kipora_vectors (
   namespace  TEXT NOT NULL,
@@ -82,10 +95,13 @@ CREATE TRIGGER kipora_events_no_truncate BEFORE TRUNCATE ON kipora_events
 export function grantsSql(appRole: string): string {
   if (!/^[a-z_][a-z0-9_]{0,62}$/.test(appRole)) throw new Error(`Invalid role name: ${appRole}`);
   return `
-REVOKE ALL ON kipora_runs, kipora_events, kipora_vectors FROM ${appRole};
+REVOKE ALL ON kipora_runs, kipora_events, kipora_vectors, kipora_subject_keys FROM ${appRole};
 GRANT SELECT, INSERT, UPDATE ON kipora_runs TO ${appRole};
 GRANT SELECT, INSERT ON kipora_events TO ${appRole};
 -- Memory must be forgettable: the app role may delete vectors (never events).
 GRANT SELECT, INSERT, UPDATE, DELETE ON kipora_vectors TO ${appRole};
+-- Right to erasure: the app role may delete a person's data key (that is the erasure). The erasure itself is
+-- recorded in the ledger as a "subject.erased" event.
+GRANT SELECT, INSERT, DELETE ON kipora_subject_keys TO ${appRole};
 `;
 }

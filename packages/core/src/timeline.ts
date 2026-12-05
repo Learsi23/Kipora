@@ -58,6 +58,18 @@ export function buildTimeline(events: KiporaEvent[]): Timeline {
     let message: TimelineMessage | undefined;
     let forkable = false;
 
+    // Personal data erased (GDPR): only the routing fields are left (type, model, tool, cost...).
+    if (p._erased === true) {
+      if (e.type === "model.responded") {
+        costUsd += Number(p.costUsd ?? 0);
+        tokensIn += Number(p.tokensIn ?? 0);
+        tokensOut += Number(p.tokensOut ?? 0);
+      }
+      const what = p.tool ? ` ${p.tool}` : p.model ? ` ${p.model}` : "";
+      steps.push({ seq: e.seq, at: e.at, type: e.type, kind: "other", title: `${e.type}${what} (personal data erased)`, costUsd, tokensIn, tokensOut, forkable: false });
+      continue;
+    }
+
     switch (e.type) {
       case "run.started": {
         kind = "start";
@@ -127,6 +139,10 @@ export function buildTimeline(events: KiporaEvent[]): Timeline {
         break;
       case "run.signed":
         kind = "signature"; title = `Signed up to event ${p.upToSeq} (key ${p.keyId})`;
+        break;
+      case "subject.erased":
+        kind = "status"; title = `Personal data of ${p.erasedRef} erased by ${p.by}`;
+        detail = Array.isArray(p.knowledgeBases) ? p.knowledgeBases.map((k: { name: string; removed: number }) => `${k.name}: ${k.removed} memories deleted`).join(" · ") || undefined : undefined;
         break;
       case "budget.exceeded":
         kind = "status"; title = "Budget exceeded"; detail = p.message ? String(p.message) : undefined;

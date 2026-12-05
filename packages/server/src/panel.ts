@@ -36,7 +36,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
         <h2>Gasto</h2>
         <div class="filters">
           <label>Agrupar por
-            <select id="groupBy"><option value="day">Día</option><option value="agent">Agente</option><option value="model">Modelo</option></select>
+            <select id="groupBy"><option value="day">Día</option><option value="agent">Agente</option><option value="model">Modelo</option><option value="tenant">Empresa</option></select>
           </label>
           <label>Período
             <select id="range"><option value="7">7 días</option><option value="30" selected>30 días</option><option value="90">90 días</option><option value="0">Todo</option></select>
@@ -227,7 +227,10 @@ async function api(path, init = {}) {
 }
 
 // ---------- costs ----------
-const LABELS = { day: ["Día", "Runs"], agent: ["Agente", "Runs"], model: ["Modelo", "Llamadas"] };
+const LABELS = { day: ["Día", "Runs"], agent: ["Agente", "Runs"], model: ["Modelo", "Llamadas"], tenant: ["Empresa", "Runs"] };
+
+// Runs without a tenant are grouped under an empty key.
+const label = (key, groupBy) => (groupBy === "tenant" && !key ? "(sin empresa)" : key);
 
 async function loadCosts() {
   const groupBy = $("groupBy").value;
@@ -244,7 +247,7 @@ async function loadCosts() {
 
   const tbody = $("costs").tBodies[0];
   tbody.replaceChildren(...rows.map((r) => el("tr", {},
-    el("td", {}, r.key), el("td", { class: "num" }, r.costUsd.toFixed(6)), el("td", { class: "num" }, int(r.count)),
+    el("td", {}, label(r.key, groupBy)), el("td", { class: "num" }, r.costUsd.toFixed(6)), el("td", { class: "num" }, int(r.count)),
     el("td", { class: "num" }, int(r.tokensIn)), el("td", { class: "num" }, int(r.tokensOut)))));
   drawChart(rows, groupBy);
 }
@@ -259,7 +262,7 @@ function drawChart(rows, groupBy) {
     chart.append(el("div", { class: "empty" }, rows.length ? "Sin gasto en este período (solo modelos locales)." : "Sin datos en este período."));
     return;
   }
-  const tip = (r) => r.key + "\\n" + usd(r.costUsd) + " · " + int(r.count) + " " + LABELS[groupBy][1].toLowerCase();
+  const tip = (r) => label(r.key, groupBy) + "\\n" + usd(r.costUsd) + " · " + int(r.count) + " " + LABELS[groupBy][1].toLowerCase();
   for (const r of rows) {
     if (groupBy === "day") {
       const bar = el("div", { class: "bar" });
@@ -269,7 +272,7 @@ function drawChart(rows, groupBy) {
     } else {
       const fill = el("div", { class: "fill" });
       fill.style.width = (r.costUsd / max) * 100 + "%";
-      const row = el("div", { class: "hbar" }, el("span", { class: "name", title: r.key }, r.key), el("div", { class: "track" }, fill), el("span", { class: "val" }, usd(r.costUsd)));
+      const row = el("div", { class: "hbar" }, el("span", { class: "name", title: label(r.key, groupBy) }, label(r.key, groupBy)), el("div", { class: "track" }, fill), el("span", { class: "val" }, usd(r.costUsd)));
       hover(row, tip(r));
       chart.append(row);
     }

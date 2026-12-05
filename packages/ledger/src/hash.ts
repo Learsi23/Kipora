@@ -27,3 +27,25 @@ export function computeHash(parts: {
   const text = [parts.prevHash, parts.runId, parts.seq, parts.type, parts.at, canonicalJson(parts.payload)].join("|");
   return createHash("sha256").update(text).digest("hex");
 }
+
+/**
+ * Checks a run's chain: order, links and, for every readable event, its content.
+ * An erased event (payload { _erased: true }: its person's key was deleted) cannot be re-hashed, but it is still
+ * checked as a link: the next event must point to its stored hash, so nothing can be inserted, removed or reordered.
+ */
+export function verifyChain(events: Array<{ runId: string; seq: number; type: string; payload: Record<string, unknown>; at: string; prevHash: string; hash: string }>, runId?: string): {
+  ok: boolean; events: number; brokenAt?: number; reason?: string; erased?: number;
+} {
+  let prev = GENESIS;
+  let erased = 0;
+  const fail = (seq: number, reason: string) => ({ ok: false, events: events.length, brokenAt: seq, reason, ...(erased ? { erased } : {}) });
+  for (const [i, e] of events.entries()) {
+    if (runId !== undefined && e.runId !== runId) return fail(e.seq, "event of another run");
+    if (e.seq !== i + 1) return fail(e.seq, "an event is missing or out of order");
+    if (e.prevHash !== prev) return fail(e.seq, "prevHash does not match the previous event");
+    if (e.payload._erased === true) erased++;
+    else if (computeHash(e) !== e.hash) return fail(e.seq, "the event content was modified");
+    prev = e.hash;
+  }
+  return { ok: true, events: events.length, ...(erased ? { erased } : {}) };
+}

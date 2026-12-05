@@ -10,7 +10,7 @@
  *   pnpm ledger:verify run.json --keys "k1:MCow..."   (anyone with the public key can check an export)
  */
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign as edSign, verify as edVerify, type KeyObject } from "node:crypto";
-import { GENESIS, computeHash } from "./hash.ts";
+import { verifyChain } from "./hash.ts";
 import type { KiporaEvent, RunRecord } from "./types.ts";
 
 export interface Signer {
@@ -134,19 +134,12 @@ export function exportBundle(run: RunRecord, events: KiporaEvent[]): RunBundle {
 
 /** Checks an exported run with no database: the hash chain and, with public keys, the signatures. */
 export function verifyBundle(bundle: RunBundle, publicKeys?: Map<string, KeyObject>): {
-  ok: boolean; events: number; brokenAt?: number; reason?: string; signatures: SignatureCheck;
+  ok: boolean; events: number; brokenAt?: number; reason?: string; erased?: number; signatures: SignatureCheck;
 } {
   if (bundle?.format !== "kipora-run/1" || !Array.isArray(bundle.events)) throw new Error("Not a Kipora run export (format kipora-run/1)");
   const events = bundle.events;
-  let prev = GENESIS;
-  for (const [i, e] of events.entries()) {
-    const broken = (reason: string) => ({ ok: false, events: events.length, brokenAt: e.seq, reason, signatures: verifySignatures(events, publicKeys) });
-    if (e.runId !== bundle.run.id) return broken("event of another run");
-    if (e.seq !== i + 1) return broken("an event is missing or out of order");
-    if (e.prevHash !== prev) return broken("prevHash does not match the previous event");
-    if (computeHash(e) !== e.hash) return broken("the event content was modified");
-    prev = e.hash;
-  }
+  const chain = verifyChain(events, bundle.run.id);
+  if (!chain.ok) return { ...chain, signatures: verifySignatures(events, publicKeys) };
   const signatures = verifySignatures(events, publicKeys);
-  return { ok: signatures.valid, events: events.length, ...(signatures.valid ? {} : { reason: signatures.errors.join("; ") }), signatures };
+  return { ok: signatures.valid, events: events.length, ...(chain.erased ? { erased: chain.erased } : {}), ...(signatures.valid ? {} : { reason: signatures.errors.join("; ") }), signatures };
 }

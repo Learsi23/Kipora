@@ -1,5 +1,5 @@
 import pg from "pg";
-import { checkWhere, clampLimit, sortRows, type MetadataValue, type VectorMatch, type VectorRecord, type VectorStore, type CostQuery, type CostRow, type KiporaEvent, type ListRunsFilter, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
+import { checkWhere, clampLimit, sortRows, type MetadataValue, type SubjectKeyRow, type SubjectKeyStore, type VectorMatch, type VectorRecord, type VectorStore, type CostQuery, type CostRow, type KiporaEvent, type ListRunsFilter, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
 import { SCHEMA_SQL, grantsSql } from "./schema.ts";
 
 export { SCHEMA_SQL, grantsSql } from "./schema.ts";
@@ -22,10 +22,10 @@ export class PostgresStore implements Store {
 
   async createRun(run: RunRecord): Promise<void> {
     await this.pool.query(
-      `INSERT INTO kipora_runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at, wake_at, thread_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      `INSERT INTO kipora_runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at, wake_at, thread_id, tenant_id, resource_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
       [run.id, run.agent, run.status, json(run.input), json(run.output ?? null), run.costUsd, run.tokensIn, run.tokensOut,
-        run.createdAt, run.updatedAt, run.wakeAt ?? null, run.threadId ?? null],
+        run.createdAt, run.updatedAt, run.wakeAt ?? null, run.threadId ?? null, run.tenantId ?? null, run.resourceId ?? null],
     );
   }
 
@@ -33,6 +33,7 @@ export class PostgresStore implements Store {
     const columns: Record<string, string> = {
       agent: "agent", status: "status", input: "input", output: "output", costUsd: "cost_usd",
       tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at", wakeAt: "wake_at", threadId: "thread_id",
+      tenantId: "tenant_id", resourceId: "resource_id",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -56,9 +57,9 @@ export class PostgresStore implements Store {
   async listRuns(filter: ListRunsFilter = {}): Promise<RunRecord[]> {
     const { rows } = await this.pool.query(
       `SELECT * FROM kipora_runs WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR agent = $2)
-         AND ($4::text IS NULL OR thread_id = $4)
+         AND ($4::text IS NULL OR thread_id = $4) AND ($5::text IS NULL OR tenant_id = $5) AND ($6::text IS NULL OR resource_id = $6)
        ORDER BY created_at DESC LIMIT $3`,
-      [filter.status ?? null, filter.agent ?? null, clampLimit(filter.limit), filter.threadId ?? null],
+      [filter.status ?? null, filter.agent ?? null, clampLimit(filter.limit), filter.threadId ?? null, filter.tenantId ?? null, filter.resourceId ?? null],
     );
     return rows.map(toRun);
   }
@@ -95,15 +96,19 @@ export class PostgresStore implements Store {
   }
 
   async costReport(q: CostQuery): Promise<CostRow[]> {
-    const range = [q.from ?? null, q.to ?? null];
+    const args = [q.from ?? null, q.to ?? null, q.tenantId ?? null];
+    const key = q.groupBy === "day" ? "substr(created_at, 1, 10)" : q.groupBy === "tenant" ? "COALESCE(tenant_id, '')" : "agent";
     const { rows } = q.groupBy === "model"
-      ? await this.pool.query(`SELECT payload->>'model' AS key, SUM(COALESCE((payload->>'costUsd')::float8, 0)) AS cost, COUNT(*) AS n,
-            SUM(COALESCE((payload->>'tokensIn')::bigint, 0)) AS tin, SUM(COALESCE((payload->>'tokensOut')::bigint, 0)) AS tout
-          FROM kipora_events WHERE type = 'model.responded' AND ($1::text IS NULL OR at >= $1) AND ($2::text IS NULL OR at < $2)
-          GROUP BY 1`, range)
-      : await this.pool.query(`SELECT ${q.groupBy === "day" ? "substr(created_at, 1, 10)" : "agent"} AS key, SUM(cost_usd) AS cost,
+      ? await this.pool.query(`SELECT e.payload->>'model' AS key, SUM(COALESCE((e.payload->>'costUsd')::float8, 0)) AS cost, COUNT(*) AS n,
+            SUM(COALESCE((e.payload->>'tokensIn')::bigint, 0)) AS tin, SUM(COALESCE((e.payload->>'tokensOut')::bigint, 0)) AS tout
+          FROM kipora_events e JOIN kipora_runs r ON r.id = e.run_id
+          WHERE e.type = 'model.responded' AND ($1::text IS NULL OR e.at >= $1) AND ($2::text IS NULL OR e.at < $2)
+            AND ($3::text IS NULL OR r.tenant_id = $3)
+          GROUP BY 1`, args)
+      : await this.pool.query(`SELECT ${key} AS key, SUM(cost_usd) AS cost,
             COUNT(*) AS n, SUM(tokens_in) AS tin, SUM(tokens_out) AS tout
-          FROM kipora_runs WHERE ($1::text IS NULL OR created_at >= $1) AND ($2::text IS NULL OR created_at < $2) GROUP BY 1`, range);
+          FROM kipora_runs WHERE ($1::text IS NULL OR created_at >= $1) AND ($2::text IS NULL OR created_at < $2)
+            AND ($3::text IS NULL OR tenant_id = $3) GROUP BY 1`, args);
     return sortRows(rows.map((r) => ({
       key: String(r.key), costUsd: Number(r.cost ?? 0), count: Number(r.n), tokensIn: Number(r.tin ?? 0), tokensOut: Number(r.tout ?? 0),
     })), q.groupBy);
@@ -177,6 +182,7 @@ function toRun(r: any): RunRecord {
     id: r.id, agent: r.agent, status: r.status, input: r.input, output: r.output,
     costUsd: r.cost_usd, tokensIn: r.tokens_in, tokensOut: r.tokens_out,
     createdAt: r.created_at, updatedAt: r.updated_at, wakeAt: r.wake_at ?? null, threadId: r.thread_id ?? null,
+    tenantId: r.tenant_id ?? null, resourceId: r.resource_id ?? null,
   };
 }
 
@@ -251,4 +257,40 @@ function pgWhere(where: Record<string, MetadataValue> | undefined, first: number
     sql: entries.map(([k], i) => ` AND metadata->'${k}' = $${first + i}::jsonb`).join(""),
     params: entries.map(([, v]) => JSON.stringify(v)),
   };
+}
+
+/**
+ * Per-person keys in Postgres (GDPR erasure with encryptedStore(..., { subjects })). The app role may DELETE here
+ * (that is the erasure) but never on the ledger. Run migrate() first.
+ */
+export class PostgresSubjectKeyStore implements SubjectKeyStore {
+  readonly pool: pg.Pool;
+
+  constructor(connection: string | pg.Pool | pg.PoolConfig) {
+    this.pool = connection instanceof pg.Pool ? connection : new pg.Pool(typeof connection === "string" ? { connectionString: connection } : connection);
+  }
+
+  async get(ref: string): Promise<SubjectKeyRow | undefined> {
+    const { rows } = await this.pool.query("SELECT ref, wrapped_key, created_at FROM kipora_subject_keys WHERE ref = $1", [ref]);
+    return rows[0] ? { ref: rows[0].ref, wrappedKey: rows[0].wrapped_key, createdAt: rows[0].created_at } : undefined;
+  }
+
+  async create(row: SubjectKeyRow): Promise<SubjectKeyRow> {
+    await this.pool.query("INSERT INTO kipora_subject_keys (ref, wrapped_key, created_at) VALUES ($1, $2, $3) ON CONFLICT (ref) DO NOTHING",
+      [row.ref, row.wrappedKey, row.createdAt]);
+    return (await this.get(row.ref))!;
+  }
+
+  async delete(ref: string): Promise<boolean> {
+    const r = await this.pool.query("DELETE FROM kipora_subject_keys WHERE ref = $1", [ref]);
+    return (r.rowCount ?? 0) > 0;
+  }
+
+  close(): Promise<void> {
+    return this.pool.end();
+  }
+}
+
+export function postgresSubjectKeys(connection: string | pg.Pool | pg.PoolConfig): PostgresSubjectKeyStore {
+  return new PostgresSubjectKeyStore(connection);
 }

@@ -202,3 +202,73 @@ describe("HTTP API: time travel, fork and export", () => {
     expect(pagos).toEqual([]);
   });
 });
+
+describe("HTTP API: tenants and erasure", () => {
+  const acme = generateApiKey("acme-app", undefined, { tenant: "acme" });
+  const beta = generateApiKey("beta-app", undefined, { tenant: "beta" });
+  const dpo = generateApiKey("dpo", ["subjects:erase"], { tenant: "acme" });
+
+  function tenantSetup(store = new MemoryStore() as import("@kipora/ledger").Store) {
+    const kipora = new Kipora({
+      store, providers: [mockProvider({ id: "m", script: Array.from({ length: 20 }, () => say("hola")) })],
+      agents: [agent({ name: "soporte", instructions: "", model: router({ tiers: ["m/x"] }) })],
+      tenants: { quota: (t) => (t === "beta" ? { maxRunsPerDay: 1 } : undefined) },
+    });
+    const app = createApi({ kipora, keys: [admin.entry, acme.entry, beta.entry, dpo.entry], onError: () => {} });
+    const call = async (method: string, path: string, key: string, body?: unknown) => {
+      const res = await app.request(path, { method, headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: res.status, body: await res.json() as any };
+    };
+    return { call, kipora };
+  }
+
+  it("a tenant key creates runs in its tenant and never sees another tenant's runs", async () => {
+    const { call } = tenantSetup();
+    const a = await call("POST", "/runs", acme.key, { agent: "soporte", input: "hola" });
+    expect(a).toMatchObject({ status: 201, body: { tenantId: "acme" } });
+    expect((await call("POST", "/runs", acme.key, { agent: "soporte", input: "hola", tenantId: "beta" })).status).toBe(403);
+    const b = await call("POST", "/runs", beta.key, { agent: "soporte", input: "hola" });
+
+    expect((await call("GET", `/runs/${a.body.id}`, beta.key)).status).toBe(404);
+    expect((await call("GET", `/runs/${a.body.id}/events`, beta.key)).status).toBe(404);
+    expect((await call("POST", `/runs/${a.body.id}/fork`, beta.key, {})).status).toBe(404);
+    expect((await call("GET", "/runs", acme.key)).body.map((r: any) => r.id)).toEqual([a.body.id]);
+    expect((await call("GET", "/runs?tenantId=beta", acme.key)).status).toBe(403);
+    // The platform key sees everyone and can group spend by tenant.
+    expect((await call("GET", "/runs", admin.key)).body).toHaveLength(2);
+    const costs = await call("GET", "/costs?groupBy=tenant", admin.key);
+    expect(costs.body.map((r: any) => r.key).sort()).toEqual(["acme", "beta"]);
+    expect((await call("GET", "/costs?groupBy=tenant", acme.key)).body.map((r: any) => r.key)).toEqual(["acme"]);
+    void b;
+  });
+
+  it("answers 429 when a tenant reached its quota", async () => {
+    const { call } = tenantSetup();
+    expect((await call("POST", "/runs", beta.key, { agent: "soporte", input: "1" })).status).toBe(201);
+    expect(await call("POST", "/runs", beta.key, { agent: "soporte", input: "2" })).toMatchObject({ status: 429, body: { error: "quota_exceeded" } });
+  });
+
+  it("DELETE /subjects/:id needs subjects:erase and per-person keys", async () => {
+    const { MemorySubjectKeyStore, encryptedStore, generateEncryptionKey, parseEncryptionKeys } = await import("@kipora/ledger");
+    // Without per-person keys: 501 with what to configure.
+    expect((await tenantSetup().call("DELETE", "/subjects/cliente-42", dpo.key)).status).toBe(501);
+
+    const store = encryptedStore(new MemoryStore(), parseEncryptionKeys(generateEncryptionKey()), { subjects: new MemorySubjectKeyStore() });
+    const { call } = tenantSetup(store);
+    const r = await call("POST", "/runs", acme.key, { agent: "soporte", input: "mi DNI 12345678Z", resourceId: "cliente-42" });
+    expect((await call("DELETE", "/subjects/cliente-42", acme.key)).status).toBe(403); // no erase scope
+    const del = await call("DELETE", "/subjects/cliente-42", dpo.key);
+    expect(del).toMatchObject({ status: 200, body: { keyDeleted: true } });
+    expect((await call("GET", `/runs/${r.body.id}`, acme.key)).body.output).toEqual({ _erased: true });
+    expect((await call("GET", `/runs/${r.body.id}/verify`, acme.key)).body).toMatchObject({ ok: true });
+    // The audit run belongs to the tenant and records who asked (the API key).
+    const audit = await call("GET", `/runs/${del.body.auditRunId}/events`, acme.key);
+    expect(audit.body[0]).toMatchObject({ type: "subject.erased", payload: { by: "dpo" } });
+  });
+
+  it("keys: erase is never a default scope; tenant ids are validated", () => {
+    expect(generateApiKey("x").entry.scopes).not.toContain("subjects:erase");
+    expect(() => generateApiKey("x", undefined, { tenant: "a b" })).toThrow();
+    expect(parseApiKeys(JSON.stringify([acme.entry]))[0]!.tenant).toBe("acme");
+  });
+});

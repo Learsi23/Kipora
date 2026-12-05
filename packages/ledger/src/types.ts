@@ -37,7 +37,8 @@ export type EventType =
   | "child.started"
   | "child.finished"
   | "budget.exceeded"
-  | "run.signed";
+  | "run.signed"
+  | "subject.erased";
 
 export interface KiporaEvent {
   id: string;
@@ -68,6 +69,13 @@ export interface RunRecord {
   wakeAt?: string | null;
   /** Conversation this run belongs to (runs with the same threadId share history). */
   threadId?: string | null;
+  /** Customer company this run belongs to (multi-tenant). null = single-tenant use. */
+  tenantId?: string | null;
+  /**
+   * Person the run is about (a customer id...). With an encrypted store and subject keys it is stored as an
+   * opaque reference ("sub:..."), so the database never holds the raw id and erasure leaves nothing to link.
+   */
+  resourceId?: string | null;
 }
 
 /**
@@ -97,17 +105,25 @@ export interface Store {
   listDueRuns?(now: string, limit?: number): Promise<RunRecord[]>;
   /** Optional: spend grouped by day, agent or model. Used by the cost panel. */
   costReport?(query: CostQuery): Promise<CostRow[]>;
+  /** Set by stores with per-person keys: the Ledger adds a random salt to every event (see encryptedStore). */
+  saltEvents?: boolean;
+  /** Optional (per-person keys): the opaque reference stored instead of a resourceId. */
+  subjectRef?(resourceId: string, tenantId?: string | null): Promise<string>;
+  /** Optional (per-person keys): deletes the person's key, so their personal data can never be read again. */
+  eraseSubject?(resourceId: string, tenantId?: string | null): Promise<{ ref: string; erased: boolean }>;
 }
 
 export interface CostQuery {
-  groupBy: "day" | "agent" | "model";
+  groupBy: "day" | "agent" | "model" | "tenant";
+  /** Only this tenant's runs. */
+  tenantId?: string;
   /** ISO dates; runs (or model calls) with createdAt/at in [from, to). */
   from?: string;
   to?: string;
 }
 
 export interface CostRow {
-  /** The day (YYYY-MM-DD, UTC), the agent name or the model ref. */
+  /** The day (YYYY-MM-DD, UTC), the agent name, the model ref or the tenant ("" = no tenant). */
   key: string;
   costUsd: number;
   /** Runs (day, agent) or model calls (model). */
@@ -120,6 +136,8 @@ export interface ListRunsFilter {
   status?: RunStatus;
   agent?: string;
   threadId?: string;
+  tenantId?: string;
+  resourceId?: string;
   /** Default 50, maximum 500. */
   limit?: number;
 }

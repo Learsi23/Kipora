@@ -17,6 +17,8 @@ export interface MemoryConfig {
     minScore?: number;
     /** Search the run's resourceId sub-namespace (memories of that person). Default false. */
     perResource?: boolean;
+    /** Search the run's tenant documents (subjectSpace({ tenantId }, "tenant")). Default false. */
+    perTenant?: boolean;
   };
 }
 

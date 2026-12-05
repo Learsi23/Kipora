@@ -2,7 +2,7 @@ import { serve, type ServerType } from "@hono/node-server";
 import { createApi, type ApiOptions } from "./app.ts";
 
 export { createApi, type ApiOptions } from "./app.ts";
-export { SCOPES, findApiKey, generateApiKey, hashApiKey, parseApiKeys, type ApiKey, type Scope } from "./auth.ts";
+export { SCOPES, DEFAULT_SCOPES, findApiKey, generateApiKey, hashApiKey, parseApiKeys, type ApiKey, type Scope } from "./auth.ts";
 
 export interface ServeOptions extends ApiOptions {
   /** Default 4320. */

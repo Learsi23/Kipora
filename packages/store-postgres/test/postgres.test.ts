@@ -8,7 +8,7 @@ import { z } from "zod";
 import { Ledger, encryptedStore, generateEncryptionKey, parseEncryptionKeys, type KiporaEvent } from "@kipora/ledger";
 import { callTool, mockEmbedder, mockProvider, router, say } from "@kipora/models";
 import { Kipora, RunLockedError, agent, knowledgeBase, tool, workflow } from "@kipora/core";
-import { PostgresStore, PostgresVectorStore, migrate } from "../src/index.ts";
+import { PostgresStore, PostgresSubjectKeyStore, PostgresVectorStore, migrate } from "../src/index.ts";
 
 const APP_URL = process.env.KIPORA_PG_URL ?? "postgres://kipora_app:kipora_app_dev@127.0.0.1:5434/kipora";
 const ADMIN_URL = process.env.KIPORA_PG_ADMIN_URL ?? "postgres://kipora_admin:kipora_admin_dev@127.0.0.1:5434/kipora";
@@ -241,5 +241,48 @@ describe.skipIf(!available)("Kipora on Postgres", () => {
     expect(ok).toHaveLength(1);
     expect(locked).toHaveLength(1);
     expect((await kA.verify(r0.id)).ok).toBe(true);
+  });
+});
+
+describe.skipIf(!available)("Postgres: tenants and GDPR erasure (Phase 4)", () => {
+  const subjectStores: PostgresSubjectKeyStore[] = [];
+  beforeAll(async () => {
+    await migrate(ADMIN_URL, { appRole: "kipora_app" });
+  });
+  afterAll(async () => {
+    await Promise.all([...stores.map((s) => s.close()), ...subjectStores.map((s) => s.close())]);
+    stores.length = 0;
+  });
+
+  it("filters runs and costs by tenant", async () => {
+    const tenant = `t_${crypto.randomUUID().slice(0, 8)}`;
+    const k = new Kipora({ store: newStore(), providers: [mockProvider({ id: "m", script: [say("a"), say("b")] })],
+      agents: [agent({ name: "soporte", instructions: "", model: router({ tiers: ["m/x"] }) })] });
+    await k.run("soporte", "1", { tenantId: tenant });
+    await k.run("soporte", "2", { tenantId: tenant });
+    expect(await k.store.listRuns!({ tenantId: tenant })).toHaveLength(2);
+    expect(await k.costReport({ groupBy: "tenant", tenantId: tenant })).toEqual([expect.objectContaining({ key: tenant, count: 2 })]);
+    expect(await k.costReport({ groupBy: "model", tenantId: tenant })).toEqual([expect.objectContaining({ key: "m/x", count: 2 })]);
+  });
+
+  it("erases a person: the app role deletes the key, never the events", async () => {
+    const subjects = new PostgresSubjectKeyStore(APP_URL);
+    subjectStores.push(subjects);
+    const raw = newStore();
+    // The key table is shared by every test run in this database: always the same (test-only) master key.
+    const master = parseEncryptionKeys(`pgtest:${Buffer.alloc(32, 7).toString("base64")}`);
+    const k = new Kipora({ store: encryptedStore(raw, master, { subjects }),
+      providers: [mockProvider({ id: "m", script: [say("ok")] })],
+      agents: [agent({ name: "soporte", instructions: "", model: router({ tiers: ["m/x"] }) })] });
+    const person = `cliente-${crypto.randomUUID()}`;
+    const r = await k.run("soporte", "mi DNI es 12345678Z", { resourceId: person });
+    const { rows } = await raw.pool.query("SELECT input::text AS i, resource_id FROM kipora_runs WHERE id = $1", [r.id]);
+    expect(rows[0].i).not.toContain("12345678Z");
+    expect(rows[0].resource_id).toMatch(/^sub_/);
+    const res = await k.eraseSubject(person, { by: "dpo" });
+    expect(res.keyDeleted).toBe(true);
+    expect((await k.store.getRun(r.id))!.input).toEqual({ _erased: true });
+    expect((await k.verify(r.id))).toMatchObject({ ok: true });
+    await expect(raw.pool.query("DELETE FROM kipora_events WHERE run_id = $1", [r.id])).rejects.toThrow();
   });
 });

@@ -50,7 +50,8 @@ export class MemoryStore implements Store {
   async listRuns(filter: ListRunsFilter = {}): Promise<RunRecord[]> {
     return [...this.runs.values()]
       .filter((r) => (!filter.status || r.status === filter.status) && (!filter.agent || r.agent === filter.agent) &&
-        (!filter.threadId || r.threadId === filter.threadId))
+        (!filter.threadId || r.threadId === filter.threadId) && (!filter.tenantId || r.tenantId === filter.tenantId) &&
+        (!filter.resourceId || r.resourceId === filter.resourceId))
       .reverse()
       .slice(0, clampLimit(filter.limit))
       .map((r) => structuredClone(r));
@@ -72,8 +73,10 @@ export class MemoryStore implements Store {
       r.costUsd += cost; r.count++; r.tokensIn += tin; r.tokensOut += tout;
       rows.set(key, r);
     };
+    const tenantOk = (r?: RunRecord) => !q.tenantId || r?.tenantId === q.tenantId;
     if (q.groupBy === "model") {
-      for (const list of this.events.values()) {
+      for (const [runId, list] of this.events) {
+        if (!tenantOk(this.runs.get(runId))) continue;
         for (const e of list) {
           if (e.type !== "model.responded" || !inRange(e.at)) continue;
           add(String(e.payload.model), Number(e.payload.costUsd ?? 0), Number(e.payload.tokensIn ?? 0), Number(e.payload.tokensOut ?? 0));
@@ -81,7 +84,9 @@ export class MemoryStore implements Store {
       }
     } else {
       for (const r of this.runs.values()) {
-        if (inRange(r.createdAt)) add(q.groupBy === "day" ? r.createdAt.slice(0, 10) : r.agent, r.costUsd, r.tokensIn, r.tokensOut);
+        if (!inRange(r.createdAt) || !tenantOk(r)) continue;
+        const key = q.groupBy === "day" ? r.createdAt.slice(0, 10) : q.groupBy === "tenant" ? r.tenantId ?? "" : r.agent;
+        add(key, r.costUsd, r.tokensIn, r.tokensOut);
       }
     }
     return sortRows([...rows.values()], q.groupBy);

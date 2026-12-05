@@ -65,7 +65,16 @@ export interface KnowledgeBase {
 }
 
 const NAME = /^[A-Za-z0-9_-]{1,64}$/;
-const SUBSPACE = /^[A-Za-z0-9_.@:-]{1,200}$/;
+const SUBSPACE = /^[A-Za-z0-9_.@:-]{1,300}$/;
+
+/**
+ * The sub-namespace of a person's (or a tenant's) data. With tenants, "cliente-42" of company A and "cliente-42"
+ * of company B are different people: the tenant always goes first ("acme:cliente-42", "acme:global").
+ */
+export function subjectSpace(ctx: { tenantId?: string; resourceId?: string }, scope: "resource" | "tenant" = "resource"): string {
+  const own = scope === "tenant" ? "shared" : ctx.resourceId ?? "global";
+  return ctx.tenantId ? `${ctx.tenantId}:${own}` : scope === "tenant" ? "shared" : own;
+}
 
 export function knowledgeBase(opts: KnowledgeBaseOptions): KnowledgeBase {
   if (!NAME.test(opts.name)) throw new Error(`Invalid knowledge base name "${opts.name}": use letters, digits, _ or - (max 64)`);
@@ -172,11 +181,13 @@ export interface SearchToolOptions {
   minScore?: number;
   /** Search the calling user's sub-namespace (ToolContext.resourceId) instead of the shared one. */
   perResource?: boolean;
+  /** Search the tenant's own documents (added with { namespace: subjectSpace({ tenantId }, "tenant") }). */
+  perTenant?: boolean;
 }
 
 /** A tool that searches a knowledge base. It is "untrusted" unless the knowledge base is trusted. */
 export function searchTool(kb: KnowledgeBase, o: SearchToolOptions = {}): Tool<{ query: string }, string> {
-  return tool({
+  const t = tool({
     name: o.name ?? "search_knowledge",
     description: o.description ?? `Searches the "${kb.name}" knowledge base and returns the most relevant passages with their source.`,
     input: z.object({ query: z.string().min(1).max(500).describe("What to look for, in natural language") }),
@@ -185,12 +196,13 @@ export function searchTool(kb: KnowledgeBase, o: SearchToolOptions = {}): Tool<{
     run: async ({ query }, ctx) => {
       const hits = await kb.search(query, {
         k: o.k ?? 4, minScore: o.minScore ?? 0,
-        ...(o.perResource ? { namespace: ctx.resourceId ?? "global" } : {}),
+        ...(o.perResource ? { namespace: subjectSpace(ctx) } : o.perTenant ? { namespace: subjectSpace(ctx, "tenant") } : {}),
       });
       if (!hits.length) return "No results.";
       return hits.map((h, i) => `[${i + 1}] (source: ${h.docId}, score ${h.score})\n${h.text}`).join("\n\n");
     },
   });
+  return o.perResource ? { ...t, personalMemory: kb } : t;
 }
 
 export interface RememberToolOptions {
@@ -201,10 +213,10 @@ export interface RememberToolOptions {
 
 /**
  * A tool the model uses to save a lasting fact about the user ("prefers email", "lives in Lima").
- * Saved in the user's sub-namespace (ToolContext.resourceId), so kb.remove({ namespace: user }) forgets them.
+ * Saved in the user's sub-namespace (subjectSpace(ctx)), so kipora.eraseSubject() (or kb.remove({ namespace })) forgets them.
  */
 export function rememberTool(kb: KnowledgeBase, o: RememberToolOptions = {}): Tool<{ fact: string }, string> {
-  return tool({
+  const t = tool({
     name: o.name ?? "remember",
     description: o.description ??
       "Saves a short, lasting fact about the user for future conversations (preferences, context). Never save passwords, card numbers or IDs.",
@@ -213,8 +225,9 @@ export function rememberTool(kb: KnowledgeBase, o: RememberToolOptions = {}): To
     run: async ({ fact }, ctx) => {
       // The idempotency key as id: if this step is retried, the same memory is overwritten, not duplicated.
       // Secrets the model should not have saved (cards, keys...) are redacted, like in the ledger.
-      await kb.add([{ id: ctx.idempotencyKey, text: redactString(fact), metadata: { runId: ctx.runId } }], { namespace: ctx.resourceId ?? "global" });
+      await kb.add([{ id: ctx.idempotencyKey, text: redactString(fact), metadata: { runId: ctx.runId } }], { namespace: subjectSpace(ctx) });
       return "Saved.";
     },
   });
+  return { ...t, personalMemory: kb };
 }

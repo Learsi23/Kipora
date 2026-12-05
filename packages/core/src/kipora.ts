@@ -5,6 +5,7 @@ import {
 } from "@kipora/ledger";
 import { CallError, ModelRouter, ProviderError, type Candidate, type Message, type ModelProvider, type ModelResponse, type RouterConfig, type ToolCall } from "@kipora/models";
 import { buildTimeline, type Timeline } from "./timeline.ts";
+import { subjectSpace } from "./knowledge.ts";
 import type { AgentDef } from "./agent.ts";
 import { parseRateLimit, toToolSpec, type Tool } from "./tool.ts";
 import type { ApprovalRequest, Notifier } from "./notify.ts";
@@ -26,6 +27,44 @@ export interface KiporaOptions {
   signer?: Signer;
   /** Public keys to check signatures in verify(): "k2:base64,k1:base64" (KIPORA_VERIFY_KEYS). */
   verifyKeys?: string;
+  /** Several customer companies on one Kipora (Phase 4): their own model keys and daily limits. */
+  tenants?: TenantConfig;
+}
+
+export interface TenantConfig {
+  /**
+   * The model providers of a tenant, with THAT tenant's API keys (for example providersFromEnv(itsSecrets)).
+   * undefined = the shared providers. Called once per tenant and cached (kipora.refreshTenant(id) to reload).
+   */
+  providers?: (tenantId: string) => ModelProvider[] | undefined;
+  /** Daily limits per tenant (UTC day). Spend is checked before every model call; runs, when a run starts. */
+  quota?: (tenantId: string) => TenantQuota | undefined;
+  /** Every run must say its tenant. Default false. */
+  required?: boolean;
+}
+
+export interface TenantQuota {
+  maxUsdPerDay?: number;
+  maxRunsPerDay?: number;
+}
+
+export interface ErasureResult {
+  /** Opaque reference of the person (what the database knew them as). */
+  ref: string;
+  /** false: there was no key (nothing encrypted for them yet, or already erased). */
+  keyDeleted: boolean;
+  /** Memories deleted per knowledge base. */
+  knowledgeBases: Array<{ name: string; removed: number }>;
+  /** The run that records the erasure in the ledger (signed, with no personal data). */
+  auditRunId: string;
+}
+
+/** A tenant reached its daily limit: no new run starts (the API answers 429). */
+export class QuotaError extends Error {
+  constructor(readonly tenantId: string, message: string) {
+    super(message);
+    this.name = "QuotaError";
+  }
 }
 
 export interface ForkOptions {
@@ -62,13 +101,16 @@ export interface RunResult {
   /** Workflows with status "waiting": what they wait for. */
   wait?: WaitInfo;
   threadId?: string;
+  tenantId?: string;
 }
 
 export interface RunOptions {
   /** Conversation id: runs with the same threadId see the previous turns (agent.memory.lastMessages). */
   threadId?: string;
-  /** Who the run is for (a customer id...): memories are kept per resourceId. */
+  /** Who the run is for (a customer id...): memories are kept per resourceId, and eraseSubject() forgets them. */
   resourceId?: string;
+  /** The customer company (multi-tenant): its keys, its limits, and nobody else sees its runs. */
+  tenantId?: string;
 }
 
 const ID = /^[A-Za-z0-9_.@:-]{1,200}$/;
@@ -125,6 +167,18 @@ class RunFailure extends Error {
   }
 }
 
+const TENANT = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/** Tenant and person of a run, as recorded in run.started. */
+function scopeOf(opts: RunOptions): Record<string, string> {
+  return { ...(opts.tenantId ? { tenantId: opts.tenantId } : {}), ...(opts.resourceId ? { resourceId: opts.resourceId } : {}) };
+}
+
+/** A value whose personal data was erased (see eraseSubject). */
+export function isErased(v: unknown): boolean {
+  return typeof v === "object" && v !== null && (v as { _erased?: unknown })._erased === true;
+}
+
 const LOOP_LIMIT = 3; // same tool with the same arguments 3 times in a row = loop
 const INVALID_LIMIT = 2; // 2 invalid arguments in a row = the model can't cope, escalate
 
@@ -154,6 +208,8 @@ export class Kipora {
   /** Fallback for stores without countToolCalls(): call times per tool, this process only. */
   private localToolCalls = new Map<string, string[]>();
   private signer?: Signer;
+  private tenants?: TenantConfig;
+  private tenantRouters = new Map<string, ModelRouter>();
   private verifyKeys?: ReturnType<typeof parsePublicKeys>;
 
   constructor(opts: KiporaOptions) {
@@ -162,6 +218,7 @@ export class Kipora {
     this.router = new ModelRouter(opts.providers);
     this.notifiers = opts.notifiers ?? [];
     this.signer = opts.signer;
+    this.tenants = opts.tenants;
     // The signer's own public key always counts, so verify() works without extra configuration.
     const keys = [opts.verifyKeys, opts.signer?.publicKey].filter(Boolean).join(",");
     this.verifyKeys = keys ? parsePublicKeys(keys) : undefined;
@@ -177,25 +234,61 @@ export class Kipora {
     for (const [k, v] of Object.entries(opts)) {
       if (v !== undefined && !ID.test(String(v))) throw new Error(`Invalid ${k} "${v}": letters, digits and _ . @ : - (max 200)`);
     }
+    if (opts.tenantId !== undefined && !TENANT.test(opts.tenantId)) throw new Error(`Invalid tenantId "${opts.tenantId}": letters, digits and _ . - (max 64)`);
+    if (this.tenants?.required && !opts.tenantId) throw new Error("This Kipora is multi-tenant: run() needs a tenantId");
+    if (!this.agents.has(name) && !this.workflows.has(name)) throw new Error(`Agent "${name}" does not exist`);
+    await this.checkQuota(opts.tenantId, "run");
     const wf = this.workflows.get(name);
     if (wf) {
       const parsed = wf.input ? wf.input.parse(input) : input;
-      const id = await this.createRunRecord(name, parsed);
+      const id = await this.createRunRecord(name, parsed, undefined, opts);
       return this.withLock(id, async () => {
-        await this.ledger.append(id, "run.started", { workflow: name, input: parsed });
+        await this.ledger.append(id, "run.started", { workflow: name, input: parsed, ...scopeOf(opts) });
         return this.executeWorkflow(id, wf, parsed, {});
       });
     }
     return this.startAgentRun(name, input, undefined, undefined, opts);
   }
 
-  private async createRunRecord(name: string, input: unknown, id = `run_${randomUUID()}`, threadId?: string): Promise<string> {
+  private async createRunRecord(name: string, input: unknown, id = `run_${randomUUID()}`, opts: RunOptions = {}): Promise<string> {
     const now = new Date().toISOString();
     await this.store.createRun({
       id, agent: name, status: "running", input, output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now, updatedAt: now,
-      threadId: threadId ?? null,
+      threadId: opts.threadId ?? null, tenantId: opts.tenantId ?? null, resourceId: opts.resourceId ?? null,
     });
     return id;
+  }
+
+  /** The model router of a tenant (its own providers and keys), or the shared one. */
+  private routerFor(tenantId?: string): ModelRouter {
+    if (!tenantId || !this.tenants?.providers) return this.router;
+    let r = this.tenantRouters.get(tenantId);
+    if (!r) {
+      const providers = this.tenants.providers(tenantId);
+      r = providers ? new ModelRouter(providers) : this.router;
+      this.tenantRouters.set(tenantId, r);
+    }
+    return r;
+  }
+
+  /** Reloads a tenant's providers next time (after its keys changed). */
+  refreshTenant(tenantId: string): void {
+    this.tenantRouters.delete(tenantId);
+  }
+
+  /** Daily limits of a tenant. "run": before starting (throws QuotaError); "call": before a model call (fails the run). */
+  private async checkQuota(tenantId: string | undefined, when: "run" | "call"): Promise<void> {
+    const q = tenantId ? this.tenants?.quota?.(tenantId) : undefined;
+    if (!q || (q.maxUsdPerDay === undefined && q.maxRunsPerDay === undefined)) return;
+    if (!this.store.costReport) throw new Error("Tenant quotas need a store with costReport()");
+    const [today] = await this.store.costReport({ groupBy: "tenant", tenantId, from: new Date().toISOString().slice(0, 10) });
+    const spent = today?.costUsd ?? 0;
+    let problem: string | undefined;
+    if (q.maxUsdPerDay !== undefined && spent >= q.maxUsdPerDay) problem = `Tenant "${tenantId}" reached its daily spend limit (${spent.toFixed(4)} of ${q.maxUsdPerDay} USD)`;
+    else if (when === "run" && q.maxRunsPerDay !== undefined && (today?.count ?? 0) >= q.maxRunsPerDay) problem = `Tenant "${tenantId}" reached its daily limit of ${q.maxRunsPerDay} runs`;
+    if (!problem) return;
+    if (when === "run") throw new QuotaError(tenantId!, problem);
+    throw new RunFailure("quota", problem);
   }
 
   private async startAgentRun(
@@ -205,11 +298,11 @@ export class Kipora {
     // Memory is read BEFORE the run exists (so this run is not its own history) and recorded in run.started:
     // a replay sees exactly the same history and recalled passages.
     const memory = await this.loadMemory(agent, input, opts);
-    const runId = await this.createRunRecord(agentName, input, id, opts.threadId);
+    const runId = await this.createRunRecord(agentName, input, id, opts);
     return this.withLock(runId, async () => {
       await this.ledger.append(runId, "run.started", {
         agent: agentName, input, privacy: agent.privacy ?? "any", ...(parent ? { parent } : {}),
-        ...(opts.threadId ? { threadId: opts.threadId } : {}), ...(opts.resourceId ? { resourceId: opts.resourceId } : {}),
+        ...(opts.threadId ? { threadId: opts.threadId } : {}), ...scopeOf(opts),
         ...memory,
       });
       return this.execute(runId, agent, input, {});
@@ -222,7 +315,11 @@ export class Kipora {
     const last = agent.memory?.lastMessages ?? 10;
     if (opts.threadId && last > 0) {
       if (!this.store.listRuns) throw new Error("This store cannot list runs: threads need listRuns()");
-      const previous = (await this.store.listRuns({ threadId: opts.threadId, status: "completed", limit: last })).reverse();
+      const previous = (await this.store.listRuns({
+        threadId: opts.threadId, status: "completed", limit: last, ...(opts.tenantId ? { tenantId: opts.tenantId } : {}),
+      })).reverse()
+        // A thread never crosses tenants, and the turns of an erased person are gone.
+        .filter((r) => (r.tenantId ?? undefined) === opts.tenantId && !isErased(r.input) && !isErased(r.output));
       out.history = previous.flatMap((r) => [
         { role: "user", content: typeof r.input === "string" ? r.input : JSON.stringify(r.input) },
         { role: "assistant", content: typeof r.output === "string" ? r.output : JSON.stringify(r.output ?? "") },
@@ -233,7 +330,7 @@ export class Kipora {
       const query = typeof input === "string" ? input : JSON.stringify(input);
       const hits = await recall.kb.search(query, {
         k: recall.k ?? 3, minScore: recall.minScore ?? 0.3,
-        ...(recall.perResource ? { namespace: opts.resourceId ?? "global" } : {}),
+        ...(recall.perResource ? { namespace: subjectSpace(opts) } : recall.perTenant ? { namespace: subjectSpace(opts, "tenant") } : {}),
       });
       out.recalled = { kb: recall.kb.name, trust: recall.kb.trust, hits: hits.map((h) => ({ id: h.id, text: h.text, score: h.score })) };
     }
@@ -383,7 +480,7 @@ export class Kipora {
   }
 
   /** Tool calls waiting for a human, newest runs first. Needs a store with listRuns(). */
-  async pendingApprovals(filter: { agent?: string; limit?: number } = {}): Promise<ApprovalRequest[]> {
+  async pendingApprovals(filter: { agent?: string; tenantId?: string; limit?: number } = {}): Promise<ApprovalRequest[]> {
     if (!this.store.listRuns) throw new Error("This store cannot list runs (listRuns is missing)");
     const pending: ApprovalRequest[] = [];
     for (const run of await this.store.listRuns({ status: "paused", ...filter })) {
@@ -406,8 +503,8 @@ export class Kipora {
    */
   registerAgent(a: AgentDef, opts: { replace?: boolean } = {}): void {
     if (this.workflows.has(a.name) || (this.agents.has(a.name) && !opts.replace)) throw new Error(`Duplicate agent: ${a.name}`);
-    // Check the configuration now, not in the middle of a run.
-    this.router.candidates(a.model, a.privacy);
+    // Check the configuration now, not in the middle of a run (with per-tenant providers it is checked per run).
+    if (!this.tenants?.providers) this.router.candidates(a.model, a.privacy);
     this.agents.set(a.name, a);
   }
 
@@ -450,6 +547,47 @@ export class Kipora {
     return exportBundle(run, await this.store.listEvents(runId));
   }
 
+  /**
+   * GDPR right to erasure ("right to be forgotten") on an append-only ledger:
+   *  1. deletes the person's memories in every knowledge base that keeps them (recall perResource, rememberTool,
+   *     searchTool perResource, plus `knowledgeBases`),
+   *  2. deletes the person's key: everything personal in their runs (inputs, answers, tool data) becomes unreadable
+   *     for good, while the events stay and the chain still verifies,
+   *  3. records the erasure in the ledger ("subject.erased", signed if there is a signer), without personal data.
+   * Needs encryptedStore(store, keys, { subjects }). Runs of that person can no longer be resumed or forked.
+   */
+  async eraseSubject(resourceId: string, opts: { by: string; tenantId?: string; knowledgeBases?: Array<{ name: string; remove(o: { namespace?: string }): Promise<number> }> }): Promise<ErasureResult> {
+    if (!ID.test(resourceId)) throw new Error(`Invalid resourceId "${resourceId}"`);
+    if (opts.tenantId !== undefined && !TENANT.test(opts.tenantId)) throw new Error(`Invalid tenantId "${opts.tenantId}"`);
+    const by = opts.by?.trim();
+    if (!by) throw new Error("eraseSubject(): `by` is required (who asked for the erasure)");
+    if (!this.store.eraseSubject) {
+      throw new Error("Erasure needs per-person keys: use encryptedStore(store, keys, { subjects }) (see sqliteSubjectKeys / postgresSubjectKeys)");
+    }
+    // 1. Memories (deleting vectors is allowed: they are not the ledger).
+    const bases = new Map<string, { name: string; remove(o: { namespace?: string }): Promise<number> }>();
+    for (const a of this.agents.values()) {
+      if (a.memory?.recall?.perResource) bases.set(a.memory.recall.kb.name, a.memory.recall.kb);
+      for (const t of a.tools ?? []) if (t.personalMemory) bases.set(t.personalMemory.name, t.personalMemory);
+    }
+    for (const kb of opts.knowledgeBases ?? []) bases.set(kb.name, kb);
+    const namespace = subjectSpace({ resourceId, ...(opts.tenantId ? { tenantId: opts.tenantId } : {}) });
+    const knowledgeBases: ErasureResult["knowledgeBases"] = [];
+    for (const kb of bases.values()) knowledgeBases.push({ name: kb.name, removed: await kb.remove({ namespace }) });
+    // 2. The key.
+    const { ref, erased } = await this.store.eraseSubject(resourceId, opts.tenantId);
+    // 3. The record. It names the opaque reference only, never the person.
+    const auditRunId = await this.createRunRecord("_erasure", { erasedRef: ref }, undefined, opts.tenantId ? { tenantId: opts.tenantId } : {});
+    await this.withLock(auditRunId, async () => {
+      await this.ledger.append(auditRunId, "subject.erased", { erasedRef: ref, keyDeleted: erased, by, knowledgeBases, ...(opts.tenantId ? { tenantId: opts.tenantId } : {}) });
+      const output = { erasedRef: ref, keyDeleted: erased };
+      await this.ledger.append(auditRunId, "run.completed", { output });
+      await this.store.updateRun(auditRunId, { status: "completed", output });
+      return this.toResult((await this.store.getRun(auditRunId))!);
+    });
+    return { ref, keyDeleted: erased, knowledgeBases, auditRunId };
+  }
+
   /** The run step by step, with the conversation as the model saw it at each point (time travel). */
   async timeline(runId: string): Promise<Timeline> {
     if (!(await this.store.getRun(runId))) throw new Error(`Run ${runId} does not exist`);
@@ -469,6 +607,7 @@ export class Kipora {
     const events = await this.ledger.events(runId);
     const started = events[0];
     if (started?.type !== "run.started" || started.payload.workflow) throw new ForkError("Only agent runs can be forked");
+    if (isErased(started.payload)) throw new ForkError(`Run ${runId} belongs to a person whose data was erased`);
     const atSeq = opts.atSeq ?? started.seq;
     const point = buildTimeline(events).steps.find((s) => s.seq === atSeq);
     if (!point?.forkable) throw new ForkError(`Event ${atSeq} is not a point a run can branch from (see timeline(): forkable steps)`);
@@ -502,8 +641,10 @@ export class Kipora {
     prefix = prefix.filter((e) => !(e.type === "tool.called" && !closed.has(e.payload.stepKey)) && !(e.type === "approval.requested" && !decided.has(e.payload.stepKey)));
 
     const input = started.payload.input;
-    const threadId = typeof started.payload.threadId === "string" ? started.payload.threadId : undefined;
-    const id = await this.createRunRecord(agent.name, input, undefined, threadId);
+    const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+    const id = await this.createRunRecord(agent.name, input, undefined, {
+      threadId: str(started.payload.threadId), tenantId: str(started.payload.tenantId), resourceId: str(started.payload.resourceId),
+    });
     return this.withLock(id, async () => {
       for (const e of prefix) {
         let payload = e.payload;
@@ -531,14 +672,32 @@ export class Kipora {
     const events = await this.ledger.events(runId);
     const state = this.replayState(events);
     const started = events.find((e) => e.type === "run.started")?.payload ?? {};
+    // The person's data is gone (eraseSubject): there is nothing to continue from.
+    if (isErased(started) || events.some((e) => isErased(e.payload) && e.type !== "run.started")) {
+      const message = "This run belongs to a person whose data was erased: it cannot continue";
+      await this.ledger.append(runId, "run.failed", { code: "erased", error: message });
+      await this.store.updateRun(runId, { status: "failed" });
+      return { ...this.toResult((await this.store.getRun(runId))!), error: message };
+    }
     const meta = {
       ...(started.threadId ? { threadId: String(started.threadId) } : {}),
       ...(started.resourceId ? { resourceId: String(started.resourceId) } : {}),
+      ...(started.tenantId ? { tenantId: String(started.tenantId) } : {}),
     };
+    const router = this.routerFor(meta.tenantId);
     const history = (started.history as Array<{ role: "user" | "assistant"; content: string }> | undefined) ?? [];
     const recalled = started.recalled as { kb: string; trust: string; hits: Array<{ id: string; text: string }> } | undefined;
     const recalledUntrusted = !!recalled?.hits.length && recalled.trust === "untrusted";
-    const candidates = this.router.candidates(agent.model, agent.privacy);
+    let candidates: Candidate[];
+    try {
+      candidates = router.candidates(agent.model, agent.privacy);
+    } catch (err) {
+      // For example, a tenant without a key for a provider the agent needs.
+      const message = err instanceof Error ? err.message : String(err);
+      await this.ledger.append(runId, "run.failed", { code: "config", error: message });
+      await this.store.updateRun(runId, { status: "failed" });
+      return { ...this.toResult((await this.store.getRun(runId))!), error: message };
+    }
     const escalateOn = agent.model.escalateOn ?? ["error", "timeout", "invalid_output"];
     const tools = new Map((agent.tools ?? []).map((t) => [t.name, t] as const));
     const toolSpecs = [...tools.values()].map(toToolSpec);
@@ -575,7 +734,7 @@ export class Kipora {
           response = recorded.payload.response as ModelResponse;
         } else {
           if (step >= maxSteps) throw new RunFailure("max_steps", `Reached the maximum of ${maxSteps} steps`);
-          response = await this.callModel(runId, modelKey, agent, system, candidates, state, escalateOn, messages, toolSpecs, maxTokens);
+          response = await this.callModel(runId, modelKey, agent, system, candidates, state, escalateOn, messages, toolSpecs, maxTokens, router, meta.tenantId);
         }
         messages.push({ role: "assistant", content: response.text, toolCalls: response.toolCalls, raw: response.raw });
 
@@ -656,16 +815,18 @@ export class Kipora {
   private async callModel(
     runId: string, stepKey: string, agent: AgentDef, system: string, candidates: Candidate[], state: ReplayState,
     escalateOn: string[], messages: Message[], toolSpecs: ReturnType<typeof toToolSpec>[], maxTokens: number,
+    router: ModelRouter = this.router, tenantId?: string,
   ): Promise<ModelResponse> {
     let sameModelRetries = 0;
     while (true) {
       const c = candidates[state.tier]!;
+      await this.checkQuota(tenantId, "call");
 
       // Budget: does this call fit?
       const maxUsd = agent.budget?.maxUsd;
       if (maxUsd !== undefined) {
         const chars = system.length + JSON.stringify(messages).length + JSON.stringify(toolSpecs).length;
-        const estimate = this.router.estimate(c, chars, maxTokens);
+        const estimate = router.estimate(c, chars, maxTokens);
         if (state.costUsd + estimate > maxUsd) {
           throw new RunFailure("budget", `Budget exhausted: spent ${state.costUsd.toFixed(6)} USD, the next call would cost ~${estimate.toFixed(6)} USD and the limit is ${maxUsd} USD`);
         }
@@ -673,7 +834,7 @@ export class Kipora {
 
       await this.ledger.append(runId, "model.requested", { stepKey, model: c.ref, tier: state.tier, messages: messages.length });
       try {
-        const r = await this.router.call(c, { system, messages, tools: toolSpecs, maxTokens }, agent.model.timeoutMs);
+        const r = await router.call(c, { system, messages, tools: toolSpecs, maxTokens }, agent.model.timeoutMs);
         state.costUsd += r.costUsd;
         state.tokensIn += r.response.usage.inputTokens;
         state.tokensOut += r.response.usage.outputTokens;
@@ -825,11 +986,23 @@ export class Kipora {
   // =====================================================================
 
   private async executeWorkflow(runId: string, wf: WorkflowDef, input: unknown, opts: ResumeOptions): Promise<RunResult> {
-    const { ctx, control } = createContext(runId, await this.ledger.events(runId), {
+    const events = await this.ledger.events(runId);
+    if (events.some((e) => isErased(e.payload))) {
+      const message = "This workflow belongs to a person whose data was erased: it cannot continue";
+      await this.ledger.append(runId, "run.failed", { code: "erased", error: message });
+      await this.store.updateRun(runId, { status: "failed" });
+      return { ...this.toResult((await this.store.getRun(runId))!), error: message };
+    }
+    // Child agents belong to the same tenant and person as the workflow.
+    const p = events[0]?.payload ?? {};
+    const scope: RunOptions = {
+      ...(typeof p.tenantId === "string" ? { tenantId: p.tenantId } : {}), ...(typeof p.resourceId === "string" ? { resourceId: p.resourceId } : {}),
+    };
+    const { ctx, control } = createContext(runId, events, {
       append: (type, payload) => this.ledger.append(runId, type, payload),
       runChild: async (childRunId, agentName, childInput, step) => {
         const child = await this.store.getRun(childRunId);
-        const r = !child ? await this.startAgentRun(agentName, childInput, childRunId, { runId, step })
+        const r = !child ? await this.startAgentRun(agentName, childInput, childRunId, { runId, step }, scope)
           : child.status === "running" ? await this.resumeRun(childRunId) // crashed half-way: continue it
           : this.toResult(child);
         return { status: r.status, output: r.output, costUsd: r.costUsd, ...(r.error ? { error: r.error } : {}) };
@@ -948,6 +1121,7 @@ export class Kipora {
     return {
       id: run.id, status: run.status, output: run.output ?? null,
       costUsd: run.costUsd, tokensIn: run.tokensIn, tokensOut: run.tokensOut, ...(run.threadId ? { threadId: run.threadId } : {}),
+      ...(run.tenantId ? { tenantId: run.tenantId } : {}),
     };
   }
 }

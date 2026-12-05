@@ -6,9 +6,12 @@ import { z } from "zod";
  *  - runs:read          list and read runs, events, ledger verification, pending approvals
  *  - runs:write         start and resume runs
  *  - approvals:decide   approve or deny tool calls waiting for a human
+ *  - subjects:erase     erase everything about a person (GDPR right to erasure). Never given by default.
  */
-export const SCOPES = ["runs:read", "runs:write", "approvals:decide"] as const;
+export const SCOPES = ["runs:read", "runs:write", "approvals:decide", "subjects:erase"] as const;
 export type Scope = (typeof SCOPES)[number];
+/** What a new key gets when no scopes are given: everything except erasing people. */
+export const DEFAULT_SCOPES: Scope[] = ["runs:read", "runs:write", "approvals:decide"];
 
 export interface ApiKey {
   /** Who uses the key ("lora-studio", "ana"...). Recorded in the ledger as `by` when deciding. */
@@ -16,12 +19,18 @@ export interface ApiKey {
   /** "sha256:<hex>" of the key. The key itself is never stored. */
   hash: string;
   scopes: Scope[];
+  /**
+   * The customer company this key belongs to (multi-tenant). The key only sees and creates runs of that tenant;
+   * other tenants' runs answer 404. Without it, the key is a platform (admin) key and sees every tenant.
+   */
+  tenant?: string;
 }
 
 const apiKeySchema = z.object({
   name: z.string().regex(/^[a-zA-Z0-9_.@-]{1,64}$/, "letters, digits, _ . @ - (max 64)"),
   hash: z.string().regex(/^sha256:[0-9a-f]{64}$/, 'must be "sha256:" + 64 hex characters'),
   scopes: z.array(z.enum(SCOPES)).min(1),
+  tenant: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/, "letters, digits, _ . - (max 64)").optional(),
 });
 
 /** Parses KIPORA_API_KEYS (a JSON array of { name, hash, scopes }). Throws a clear error if it is wrong. */
@@ -48,9 +57,9 @@ export function hashApiKey(key: string): string {
 }
 
 /** A new random key ("kip_" + 43 characters, 256 bits) and the entry to put in KIPORA_API_KEYS. */
-export function generateApiKey(name: string, scopes: Scope[] = [...SCOPES]): { key: string; entry: ApiKey } {
+export function generateApiKey(name: string, scopes: Scope[] = DEFAULT_SCOPES, opts: { tenant?: string } = {}): { key: string; entry: ApiKey } {
   const key = `kip_${randomBytes(32).toString("base64url")}`;
-  return { key, entry: apiKeySchema.parse({ name, hash: hashApiKey(key), scopes }) as ApiKey };
+  return { key, entry: apiKeySchema.parse({ name, hash: hashApiKey(key), scopes, ...(opts.tenant ? { tenant: opts.tenant } : {}) }) as ApiKey };
 }
 
 /** Finds the key matching a presented token. Compares every hash in constant time. */

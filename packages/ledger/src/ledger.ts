@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { GENESIS, computeHash } from "./hash.ts";
+import { randomBytes, randomUUID } from "node:crypto";
+import { GENESIS, computeHash, verifyChain } from "./hash.ts";
 import { redact } from "./redact.ts";
 import { signHead, type Signer } from "./sign.ts";
 import type { EventType, KiporaEvent, Store } from "./types.ts";
@@ -10,6 +10,8 @@ export interface VerifyResult {
   /** On failure: the first event that does not add up, and why. */
   brokenAt?: number;
   reason?: string;
+  /** Events whose personal content was erased (GDPR): checked as links only. */
+  erased?: number;
 }
 
 /**
@@ -28,6 +30,8 @@ export class Ledger {
     const seq = head.seq + 1;
     const at = new Date().toISOString();
     const clean = redact(payload);
+    // With per-person keys, a random salt (encrypted with the person's data) keeps erased content unguessable from its hash.
+    if (this.store.saltEvents) clean._salt = randomBytes(12).toString("base64url");
     const hash = computeHash({ prevHash: head.hash, runId, seq, type, payload: clean, at });
     const event: KiporaEvent = { id: randomUUID(), runId, seq, type, payload: clean, at, prevHash: head.hash, hash };
     await this.store.appendEvent(event);
@@ -41,16 +45,7 @@ export class Ledger {
 
   /** Recomputes every hash and checks that each link points to the previous one. */
   async verify(runId: string): Promise<VerifyResult> {
-    const events = await this.store.listEvents(runId);
-    let prev = GENESIS;
-    for (const [i, e] of events.entries()) {
-      if (e.seq !== i + 1) return { ok: false, events: events.length, brokenAt: e.seq, reason: "an event is missing or out of order" };
-      if (e.prevHash !== prev) return { ok: false, events: events.length, brokenAt: e.seq, reason: "prevHash does not match the previous event" };
-      const expected = computeHash({ prevHash: e.prevHash, runId: e.runId, seq: e.seq, type: e.type, payload: e.payload, at: e.at });
-      if (expected !== e.hash) return { ok: false, events: events.length, brokenAt: e.seq, reason: "the event content was modified" };
-      prev = e.hash;
-    }
-    return { ok: true, events: events.length };
+    return verifyChain(await this.store.listEvents(runId), runId);
   }
 
   /** Last event of the run: { seq, hash } ({ 0, "GENESIS" } if it has none). */

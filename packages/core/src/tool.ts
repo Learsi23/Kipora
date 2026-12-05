@@ -20,6 +20,8 @@ export interface ToolContext {
   threadId?: string;
   /** Who the run is for (a customer, a user): used to keep memories per person. */
   resourceId?: string;
+  /** The customer company the run belongs to (multi-tenant). */
+  tenantId?: string;
 }
 
 export interface ToolPolicy<I> {
@@ -64,6 +66,8 @@ export interface Tool<I = any, O = unknown> {
    * "taints" the run: later calls to sensitive tools follow `policy.whenTainted`. Default "trusted".
    */
   trust?: "trusted" | "untrusted";
+  /** The knowledge base where this tool keeps per-person memories: kipora.eraseSubject() empties it too. */
+  personalMemory?: { name: string; remove(opts: { namespace?: string }): Promise<number> };
   run: (args: I, ctx: ToolContext) => O | Promise<O>;
 }
 

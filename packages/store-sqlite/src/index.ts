@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { LocalRunLocks, checkWhere, clampLimit, sortRows, type MetadataValue, type VectorMatch, type VectorRecord, type VectorStore, type CostQuery, type CostRow, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
+import { LocalRunLocks, checkWhere, clampLimit, sortRows, type MetadataValue, type SubjectKeyRow, type SubjectKeyStore, type VectorMatch, type VectorRecord, type VectorStore, type CostQuery, type CostRow, type ListRunsFilter, type KiporaEvent, type RunLock, type RunRecord, type Store } from "@kipora/ledger";
 
 /**
  * SQLite store using Node's built-in module (node:sqlite).
@@ -62,24 +62,31 @@ export class SqliteStore implements Store {
     const cols = this.db.prepare("PRAGMA table_info(runs)").all() as Array<{ name: string }>;
     if (!cols.some((c) => c.name === "wake_at")) this.db.exec("ALTER TABLE runs ADD COLUMN wake_at TEXT");
     if (!cols.some((c) => c.name === "thread_id")) this.db.exec("ALTER TABLE runs ADD COLUMN thread_id TEXT");
+    // Phase 4: tenants and data subjects.
+    if (!cols.some((c) => c.name === "tenant_id")) this.db.exec("ALTER TABLE runs ADD COLUMN tenant_id TEXT");
+    if (!cols.some((c) => c.name === "resource_id")) this.db.exec("ALTER TABLE runs ADD COLUMN resource_id TEXT");
     this.db.exec(`CREATE INDEX IF NOT EXISTS runs_wake_idx ON runs (status, wake_at);
-      CREATE INDEX IF NOT EXISTS runs_thread_idx ON runs (thread_id, created_at)`);
+      CREATE INDEX IF NOT EXISTS runs_thread_idx ON runs (thread_id, created_at);
+      CREATE INDEX IF NOT EXISTS runs_tenant_idx ON runs (tenant_id, created_at);
+      CREATE INDEX IF NOT EXISTS runs_resource_idx ON runs (resource_id)`);
   }
 
   async createRun(run: RunRecord): Promise<void> {
     this.db
       .prepare(
-        `INSERT INTO runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at, wake_at, thread_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, agent, status, input, output, cost_usd, tokens_in, tokens_out, created_at, updated_at, wake_at, thread_id, tenant_id, resource_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(run.id, run.agent, run.status, JSON.stringify(run.input), JSON.stringify(run.output ?? null),
-        run.costUsd, run.tokensIn, run.tokensOut, run.createdAt, run.updatedAt, run.wakeAt ?? null, run.threadId ?? null);
+        run.costUsd, run.tokensIn, run.tokensOut, run.createdAt, run.updatedAt, run.wakeAt ?? null, run.threadId ?? null,
+        run.tenantId ?? null, run.resourceId ?? null);
   }
 
   async updateRun(id: string, patch: Partial<Omit<RunRecord, "id">>): Promise<void> {
     const columns: Record<string, string> = {
       agent: "agent", status: "status", input: "input", output: "output", costUsd: "cost_usd",
       tokensIn: "tokens_in", tokensOut: "tokens_out", createdAt: "created_at", wakeAt: "wake_at", threadId: "thread_id",
+      tenantId: "tenant_id", resourceId: "resource_id",
     };
     const sets: string[] = [];
     const values: Array<string | number | null> = [];
@@ -102,8 +109,10 @@ export class SqliteStore implements Store {
   async listRuns(filter: ListRunsFilter = {}): Promise<RunRecord[]> {
     const rows = this.db
       .prepare(`SELECT * FROM runs WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR agent = ?2) AND (?4 IS NULL OR thread_id = ?4)
+                  AND (?5 IS NULL OR tenant_id = ?5) AND (?6 IS NULL OR resource_id = ?6)
                 ORDER BY created_at DESC, rowid DESC LIMIT ?3`)
-      .all(filter.status ?? null, filter.agent ?? null, clampLimit(filter.limit), filter.threadId ?? null) as Record<string, any>[];
+      .all(filter.status ?? null, filter.agent ?? null, clampLimit(filter.limit), filter.threadId ?? null,
+        filter.tenantId ?? null, filter.resourceId ?? null) as Record<string, any>[];
     return rows.map(toRun);
   }
 
@@ -136,14 +145,17 @@ export class SqliteStore implements Store {
   }
 
   async costReport(q: CostQuery): Promise<CostRow[]> {
-    const range = [q.from ?? null, q.to ?? null];
+    const args = [q.from ?? null, q.to ?? null, q.tenantId ?? null];
+    const key = q.groupBy === "day" ? "substr(created_at, 1, 10)" : q.groupBy === "tenant" ? "COALESCE(tenant_id, '')" : "agent";
     const rows = q.groupBy === "model"
-      ? this.db.prepare(`SELECT json_extract(payload, '$.model') AS key, SUM(COALESCE(json_extract(payload, '$.costUsd'), 0)) AS cost,
-            COUNT(*) AS n, SUM(COALESCE(json_extract(payload, '$.tokensIn'), 0)) AS tin, SUM(COALESCE(json_extract(payload, '$.tokensOut'), 0)) AS tout
-          FROM events WHERE type = 'model.responded' AND (?1 IS NULL OR at >= ?1) AND (?2 IS NULL OR at < ?2) GROUP BY key`).all(...range)
-      : this.db.prepare(`SELECT ${q.groupBy === "day" ? "substr(created_at, 1, 10)" : "agent"} AS key, SUM(cost_usd) AS cost, COUNT(*) AS n,
-            SUM(tokens_in) AS tin, SUM(tokens_out) AS tout
-          FROM runs WHERE (?1 IS NULL OR created_at >= ?1) AND (?2 IS NULL OR created_at < ?2) GROUP BY key`).all(...range);
+      ? this.db.prepare(`SELECT json_extract(e.payload, '$.model') AS key, SUM(COALESCE(json_extract(e.payload, '$.costUsd'), 0)) AS cost,
+            COUNT(*) AS n, SUM(COALESCE(json_extract(e.payload, '$.tokensIn'), 0)) AS tin, SUM(COALESCE(json_extract(e.payload, '$.tokensOut'), 0)) AS tout
+          FROM events e JOIN runs r ON r.id = e.run_id
+          WHERE e.type = 'model.responded' AND (?1 IS NULL OR e.at >= ?1) AND (?2 IS NULL OR e.at < ?2) AND (?3 IS NULL OR r.tenant_id = ?3)
+          GROUP BY key`).all(...args)
+      : this.db.prepare(`SELECT ${key} AS key, SUM(cost_usd) AS cost, COUNT(*) AS n, SUM(tokens_in) AS tin, SUM(tokens_out) AS tout
+          FROM runs WHERE (?1 IS NULL OR created_at >= ?1) AND (?2 IS NULL OR created_at < ?2) AND (?3 IS NULL OR tenant_id = ?3)
+          GROUP BY key`).all(...args);
     return sortRows((rows as Record<string, any>[]).map(toCostRow), q.groupBy);
   }
 
@@ -163,6 +175,7 @@ function toRun(row: Record<string, any>): RunRecord {
     input: JSON.parse(row.input), output: row.output == null ? null : JSON.parse(row.output),
     costUsd: row.cost_usd, tokensIn: row.tokens_in, tokensOut: row.tokens_out,
     createdAt: row.created_at, updatedAt: row.updated_at, wakeAt: row.wake_at ?? null, threadId: row.thread_id ?? null,
+    tenantId: row.tenant_id ?? null, resourceId: row.resource_id ?? null,
   };
 }
 
@@ -247,4 +260,35 @@ function whereSql(where?: Record<string, MetadataValue>): { sql: string; params:
     sql: entries.map(([k]) => ` AND json_extract(metadata, '$.${k}') = ?`).join(""),
     params: entries.map(([, v]) => (typeof v === "boolean" ? (v ? 1 : 0) : v)),
   };
+}
+
+/**
+ * Per-person keys in SQLite (GDPR erasure with encryptedStore(..., { subjects })). Deleting a row is the erasure,
+ * so this table, unlike the ledger, allows DELETE. Pass the same file as the store, or a separate one.
+ */
+export class SqliteSubjectKeyStore implements SubjectKeyStore {
+  private db: DatabaseSync;
+
+  constructor(pathOrDb: string | DatabaseSync = ":memory:") {
+    this.db = typeof pathOrDb === "string" ? new DatabaseSync(pathOrDb) : pathOrDb;
+    this.db.exec(`CREATE TABLE IF NOT EXISTS subject_keys (ref TEXT PRIMARY KEY, wrapped_key TEXT NOT NULL, created_at TEXT NOT NULL)`);
+  }
+
+  async get(ref: string): Promise<SubjectKeyRow | undefined> {
+    const r = this.db.prepare("SELECT * FROM subject_keys WHERE ref = ?").get(ref) as Record<string, string> | undefined;
+    return r ? { ref: r.ref!, wrappedKey: r.wrapped_key!, createdAt: r.created_at! } : undefined;
+  }
+
+  async create(row: SubjectKeyRow): Promise<SubjectKeyRow> {
+    this.db.prepare("INSERT OR IGNORE INTO subject_keys (ref, wrapped_key, created_at) VALUES (?, ?, ?)").run(row.ref, row.wrappedKey, row.createdAt);
+    return (await this.get(row.ref))!;
+  }
+
+  async delete(ref: string): Promise<boolean> {
+    return Number(this.db.prepare("DELETE FROM subject_keys WHERE ref = ?").run(ref).changes) > 0;
+  }
+}
+
+export function sqliteSubjectKeys(pathOrDb?: string | DatabaseSync): SqliteSubjectKeyStore {
+  return new SqliteSubjectKeyStore(pathOrDb);
 }

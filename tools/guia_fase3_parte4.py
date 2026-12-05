@@ -220,7 +220,7 @@ pnpm ledger:verify run_xxx.json --keys "k1:MCow..."''', "PowerShell")
         ["3", "Todos los proveedores · precios al día · el más barato y el mejor", "<b>Hecho</b>"],
         ["4", "Depurador «viaje en el tiempo» y bifurcaciones sobre el ledger", "<b>Hecho</b> (esta guía)"],
         ["5", "MCP, sandbox de código, firma del ledger e inspector web", "<b>Hecho</b> (esta guía)"],
-        ["Fase 4", "Varios clientes en un mismo Kipora (multi-tenant) y borrado RGPD compatible con un ledger de solo añadir", "Siguiente"],
+        ["Fase 4", "Varios clientes en un mismo Kipora (multi-tenant) y borrado RGPD compatible con un ledger de solo añadir", "<b>Hecho</b> (" + C("Kipora_Fase4_Guia.pdf") + ")"],
     ], [1.6, 11.4, 4.0])
 
     g.build(out, "Kipora · Fase 3 · Partes 4 y 5", "Viaje en el tiempo, MCP, sandbox, firma del ledger e inspector")
