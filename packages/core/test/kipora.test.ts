@@ -88,7 +88,7 @@ describe("Kipora: basic loop", () => {
   });
 });
 
-describe("Kipora: durabilidad", () => {
+describe("Kipora: durability", () => {
   it("after a crash, resume() does not repeat model calls already made", async () => {
     const t = makeTools();
     const llm = mockProvider({ id: "m", script: [callTool("consultar_pedido", { pedidoId: "1" }), say("Listo")] });
@@ -181,7 +181,7 @@ describe("Kipora: durabilidad", () => {
   });
 });
 
-describe("Kipora: bloqueo por run", () => {
+describe("Kipora: run lock", () => {
   it("two concurrent resume() of the same run: one wins, the other gets RunLockedError", async () => {
     const llm = mockProvider({
       id: "m",

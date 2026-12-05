@@ -6,17 +6,21 @@ AI agent framework with a **durable, auditable ledger**.
 - **Durability**: after a crash, `resume()` continues without repeating model calls or unsafe actions.
 - **Model router**: local first (Ollama), cloud (Claude) as fallback; retries, timeouts, costs and `privacy: "local-only"`.
 - **Safety**: Zod validation, per-tool policies (`maxPerRun`, `args`, `rateLimit` such as `"10/hour"`), budgets, loop detection and secret redaction.
+- **Human approval**: `policy: { approval: true }` (or a rule) pauses the run until a person approves or denies; denials reach the model with the reviewer's note. Notifiers: console and webhook (JSON or Slack).
+- **HTTP API** (`@kipora/server`, Hono): API keys stored as SHA-256 hashes, scopes (`runs:read`, `runs:write`, `approvals:decide`), secure headers and body limits.
 - **Stores**: memory, SQLite (`node:sqlite`) and Postgres (with a per-run lock across processes).
 
 ## Getting started
 
 ```powershell
 pnpm install
-pnpm test            # 66 tests, no network or API spend (Postgres tests are skipped if the database is not running)
+pnpm test            # 86 tests, no network or API spend (Postgres tests are skipped if the database is not running)
 pnpm test:live       # real Claude call; needs ANTHROPIC_API_KEY in .env (costs a fraction of a cent)
 pnpm build           # compiles every package to packages/*/dist (tsc -b)
 pnpm demo            # offline demo
 pnpm demo:ollama     # real demo (needs: ollama pull qwen2.5:14b)
+pnpm api:key admin   # creates an API key (shown once); paste the entry into KIPORA_API_KEYS in .env
+pnpm api             # example support API with email approval on http://127.0.0.1:4320
 ```
 
 Postgres (optional, for several processes/servers):
@@ -45,6 +49,7 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 ## Documentation (Spanish)
 
 - [docs/Kipora_Fase1_Guia_Construccion.pdf](docs/Kipora_Fase1_Guia_Construccion.pdf): how it was built, step by step.
+- [docs/Kipora_Fase2_Parte1_Guia_Construccion.pdf](docs/Kipora_Fase2_Parte1_Guia_Construccion.pdf): Phase 2, part 1: human approval, notifications and the HTTP API.
 - [docs/Kipora_Guia_de_Uso.pdf](docs/Kipora_Guia_de_Uso.pdf): what it is for, how and where to use it.
 - Rebuild the PDFs: `pnpm guides` (needs Python with `reportlab`).
 
@@ -56,7 +61,8 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 | `@kipora/store-sqlite` | SQLite `Store` (`node:sqlite`) with append-only triggers |
 | `@kipora/store-postgres` | Postgres `Store`: triggers + grants, advisory lock per run, `migrate()` |
 | `@kipora/models` | Anthropic (thinking blocks preserved, refusals handled, `ANTHROPIC_PRICING`) and OpenAI-compatible (Ollama) adapters, router, mock |
-| `@kipora/core` | `Kipora`, `agent()`, `tool()` |
+| `@kipora/core` | `Kipora`, `agent()`, `tool()`, approvals (`decide`, `pendingApprovals`), notifiers |
+| `@kipora/server` | Authenticated HTTP API (Hono): runs, events, verify, resume, approvals; `pnpm api:key` |
 
 ## Conventions
 
