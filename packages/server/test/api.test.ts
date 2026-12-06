@@ -86,6 +86,15 @@ describe("HTTP API: runs and approvals", () => {
     expect((await call("GET", "/runs?status=completed", reader.key)).body.map((r: any) => r.id)).toEqual([id]);
   });
 
+  it("a back office can decide on behalf of one of its users: the key stays accountable", async () => {
+    const { call } = setup([callTool("reembolsar", { monto: 30 }), say("ok")]);
+    const { body } = await call("POST", "/runs", admin.key, { agent: "soporte", input: "x" });
+    const decided = await call("POST", `/runs/${body.id}/approvals/tool:0:0`, ana.key, { approved: true, onBehalfOf: "lena@shop.se" });
+    expect(decided.status).toBe(200);
+    const events = await call("GET", `/runs/${body.id}/events`, admin.key);
+    expect(events.body.find((e: any) => e.type === "approval.granted").payload.by).toBe("ana (for lena@shop.se)");
+  });
+
   it("deciding twice is a 409; the `by` field in the body is ignored", async () => {
     const { call, kipora } = setup([callTool("reembolsar", { monto: 30 }), say("ok")]);
     const { body } = await call("POST", "/runs", admin.key, { agent: "soporte", input: "x" });

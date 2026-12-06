@@ -64,7 +64,12 @@ const forkBody = z.object({
   instructions: z.string().max(20_000).optional(),
   label: z.string().regex(/^[A-Za-z0-9_.-]{1,40}$/, "letters, digits and _ . - (max 40)").optional(),
 });
-const decideBody = z.object({ approved: z.boolean(), note: z.string().max(2000).optional() });
+const decideBody = z.object({
+  approved: z.boolean(),
+  note: z.string().max(2000).optional(),
+  // A back office deciding for one of its users ("ana@shop.se"). The key stays accountable: it is recorded as "key (for ana@shop.se)".
+  onBehalfOf: z.string().min(1).max(200).optional(),
+});
 const listQuery = z.object({
   status: z.enum(["running", "completed", "failed", "paused", "waiting"]).optional(),
   agent: z.string().optional(),
@@ -314,8 +319,10 @@ export function createApi(opts: ApiOptions): Hono<Env> {
   app.post("/runs/:id/approvals/:stepKey", need("approvals:decide"), async (c) => {
     await runOr404(c.req.param("id"), c);
     const body = await parse(c, decideBody);
-    // Who decided comes from the API key, never from the request body.
-    const decision = { approved: body.approved, by: c.get("apiKey").name, ...(body.note ? { note: body.note } : {}) };
+    // Who decided comes from the API key, never from the request body alone: onBehalfOf only adds the person the key acts for.
+    const key = c.get("apiKey").name;
+    const by = body.onBehalfOf ? `${key} (for ${body.onBehalfOf})` : key;
+    const decision = { approved: body.approved, by, ...(body.note ? { note: body.note } : {}) };
     return c.json(await kipora.decide(c.req.param("id"), c.req.param("stepKey"), decision));
   });
 

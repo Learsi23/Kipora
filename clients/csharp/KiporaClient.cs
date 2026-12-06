@@ -139,8 +139,9 @@ public sealed class KiporaClient : IDisposable
     // ---------- approvals, costs, GDPR ----------
     public Task<KiporaApproval[]> ApprovalsAsync(CancellationToken ct = default) => SendAsync<KiporaApproval[]>(HttpMethod.Get, "approvals", null, ct);
 
-    public Task<KiporaRun> DecideAsync(string runId, string stepKey, bool approved, string? note = null, CancellationToken ct = default)
-        => SendAsync<KiporaRun>(HttpMethod.Post, $"runs/{Uri.EscapeDataString(runId)}/approvals/{Uri.EscapeDataString(stepKey)}", new { approved, note }, ct);
+    /// <param name="onBehalfOf">The person in your back office who decided ("ana@shop.se"): recorded as "key (for ana@shop.se)".</param>
+    public Task<KiporaRun> DecideAsync(string runId, string stepKey, bool approved, string? note = null, string? onBehalfOf = null, CancellationToken ct = default)
+        => SendAsync<KiporaRun>(HttpMethod.Post, $"runs/{Uri.EscapeDataString(runId)}/approvals/{Uri.EscapeDataString(stepKey)}", new { approved, note, onBehalfOf }, ct);
 
     /// <param name="groupBy">"day", "agent", "model" or "tenant".</param>
     public Task<KiporaCostRow[]> CostsAsync(string groupBy = "day", string? from = null, CancellationToken ct = default)

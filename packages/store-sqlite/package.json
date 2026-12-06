@@ -1,6 +1,23 @@
 {
   "name": "@kipora/store-sqlite",
   "version": "0.1.0",
+  "description": "SQLite store for Kipora (node:sqlite)",
+  "keywords": [
+    "ai",
+    "agents",
+    "llm",
+    "workflows",
+    "kipora"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Learsi23/Kipora.git",
+    "directory": "packages/store-sqlite"
+  },
+  "homepage": "https://github.com/Learsi23/Kipora#readme",
+  "engines": {
+    "node": ">=22.5"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

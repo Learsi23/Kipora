@@ -1,6 +1,23 @@
 {
   "name": "@kipora/ledger",
   "version": "0.1.0",
+  "description": "Append-only, hash-chained, signable event ledger used by Kipora",
+  "keywords": [
+    "ai",
+    "agents",
+    "llm",
+    "workflows",
+    "kipora"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Learsi23/Kipora.git",
+    "directory": "packages/ledger"
+  },
+  "homepage": "https://github.com/Learsi23/Kipora#readme",
+  "engines": {
+    "node": ">=22.5"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

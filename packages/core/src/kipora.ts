@@ -829,6 +829,9 @@ export class Kipora {
     let lastSignature = "";
     let repeats = 0;
     let invalidInARow = 0;
+    let finishReminders = 0;
+    // finishWith counts only a call that ran (or that a person denied): one blocked by a policy does not.
+    let finished = false;
 
     try {
       for (let step = 0; ; step++) {
@@ -846,6 +849,14 @@ export class Kipora {
 
         // ---------- 2. No tools to run: the agent is done ----------
         if (!response.toolCalls.length) {
+          // finishWith: the answer must go through a tool. Decided only from recorded responses, so replays match.
+          const fin = agent.finishWith;
+          if (fin && !finished && finishReminders < 2 && !fin.unless?.test(response.text.trim())) {
+            finishReminders++;
+            messages.push({ role: "user", content: fin.reminder ??
+              `You have not called "${fin.tool}" yet. Do not answer with plain text: call "${fin.tool}" now with that answer.` });
+            continue;
+          }
           await this.ledger.append(runId, "run.completed", { output: response.text });
           await this.store.updateRun(runId, { status: "completed", output: response.text, ...totals(state) });
           return this.toResult((await this.store.getRun(runId))!);
@@ -869,9 +880,11 @@ export class Kipora {
             ? {
                 content: String(replayed.payload.content), invalid: replayed.payload.invalid === true, ok: replayed.type === "tool.completed",
                 executed: replayed.payload.executed === true, untrusted: replayed.payload.untrusted === true,
+                denied: replayed.payload.deniedBy !== undefined,
               }
-            : await this.runTool(runId, toolKey, call, tools, usesPerTool, state, opts, stepTaint, meta);
+            : await this.runTool(runId, toolKey, call, tools, usesPerTool, state, opts, stepTaint, { ...meta, stepCalls: response.toolCalls.length });
           if (outcome.executed) usesPerTool.set(call.name, (usesPerTool.get(call.name) ?? 0) + 1);
+          if (call.name === agent.finishWith?.tool && (outcome.ok || outcome.denied)) finished = true;
           if (outcome.untrusted) taintedBy ??= call.name;
           messages.push({
             role: "tool", toolCallId: call.id, name: call.name,
@@ -1012,11 +1025,14 @@ export class Kipora {
 
   private async runTool(
     runId: string, stepKey: string, call: ToolCall, tools: Map<string, Tool>, usesPerTool: Map<string, number>,
-    state: ReplayState, opts: ResumeOptions, taintedBy: string | null, meta: { threadId?: string; resourceId?: string } = {},
-  ): Promise<{ content: string; invalid: boolean; executed: boolean; untrusted: boolean; ok: boolean }> {
+    state: ReplayState, opts: ResumeOptions, taintedBy: string | null, meta: { threadId?: string; resourceId?: string; stepCalls?: number } = {},
+  ): Promise<{ content: string; invalid: boolean; executed: boolean; untrusted: boolean; ok: boolean; denied: boolean }> {
     const record = async (type: EventType, content: string, extra: Record<string, unknown> = {}) => {
       await this.ledger.append(runId, type, { stepKey, tool: call.name, content, ...extra });
-      return { content, invalid: extra.invalid === true, executed: extra.executed === true, untrusted: extra.untrusted === true, ok: type === "tool.completed" };
+      return {
+        content, invalid: extra.invalid === true, executed: extra.executed === true, untrusted: extra.untrusted === true,
+        ok: type === "tool.completed", denied: extra.deniedBy !== undefined,
+      };
     };
 
     // 1. Does it exist, and is it allowed for this agent?
@@ -1032,6 +1048,10 @@ export class Kipora {
     const args = parsed.data;
 
     // 3. Policies
+    if (t.policy?.alone && (meta.stepCalls ?? 1) > 1) {
+      return record("tool.blocked", `Not run: "${t.name}" must be called on its own, after you have the results of the other tools. ` +
+        "Wait for those results, then call it again using them.", { args });
+    }
     if (t.policy?.maxPerRun !== undefined && (usesPerTool.get(t.name) ?? 0) >= t.policy.maxPerRun) {
       return record("tool.blocked", `Blocked by policy: "${t.name}" can only be used ${t.policy.maxPerRun} time(s) per run.`);
     }
@@ -1060,8 +1080,12 @@ export class Kipora {
 
     // 3c. Human approval. A call that was already started (interrupted) was approved before.
     const approval = t.policy?.approval;
-    const needsApproval = taintRule === "approve" || (typeof approval === "function" ? approval(args) : approval === true);
-    if (needsApproval && !interrupted) {
+    // Once asked, the answer stands: the rule is not evaluated again on resume (your data may have changed since).
+    const asked = state.approvalRequested.has(stepKey) || state.approvals.has(stepKey);
+    const needsApproval = !interrupted && (asked || taintRule === "approve" || (typeof approval === "function"
+      ? await approval(args, { runId, stepKey, idempotencyKey: `${runId}:${stepKey}`, ...meta })
+      : approval === true));
+    if (needsApproval) {
       const decision = state.approvals.get(stepKey);
       if (!decision) {
         if (state.approvalRequested.has(stepKey)) throw new PauseSignal("approval_required", t.name, stepKey);

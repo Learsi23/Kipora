@@ -65,6 +65,12 @@ export interface AgentDef {
    * conversation so far, and its answer is the answer of this run. Typical: a receptionist that routes.
    */
   handoffs?: Array<string | SubAgentRef>;
+  /**
+   * The run must end by calling this tool (for example "responder", which sends the answer after approval).
+   * Small models sometimes write the answer as plain text instead: then Kipora reminds them (at most twice)
+   * and the run goes on. `unless`: final texts that are fine without the tool (for example /^SPAM$/).
+   */
+  finishWith?: { tool: string; unless?: RegExp; reminder?: string };
 }
 
 export interface Delegate {
@@ -78,6 +84,11 @@ export interface Delegate {
 export function delegatesOf(def: AgentDef): Delegate[] {
   const norm = (kind: Delegate["kind"]) => (ref: string | SubAgentRef): Delegate => {
     const r = typeof ref === "string" ? { agent: ref } : ref;
+    if (typeof r?.agent !== "string") {
+      const got = (ref as { name?: unknown })?.name;
+      throw new Error(`Agent "${def.name}": ${kind === "agent" ? "agents" : "handoffs"} takes agent NAMES ("analyst") or { agent: "analyst" }` +
+        (typeof got === "string" ? `, not the agent itself: write "${got}" instead` : ""));
+    }
     const slug = r.agent.replace(/[^a-zA-Z0-9_-]/g, "_");
     return {
       kind, agent: r.agent,

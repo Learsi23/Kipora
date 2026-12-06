@@ -129,6 +129,36 @@ describe("human approval", () => {
   });
 });
 
+describe("async approval rule", () => {
+  it("sees the call's context and your own data, so a split refund still needs approval", async () => {
+    const refunded: number[] = [];
+    const contexts: (string | undefined)[] = [];
+    const refund = tool({
+      name: "refund", description: "Refund", input: z.object({ amount: z.number() }), effect: "unsafe",
+      policy: {
+        approval: async (a, ctx) => {
+          contexts.push(ctx.resourceId);
+          return refunded.reduce((x, y) => x + y, 0) + a.amount > 50;
+        },
+      },
+      run: ({ amount }) => void refunded.push(amount),
+    });
+    const llm = mockProvider({ id: "m", script: [callTool("refund", { amount: 30 }), callTool("refund", { amount: 30 }), say("Done.")] });
+    const k = new Kipora({ providers: [llm], agents: [agent({ name: "a", instructions: "x", tools: [refund], model: router({ tiers: ["m/x"] }) })] });
+
+    const r1 = await k.run("a", "Refund 60 in two parts", { resourceId: "ana@example.com" });
+    expect(r1).toMatchObject({ status: "paused", pause: { reason: "approval_required" } });
+    expect(refunded).toEqual([30]); // the first half ran, the second pushes the total over 50
+    expect(contexts).toEqual(["ana@example.com", "ana@example.com"]);
+
+    // Once asked, the rule is not evaluated again: the human's answer stands.
+    const r2 = await k.decide(r1.id, r1.pause!.stepKey, { approved: true, by: "ana" });
+    expect(r2.status).toBe("completed");
+    expect(refunded).toEqual([30, 30]);
+    expect(contexts).toHaveLength(2);
+  });
+});
+
 describe("webhookNotifier", () => {
   const req: ApprovalRequest = { runId: "run_1", agent: "soporte", stepKey: "tool:0:0", tool: "reembolsar", args: { monto: 30 }, requestedAt: "2026-12-05T10:00:00.000Z" };
 
@@ -157,5 +187,69 @@ describe("webhookNotifier", () => {
   it("throws on a non-2xx answer (Kipora records it as notification.failed)", async () => {
     stub(500);
     await expect(webhookNotifier({ url: "https://hooks.example/x" }).approvalRequested(req)).rejects.toThrow(/500/);
+  });
+});
+
+describe("policy.alone", () => {
+  it("a tool that needs other results is not run in the same step as them; called again on its own, it runs", async () => {
+    const enviados: string[] = [];
+    const consultar = tool({ name: "consultar", description: "Estado", input: z.object({ id: z.string() }), effect: "read", run: () => ({ estado: "enviado" }) });
+    const responder = tool({
+      name: "responder", description: "Envía", input: z.object({ texto: z.string() }), effect: "unsafe",
+      policy: { alone: true }, run: ({ texto }) => { enviados.push(texto); return "ok"; },
+    });
+    const juntos = {
+      text: "", stopReason: "tool_calls" as const, usage: { inputTokens: 10, outputTokens: 5 },
+      toolCalls: [{ id: "a", name: "consultar", args: { id: "7" } }, { id: "b", name: "responder", args: { texto: "Tu pedido está [estado]" } }],
+    };
+    const llm = mockProvider({ id: "m", script: [juntos, callTool("responder", { texto: "Tu pedido está enviado" }), say("Hecho.")] });
+    const k = new Kipora({ providers: [llm], agents: [agent({ name: "a", instructions: "x", tools: [consultar, responder], model: router({ tiers: ["m/x"] }) })] });
+
+    const r = await k.run("a", "¿Y mi pedido?");
+    expect(r.status).toBe("completed");
+    expect(enviados).toEqual(["Tu pedido está enviado"]); // the placeholder version never went out
+    const bloqueo = (await k.events(r.id)).find((e) => e.type === "tool.blocked")!;
+    expect(bloqueo.payload).toMatchObject({ tool: "responder", stepKey: "tool:0:1" });
+    expect(String(llm.calls[1]!.messages.at(-1)!.content)).toContain("must be called on its own");
+  });
+});
+
+describe("agent.finishWith", () => {
+  it("an answer written as plain text is sent back: the run ends through the tool", async () => {
+    const enviados: string[] = [];
+    const responder = tool({ name: "responder", description: "Envía", input: z.object({ texto: z.string() }), effect: "idempotent", run: ({ texto }) => { enviados.push(texto); return "ok"; } });
+    const llm = mockProvider({ id: "m", script: [say("Hola, tu pedido está en preparación."), callTool("responder", { texto: "Hola, tu pedido está en preparación." }), say("Enviado.")] });
+    const def = agent({ name: "a", instructions: "x", tools: [responder], model: router({ tiers: ["m/x"] }), finishWith: { tool: "responder", unless: /^SPAM$/ } });
+    const k = new Kipora({ providers: [llm], agents: [def] });
+    expect(await k.run("a", "¿Y mi pedido?")).toMatchObject({ status: "completed", output: "Enviado." });
+    expect(enviados).toEqual(["Hola, tu pedido está en preparación."]);
+    expect(String(llm.calls[1]!.messages.at(-1)!.content)).toContain('You have not called "responder"');
+  });
+
+  it("a call that a policy blocked does not count: plain text afterwards still gets the reminder", async () => {
+    const sent: string[] = [];
+    const lookup = tool({ name: "lookup", description: "Status", input: z.object({ id: z.string() }), effect: "read", run: () => ({ status: "shipped" }) });
+    const reply = tool({
+      name: "reply", description: "Sends", input: z.object({ text: z.string() }), effect: "unsafe",
+      policy: { alone: true }, run: ({ text }) => { sent.push(text); return "ok"; },
+    });
+    const together = {
+      text: "", stopReason: "tool_calls" as const, usage: { inputTokens: 10, outputTokens: 5 },
+      toolCalls: [{ id: "a", name: "lookup", args: { id: "7" } }, { id: "b", name: "reply", args: { text: "Your order is [status]" } }],
+    };
+    const llm = mockProvider({ id: "m", script: [together, say("Your order has shipped."), callTool("reply", { text: "Your order has shipped." }), say("Sent.")] });
+    const k = new Kipora({ providers: [llm], agents: [agent({ name: "a", instructions: "x", tools: [lookup, reply], model: router({ tiers: ["m/x"] }), finishWith: { tool: "reply" } })] });
+
+    expect(await k.run("a", "Where is my order?")).toMatchObject({ status: "completed", output: "Sent." });
+    expect(sent).toEqual(["Your order has shipped."]);
+    expect(String(llm.calls[2]!.messages.at(-1)!.content)).toContain('You have not called "reply"');
+  });
+
+  it("texts matching `unless` end the run without the tool", async () => {
+    const llm = mockProvider({ id: "m", script: [say("SPAM")] });
+    const responder = tool({ name: "responder", description: "Envía", input: z.object({ texto: z.string() }), effect: "idempotent", run: () => "ok" });
+    const k = new Kipora({ providers: [llm], agents: [agent({ name: "a", instructions: "x", tools: [responder], model: router({ tiers: ["m/x"] }), finishWith: { tool: "responder", unless: /^SPAM$/ } })] });
+    expect(await k.run("a", "Compra criptomonedas")).toMatchObject({ status: "completed", output: "SPAM" });
+    expect(llm.calls).toHaveLength(1);
   });
 });

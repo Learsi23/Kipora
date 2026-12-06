@@ -33,14 +33,23 @@ export interface ToolPolicy<I> {
    * With several processes it is a soft limit: two processes can pass the check at the same instant.
    */
   rateLimit?: string;
+  /**
+   * The call must be the only one in its step. For tools whose arguments are built from what other tools return
+   * (send an answer, write a report): models sometimes call them in the same step as the lookups, before having the
+   * results, and fill them with placeholders or invented data. Called together with others, it does not run and
+   * the model is told to call it again once it has the other results.
+   */
+  alone?: boolean;
   /** Rule on the arguments. Return true to allow, or a string with the reason for blocking. */
   args?: (args: I) => true | string;
   /**
    * Human approval before running. `true`: always. A function: only when it returns true
    * (for example `(a) => a.monto > 50`). The run pauses with reason "approval_required"
    * until someone calls kipora.decide(); the notifiers are told.
+   * The function may be async and gets the call's context, so it can look at your own data:
+   * `async (a, ctx) => (await refundedSoFar(a.orderId)) + a.amount > 50` stops a big refund split into small ones.
    */
-  approval?: boolean | ((args: I) => boolean);
+  approval?: boolean | ((args: I, ctx: ToolContext) => boolean | Promise<boolean>);
   /**
    * What to do when the run has already read untrusted content (see `Tool.trust`), because that
    * content may carry hidden instructions (prompt injection):

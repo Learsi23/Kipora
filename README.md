@@ -7,8 +7,8 @@ AI agent framework with a **durable, auditable ledger**.
 - **Any provider**: OpenAI, Anthropic, Gemini, Mistral, DeepSeek, xAI, Groq, Cerebras, Together, Fireworks, OpenRouter, Perplexity, Cohere, Moonshot, Qwen (DashScope), Ollama and LM Studio. `providersFromEnv()` turns on each one whose key the customer put in `.env`.
 - **Prices that update themselves**: daily from LiteLLM's price list and OpenRouter's catalog (validated, cached in `.kipora/`, offline fallback to a shipped snapshot); `pnpm models cheapest --tools`; `benchmarkModels` finds the best model for your own eval suite.
 - **Model router**: local first (Ollama), cloud as fallback; retries, timeouts, costs and `privacy: "local-only"`.
-- **Safety**: Zod validation, per-tool policies (`maxPerRun`, `args`, `rateLimit` such as `"10/hour"`), budgets, loop detection and secret redaction.
-- **Human approval**: `policy: { approval: true }` (or a rule) pauses the run until a person approves or denies; denials reach the model with the reviewer's note. Notifiers: console and webhook (JSON or Slack).
+- **Safety**: Zod validation, per-tool policies (`maxPerRun`, `args`, `rateLimit` such as `"10/hour"`, `alone` for tools that must wait for other tools' results), budgets, loop detection and secret redaction.
+- **Human approval**: `policy: { approval: true }` (or a rule) pauses the run until a person approves or denies; denials reach the model with the reviewer's note. The rule may be async and gets the call's context, so it can check your own data (for example the total already refunded on an order, which stops a big refund split into small ones). Notifiers: console and webhook (JSON or Slack).
 - **HTTP API** (`@kipora/server`, Hono): API keys stored as SHA-256 hashes, scopes (`runs:read`, `runs:write`, `approvals:decide`, `subjects:erase`, `metrics:read`, `widget`), keys limited to some agents (`--agent`), per-key rate limits (429 + `Retry-After`), secure headers and body limits.
 - **Untrusted data**: tools marked `trust: "untrusted"` (web pages, emails, reviews) taint the run; afterwards `unsafe` tools need approval or are blocked (`policy.whenTainted`), and the content reaches the model wrapped as data.
 - **Anti-SSRF**: `safeFetch` / `webFetchTool` block private, loopback, link-local and cloud-metadata addresses (checked at connect time, against DNS rebinding), re-check every redirect, and enforce timeouts, size limits and `allowHosts`.
@@ -55,6 +55,18 @@ pnpm api:key prometheus metrics:read  # a key for GET /metrics
 pnpm api             # example support API with email approval on http://127.0.0.1:4320
 ```
 
+Real example: an online shop with its own API and database, and Kipora doing the work around it (all local with Ollama):
+
+- customers' chat widget (products, orders, returns that a person approves);
+- the team's assistant in `/admin`: refunds (over 50 € a manager approves), cancellations, and a sales analyst sub-agent that writes code and runs it in the sandbox;
+- incoming emails answered by an assistant that can only see the sender's orders; nothing is sent until someone approves it;
+- a durable follow-up workflow: after delivery it waits, asks for a rating by email, waits for the click and opens an incident if the rating is bad.
+
+```powershell
+pnpm tienda                      # shop on http://localhost:3100 (team: /admin), Kipora panel on http://localhost:4320/panel
+pnpm tienda:examen --repeat 3    # 21 real requests across the 4 assistants, checked automatically
+```
+
 Production on one server (Postgres + Kipora + Caddy with HTTPS; set `KIPORA_DOMAIN` and the secrets in `.env`):
 
 ```powershell
@@ -96,6 +108,7 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 - [docs/Kipora_Fase3_Parte4_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte4_Guia_Construccion.pdf): Phase 3, parts 4 and 5: time travel and forks, MCP, code sandbox, ledger signing and the run inspector.
 - [docs/Kipora_Fase4_Guia.pdf](docs/Kipora_Fase4_Guia.pdf): Phase 4 manual: tenants, quotas, per-tenant keys and GDPR erasure (installation, usage, operations, troubleshooting).
 - [docs/Kipora_Fase5_Guia.pdf](docs/Kipora_Fase5_Guia.pdf): Phase 5 manual: streaming chat, widget, clients, Docker and HTTPS, metrics and traces, multi-agent and channels.
+- [docs/Kipora_Proyecto_Piloto.pdf](docs/Kipora_Proyecto_Piloto.pdf): pilot plan: deploy Kipora in a real project and test everything.
 - [docs/Kipora_Guia_de_Uso.pdf](docs/Kipora_Guia_de_Uso.pdf): what it is for, how and where to use it.
 - Rebuild the PDFs: `pnpm guides` (needs Python with `reportlab`).
 

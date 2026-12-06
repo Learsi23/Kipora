@@ -163,7 +163,7 @@ export class KiporaClient {
     return this.request("GET", "/approvals" + query(filter));
   }
 
-  decide(runId: string, stepKey: string, decision: { approved: boolean; note?: string }): Promise<RunResult> {
+  decide(runId: string, stepKey: string, decision: { approved: boolean; note?: string; onBehalfOf?: string }): Promise<RunResult> {
     return this.request("POST", `/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(stepKey)}`, decision);
   }
 

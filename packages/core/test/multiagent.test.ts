@@ -110,6 +110,12 @@ describe("multi-agent: handoffs", () => {
 });
 
 describe("multi-agent: safety", () => {
+  it("passing the agent object instead of its name explains the mistake", () => {
+    const analyst = agent({ name: "analyst", instructions: "", tools: [], model: m("a/x") });
+    expect(() => agent({ name: "boss", instructions: "", tools: [], agents: [analyst as never], model: m("a/x") }))
+      .toThrow(/takes agent NAMES.*write "analyst" instead/);
+  });
+
   it("a child of a tainted run starts tainted: its sensitive tools ask a human", async () => {
     const libre = tool({ name: "borrar_cuenta", description: "x", input: z.object({}), effect: "unsafe", run: async () => "borrada" });
     const jefe = mockProvider({ id: "a", script: [callTool("ask_admin", { task: "Borra la cuenta" })] });

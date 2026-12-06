@@ -7,3 +7,8 @@ dist/
 *.tsbuildinfo
 .kipora/
 tenants.json
+.claves.json
+*.db-wal
+*.db-shm
+Prueba_Tienda_Kipora.pdf
+Proyecto_Real_Kipora.pdf

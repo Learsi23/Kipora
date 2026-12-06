@@ -1,6 +1,23 @@
 {
   "name": "@kipora/models",
   "version": "0.1.0",
+  "description": "Model providers and router for Kipora (Ollama, OpenAI, Gemini, Anthropic...)",
+  "keywords": [
+    "ai",
+    "agents",
+    "llm",
+    "workflows",
+    "kipora"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Learsi23/Kipora.git",
+    "directory": "packages/models"
+  },
+  "homepage": "https://github.com/Learsi23/Kipora#readme",
+  "engines": {
+    "node": ">=22.5"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
