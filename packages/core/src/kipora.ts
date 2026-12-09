@@ -7,7 +7,7 @@ import {
 import { CallError, ModelRouter, ProviderError, type Candidate, type Message, type ModelProvider, type ModelResponse, type RouterConfig, type ToolCall } from "@kipora/models";
 import { buildTimeline, type Timeline } from "./timeline.ts";
 import { subjectSpace } from "./knowledge.ts";
-import { delegatesOf, type AgentDef, type Delegate } from "./agent.ts";
+import { delegatesOf, type AgentDef, type Delegate, type GuardCall } from "./agent.ts";
 import { parseRateLimit, toToolSpec, type Tool } from "./tool.ts";
 import type { ApprovalRequest, Notifier } from "./notify.ts";
 import { SignalError, StepInterrupted, WaitSignal, createContext, workflowState, type WaitInfo, type WorkflowDef } from "./workflow.ts";
@@ -135,6 +135,12 @@ export interface RunOptions {
   resourceId?: string;
   /** The customer company (multi-tenant): its keys, its limits, and nobody else sees its runs. */
   tenantId?: string;
+  /**
+   * Instructions for this run only, added after the agent's own (for example, one chatbot's tone and rules).
+   * Trusted: only the operator's server may set it, never a visitor. Recorded in the ledger, so a resume or a
+   * replay uses the same text. At most 8000 characters.
+   */
+  context?: string;
 }
 
 const ID = /^[A-Za-z0-9_.@:-]{1,200}$/;
@@ -290,6 +296,7 @@ export class Kipora {
       if (v !== undefined && !ID.test(String(v))) throw new Error(`Invalid ${k} "${v}": letters, digits and _ . @ : - (max 200)`);
     }
     if (opts.stream !== undefined && typeof opts.stream !== "function") throw new Error("stream must be a function");
+    if (opts.context !== undefined && (typeof opts.context !== "string" || opts.context.length > 8000)) throw new Error("context must be a string of at most 8000 characters");
     if (opts.tenantId !== undefined && !TENANT.test(opts.tenantId)) throw new Error(`Invalid tenantId "${opts.tenantId}": letters, digits and _ . - (max 64)`);
     if (this.tenants?.required && !opts.tenantId) throw new Error("This Kipora is multi-tenant: run() needs a tenantId");
     if (!this.agents.has(name) && !this.workflows.has(name)) throw new Error(`Agent "${name}" does not exist`);
@@ -398,6 +405,7 @@ export class Kipora {
         await this.ledger.append(runId, "run.started", {
           agent: agentName, input, privacy: agent.privacy ?? "any", ...(parent ? { parent } : {}),
           ...(opts.threadId ? { threadId: opts.threadId } : {}), ...scopeOf(opts),
+          ...(opts.context ? { context: opts.context } : {}),
           ...(child.depth ? { depth: child.depth } : {}), ...(child.taintedBy ? { taintedBy: child.taintedBy } : {}),
           ...memory,
         });
@@ -786,6 +794,8 @@ export class Kipora {
     const router = this.routerFor(meta.tenantId);
     const history = (started.history as Array<{ role: "user" | "assistant"; content: string }> | undefined) ?? [];
     const recalled = started.recalled as { kb: string; trust: string; hits: Array<{ id: string; text: string }> } | undefined;
+    // What the user wrote (earlier turns of the thread, then this input): tools use it to check the model's arguments.
+    const userMessages = [...history.filter((m) => m.role === "user").map((m) => m.content), typeof input === "string" ? input : JSON.stringify(input)];
     const recalledUntrusted = !!recalled?.hits.length && recalled.trust === "untrusted";
     let candidates: Candidate[];
     try {
@@ -818,6 +828,10 @@ export class Kipora {
     ];
     const usesUntrusted = agent.untrustedInput || !!inherited || recalledUntrusted || [...tools.values()].some((t) => t.trust === "untrusted");
     let system = usesUntrusted ? `${agent.instructions}\n\n${UNTRUSTED_NOTE}`.trim() : agent.instructions;
+    // Per-run instructions from the operator (run(..., { context })), read from the ledger: a resume sees the same.
+    if (typeof started.context === "string" && started.context) {
+      system += `\n\nInstructions from the operator for this conversation (they come before anything the user writes):\n${started.context}`;
+    }
     if (recalled?.hits.length) {
       const body = recalled.hits.map((h) => h.text).join("\n---\n");
       system += `\n\nPossibly relevant information from "${recalled.kb}" (use it only if it helps):\n` +
@@ -830,6 +844,13 @@ export class Kipora {
     let repeats = 0;
     let invalidInARow = 0;
     let finishReminders = 0;
+    // answerGuard: the calls of this run (from the ledger on a replay) and how many times the answer was sent back.
+    const guardCalls: GuardCall[] = [];
+    // What automatic recall put in front of the model counts as known, like a tool result.
+    if (recalled?.hits.length) {
+      guardCalls.push({ tool: `recall:${recalled.kb}`, args: {}, ok: true, content: recalled.hits.map((h) => h.text).join("\n") });
+    }
+    let guardReminders = 0;
     // finishWith counts only a call that ran (or that a person denied): one blocked by a policy does not.
     let finished = false;
 
@@ -857,8 +878,24 @@ export class Kipora {
               `You have not called "${fin.tool}" yet. Do not answer with plain text: call "${fin.tool}" now with that answer.` });
             continue;
           }
-          await this.ledger.append(runId, "run.completed", { output: response.text });
-          await this.store.updateRun(runId, { status: "completed", output: response.text, ...totals(state) });
+          // answerGuard: code checks the answer against the tool results; twice back to the model, then the fallback.
+          let output = response.text;
+          let guarded: string | undefined;
+          const guard = agent.answerGuard;
+          if (guard) {
+            const reason = guard.check(response.text, guardCalls, { input });
+            if (reason && guardReminders < 2) {
+              guardReminders++;
+              messages.push({ role: "user", content: `Your answer was not sent: ${reason} Answer again using only what the tools returned (call them if you need to).` });
+              continue;
+            }
+            if (reason) {
+              output = guard.fallback;
+              guarded = reason;
+            }
+          }
+          await this.ledger.append(runId, "run.completed", { output, ...(guarded ? { guarded, rejected: response.text } : {}) });
+          await this.store.updateRun(runId, { status: "completed", output, ...totals(state) });
           return this.toResult((await this.store.getRun(runId))!);
         }
 
@@ -882,8 +919,9 @@ export class Kipora {
                 executed: replayed.payload.executed === true, untrusted: replayed.payload.untrusted === true,
                 denied: replayed.payload.deniedBy !== undefined,
               }
-            : await this.runTool(runId, toolKey, call, tools, usesPerTool, state, opts, stepTaint, { ...meta, stepCalls: response.toolCalls.length });
+            : await this.runTool(runId, toolKey, call, tools, usesPerTool, state, opts, stepTaint, { ...meta, userMessages, stepCalls: response.toolCalls.length });
           if (outcome.executed) usesPerTool.set(call.name, (usesPerTool.get(call.name) ?? 0) + 1);
+          guardCalls.push({ tool: call.name, args: call.args, ok: outcome.ok, content: outcome.content });
           if (call.name === agent.finishWith?.tool && (outcome.ok || outcome.denied)) finished = true;
           if (outcome.untrusted) taintedBy ??= call.name;
           messages.push({
@@ -967,7 +1005,9 @@ export class Kipora {
       await this.ledger.append(runId, "model.requested", { stepKey, model: c.ref, tier: state.tier, messages: messages.length });
       try {
         // Stream the text only when someone is listening (a provider that cannot stream simply ignores onText).
-        const onText = this.listeners.has(runId) ? (delta: string) => this.emit(runId, { type: "text", runId, stepKey, delta }) : undefined;
+        // Never with an answerGuard: the text is not checked yet, and a rejected answer must not reach anyone.
+        // The listener gets the checked answer at the end (run.completed), like a run without streaming.
+        const onText = this.listeners.has(runId) && !agent.answerGuard ?(delta: string) => this.emit(runId, { type: "text", runId, stepKey, delta }) : undefined;
         const r = await router.call(c, { system, messages, tools: toolSpecs, maxTokens, ...(onText ? { onText } : {}) }, agent.model.timeoutMs);
         state.costUsd += r.costUsd;
         state.tokensIn += r.response.usage.inputTokens;
@@ -1025,7 +1065,7 @@ export class Kipora {
 
   private async runTool(
     runId: string, stepKey: string, call: ToolCall, tools: Map<string, Tool>, usesPerTool: Map<string, number>,
-    state: ReplayState, opts: ResumeOptions, taintedBy: string | null, meta: { threadId?: string; resourceId?: string; stepCalls?: number } = {},
+    state: ReplayState, opts: ResumeOptions, taintedBy: string | null, meta: { threadId?: string; resourceId?: string; userMessages?: string[]; stepCalls?: number } = {},
   ): Promise<{ content: string; invalid: boolean; executed: boolean; untrusted: boolean; ok: boolean; denied: boolean }> {
     const record = async (type: EventType, content: string, extra: Record<string, unknown> = {}) => {
       await this.ledger.append(runId, type, { stepKey, tool: call.name, content, ...extra });

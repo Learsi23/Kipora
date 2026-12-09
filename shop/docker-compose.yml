@@ -1,0 +1,39 @@
+name: kipora-shop
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: kipora-shop-db
+    environment:
+      # The OWNER role: runs migrations. The API itself connects as tiendaza_app.
+      POSTGRES_USER: tiendaza_owner
+      POSTGRES_PASSWORD: tiendaza_owner_dev
+      POSTGRES_DB: tiendaza
+    command:
+      # Room for the API's pool, the Kipora agents' pool and your own psql sessions.
+      - "-c"
+      - "max_connections=200"
+    ports:
+      # 127.0.0.1 only: the database is never reachable from the network.
+      - "127.0.0.1:5470:5432"
+    volumes:
+      - tiendaza-data:/var/lib/postgresql
+      # Run once, on the very first start: the app role, and a database for Kipora's ledger.
+      - ./db/01-app-role.sql:/docker-entrypoint-initdb.d/01-app-role.sql:ro
+      - ./db/02-kipora.sql:/docker-entrypoint-initdb.d/02-kipora.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tiendaza_owner -d tiendaza"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Catches every email the shop sends. Inbox: http://localhost:8046
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: kipora-shop-mail
+    ports:
+      - "127.0.0.1:1046:1025"
+      - "127.0.0.1:8046:8025"
+
+volumes:
+  tiendaza-data:

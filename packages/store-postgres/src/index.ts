@@ -5,6 +5,21 @@ import { SCHEMA_SQL, grantsSql } from "./schema.ts";
 export { SCHEMA_SQL, grantsSql } from "./schema.ts";
 
 /**
+ * A pool that survives a database restart. pg emits "error" on the pool when an IDLE
+ * connection dies (Postgres restarted, a failover, an admin killed the session); with no
+ * listener Node turns that into an uncaught exception and the whole server exits. The pool
+ * already drops the broken connection and opens a new one on the next query, so logging is
+ * all that is needed. A pool passed in by the caller keeps its own listener if it has one.
+ */
+function poolFrom(connection: string | pg.Pool | pg.PoolConfig): pg.Pool {
+  const pool = connection instanceof pg.Pool ? connection : new pg.Pool(typeof connection === "string" ? { connectionString: connection } : connection);
+  if (pool.listenerCount("error") === 0) {
+    pool.on("error", (err) => console.warn(`[kipora] a Postgres connection was closed (${err.message}); it will be replaced on the next query.`));
+  }
+  return pool;
+}
+
+/**
  * Kipora store backed by Postgres.
  *
  * Compared to SQLite it allows several processes/servers at once:
@@ -17,7 +32,7 @@ export class PostgresStore implements Store {
   readonly pool: pg.Pool;
 
   constructor(connection: string | pg.PoolConfig) {
-    this.pool = new pg.Pool(typeof connection === "string" ? { connectionString: connection } : connection);
+    this.pool = poolFrom(connection);
   }
 
   async createRun(run: RunRecord): Promise<void> {
@@ -199,7 +214,7 @@ export class PostgresVectorStore implements VectorStore {
   readonly pool: pg.Pool;
 
   constructor(connection: string | pg.Pool | pg.PoolConfig) {
-    this.pool = connection instanceof pg.Pool ? connection : new pg.Pool(typeof connection === "string" ? { connectionString: connection } : connection);
+    this.pool = poolFrom(connection);
   }
 
   async upsert(records: VectorRecord[]): Promise<void> {
@@ -267,7 +282,7 @@ export class PostgresSubjectKeyStore implements SubjectKeyStore {
   readonly pool: pg.Pool;
 
   constructor(connection: string | pg.Pool | pg.PoolConfig) {
-    this.pool = connection instanceof pg.Pool ? connection : new pg.Pool(typeof connection === "string" ? { connectionString: connection } : connection);
+    this.pool = poolFrom(connection);
   }
 
   async get(ref: string): Promise<SubjectKeyRow | undefined> {

@@ -63,3 +63,25 @@ describe("openaiCompatible", () => {
     expect(r.toolCalls).toEqual([]);
   });
 });
+
+describe("Gemini thought signatures", () => {
+  it("sends each tool call's extra_content back to the same provider and model, and to no other", async () => {
+    const sig = { google: { thought_signature: "abc123" } };
+    const fetchMock = fakeServer({ content: "", tool_calls: [{ id: "c1", function: { name: "consultar_pedido", arguments: "{}" }, extra_content: sig }] });
+    const gemini = openaiCompatible({ id: "gemini", baseURL: "https://example.test/v1beta/openai" });
+    const r = await gemini.generate({ model: "gemini-2.5-flash", messages: [{ role: "user", content: "hola" }], tools });
+    const history = [
+      { role: "user" as const, content: "hola" },
+      { role: "assistant" as const, content: "", toolCalls: r.toolCalls, ...(r.raw ? { raw: r.raw } : {}) },
+      { role: "tool" as const, toolCallId: "c1", name: "consultar_pedido", content: "{}" },
+    ];
+    await gemini.generate({ model: "gemini-2.5-flash", messages: history, tools });
+    const sent = JSON.parse((fetchMock.mock.calls[1] as any)[1].body);
+    expect(sent.messages[1].tool_calls[0].extra_content).toEqual(sig);
+
+    const other = openaiCompatible({ id: "local", baseURL: "http://localhost:11434/v1" });
+    await other.generate({ model: "qwen2.5:14b", messages: history, tools });
+    const toOther = JSON.parse((fetchMock.mock.calls[2] as any)[1].body);
+    expect(toOther.messages[1].tool_calls[0].extra_content).toBeUndefined();
+  });
+});

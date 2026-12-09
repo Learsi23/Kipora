@@ -71,6 +71,32 @@ export interface AgentDef {
    * and the run goes on. `unless`: final texts that are fine without the tool (for example /^SPAM$/).
    */
   finishWith?: { tool: string; unless?: RegExp; reminder?: string };
+  /**
+   * Checks the final answer against what the tools returned in this run, in code. `check` returns a reason when the
+   * answer is not acceptable (a price no tool gave, an order nobody looked up...): Kipora gives the reason back to the
+   * model (at most twice), and if the answer is still not acceptable, the run ends with `fallback` instead.
+   * Decided only from recorded responses and tool results, so a replay or a resume decides the same.
+   */
+  answerGuard?: {
+    check: (answer: string, calls: GuardCall[], run: GuardContext) => string | undefined;
+    fallback: string;
+  };
+}
+
+/**
+ * What answerGuard knows about the run besides the tool calls. `input` is the message of this run, as it was given
+ * (for a chat, the visitor's words): use it to require a tool ("a question about prices needs the price tool").
+ */
+export interface GuardContext {
+  input: unknown;
+}
+
+/** A tool call of the current run, as answerGuard sees it. `content` is what the model got back (a JSON string, usually). */
+export interface GuardCall {
+  tool: string;
+  args: unknown;
+  ok: boolean;
+  content: string;
 }
 
 export interface Delegate {

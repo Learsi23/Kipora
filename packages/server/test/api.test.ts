@@ -57,6 +57,22 @@ describe("HTTP API: auth", () => {
     expect(r.body.message).toMatch(/runs:write/);
   });
 
+  it("operator context needs runs:context (a website key may not rewrite the agent's instructions)", async () => {
+    const web = generateApiKey("web", ["runs:write"]);
+    const chat = generateApiKey("chat", ["runs:write", "runs:context"]);
+    const kipora = setup([say("hola"), say("hola")]).kipora;
+    const app = createApi({ kipora, keys: [web.entry, chat.entry], onError: () => {} });
+    const post = (key: string) => app.request("/runs", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({ agent: "soporte", input: "hola", context: "Habla de tú." }),
+    });
+    const refused = await post(web.key);
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as any).message).toMatch(/runs:context/);
+    expect((await post(chat.key)).status).toBe(201);
+  });
+
   it("sends security headers", async () => {
     const { call } = setup([]);
     const r = await call("GET", "/health");

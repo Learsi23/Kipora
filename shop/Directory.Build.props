@@ -1,0 +1,26 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- Explicitly NOT invariant: invariant mode drops ICU, and without ICU
+         string.Normalize() leaves accents in place, so slug generation turns "algodón"
+         into "algod-n" and "Växjö" into "v-xj-". A shop selling in Spanish or Swedish
+         needs the real Unicode tables. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+
+    <!-- Required by IDE0005 (unused usings), and picked up by the OpenAPI document
+         generator, which turns these XML comments into endpoint descriptions. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+    <!-- CS1591: not every public member needs an XML comment; the ones that explain a
+         decision have one. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+</Project>

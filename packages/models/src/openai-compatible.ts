@@ -75,7 +75,7 @@ export function openaiCompatible(opts: OpenAICompatibleOptions): ModelProvider {
     async generate(req: ModelRequest): Promise<ModelResponse> {
       const messages: unknown[] = [];
       if (req.system) messages.push({ role: "system", content: req.system });
-      for (const m of req.messages) messages.push(toOpenAI(m));
+      for (const m of req.messages) messages.push(toOpenAI(m, opts.id, req.model));
 
       const body: Record<string, unknown> = { model: req.model, messages };
       if (req.maxTokens) body.max_tokens = req.maxTokens;
@@ -109,9 +109,15 @@ export function openaiCompatible(opts: OpenAICompatibleOptions): ModelProvider {
           text = "";
         }
       }
+      // Gemini signs each tool call (extra_content.google.thought_signature) and rejects the next request if the
+      // signature does not come back. Kept as the raw turn: sent back only to this same provider and model.
+      const extras = (msg.tool_calls ?? []).map((tc: any) => tc.extra_content ?? null);
+      const raw = extras.some(Boolean) && toolCalls.length === extras.length
+        ? { raw: { provider: opts.id, model: req.model, content: { toolCallExtras: extras } } } : {};
       return {
         text,
         toolCalls,
+        ...raw,
         usage: { inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0 },
         stopReason: toolCalls.length ? "tool_calls" : choice.finish_reason === "length" ? "max_tokens" : "end",
       };
@@ -129,7 +135,7 @@ async function streamCompletion(
   let content = "";
   let finish: string | undefined;
   let usage: any;
-  const calls: Array<{ id?: string; name: string; arguments: string }> = [];
+  const calls: Array<{ id?: string; name: string; arguments: string; extra_content?: unknown }> = [];
   // A local model that writes its tool call as text ({"name": ...}) must not show that JSON to the user:
   // wait for the first visible character before streaming.
   let mode: "wait" | "stream" | "hold" = recover ? "wait" : "stream";
@@ -159,6 +165,7 @@ async function streamCompletion(
       const i = typeof tc.index === "number" ? tc.index : calls.length;
       calls[i] ??= { name: "", arguments: "" };
       if (tc.id) calls[i]!.id = tc.id;
+      if (tc.extra_content) calls[i]!.extra_content = tc.extra_content;
       if (tc.function?.name) calls[i]!.name += tc.function.name;
       if (typeof tc.function?.arguments === "string") calls[i]!.arguments += tc.function.arguments;
     }
@@ -170,14 +177,16 @@ async function streamCompletion(
       finish_reason: finish,
       message: {
         content,
-        tool_calls: calls.filter(Boolean).map((c, i) => ({ id: c.id ?? `call_${i}`, function: { name: c.name, arguments: c.arguments || "{}" } })),
+        tool_calls: calls.filter(Boolean).map((c, i) => ({
+          id: c.id ?? `call_${i}`, function: { name: c.name, arguments: c.arguments || "{}" }, ...(c.extra_content ? { extra_content: c.extra_content } : {}),
+        })),
       },
     }],
     usage,
   };
 }
 
-function toOpenAI(m: Message): unknown {
+function toOpenAI(m: Message, provider: string, model: string): unknown {
   if (m.role === "user") return { role: "user", content: m.content };
   if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
   return {
@@ -185,11 +194,15 @@ function toOpenAI(m: Message): unknown {
     content: m.content || null,
     ...(m.toolCalls?.length
       ? {
-          tool_calls: m.toolCalls.map((tc) => ({
-            id: tc.id,
-            type: "function",
-            function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) },
-          })),
+          tool_calls: m.toolCalls.map((tc, i) => {
+            const extra = m.raw?.provider === provider && m.raw.model === model ? (m.raw.content as { toolCallExtras?: unknown[] })?.toolCallExtras?.[i] : undefined;
+            return {
+              id: tc.id,
+              type: "function",
+              function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) },
+              ...(extra ? { extra_content: extra } : {}),
+            };
+          }),
         }
       : {}),
   };

@@ -22,6 +22,12 @@ export interface ToolContext {
   resourceId?: string;
   /** The customer company the run belongs to (multi-tenant). */
   tenantId?: string;
+  /**
+   * What the user wrote in this conversation, oldest first: earlier turns of the thread, then this run's input.
+   * Use it to check that an argument the model passes (a phone, an email, a name) was really given by the user,
+   * and not made up: `ctx.userMessages.join(" ").includes(phone)`.
+   */
+  userMessages?: string[];
 }
 
 export interface ToolPolicy<I> {

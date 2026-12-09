@@ -1,5 +1,5 @@
 export { Kipora, RunLockedError, ApprovalError, ForkError, QuotaError, isErased, type TenantConfig, type TenantQuota, type ErasureResult, type Decision, type KiporaOptions, type RunResult, type ResumeOptions, type RunOptions, type ForkOptions, type StreamChunk } from "./kipora.ts";
-export { agent, delegatesOf, type AgentDef, type Budget, type MemoryConfig, type SubAgentRef, type Delegate } from "./agent.ts";
+export { agent, delegatesOf, type AgentDef, type Budget, type MemoryConfig, type SubAgentRef, type Delegate, type GuardCall, type GuardContext } from "./agent.ts";
 export { tool, toToolSpec, parseRateLimit, type Tool, type Effect, type ToolContext, type ToolPolicy } from "./tool.ts";
 export { consoleNotifier, webhookNotifier, type ApprovalRequest, type Notifier, type WebhookNotifierOptions } from "./notify.ts";
 export { safeFetch, isBlockedAddress, BlockedRequestError, type SafeFetchOptions, type SafeFetchResponse } from "./net.ts";

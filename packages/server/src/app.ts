@@ -44,6 +44,8 @@ const runBody = z.object({
   threadId: id.optional(), resourceId: id.optional(),
   /** Only platform keys (without a tenant) may choose it; a tenant key always uses its own. */
   tenantId: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/).optional(),
+  /** Instructions for this run only (a chatbot's tone and rules). Needs the runs:context scope. */
+  context: z.string().max(8000).optional(),
 })
   .refine((b) => b.input !== undefined, { message: "input is required", path: ["input"] })
   .refine((b) => !!(b.agent ?? b.workflow), { message: "agent (or workflow) is required", path: ["agent"] });
@@ -224,13 +226,20 @@ export function createApi(opts: ApiOptions): Hono<Env> {
     return c.json({ agents: kipora.agentNames().filter(keep), workflows: kipora.workflowNames().filter(keep) });
   });
 
+  /** A run's own instructions: only a key with runs:context (the operator's server) may give them. */
+  const contextOf = (c: { get(k: "apiKey"): ApiKey }, body: { context?: string }): { context?: string } => {
+    if (body.context === undefined) return {};
+    if (!c.get("apiKey").scopes.includes("runs:context")) throw new HttpError(403, "context needs the runs:context scope");
+    return { context: body.context };
+  };
+
   // ---------- runs ----------
   app.post("/runs", need("runs:write"), async (c) => {
     const body = await parse(c, runBody);
     const name = runnable(c, (body.agent ?? body.workflow)!);
     try {
       const tenantId = scopeTenant(c, body.tenantId);
-      return c.json(await kipora.run(name, body.input, { threadId: body.threadId, resourceId: body.resourceId, ...(tenantId ? { tenantId } : {}) }), 201);
+      return c.json(await kipora.run(name, body.input, { threadId: body.threadId, resourceId: body.resourceId, ...(tenantId ? { tenantId } : {}), ...contextOf(c, body) }), 201);
     } catch (err) {
       if (err instanceof z.ZodError) throw new HttpError(400, issues(err)); // workflow input schema
       throw err;
@@ -244,7 +253,7 @@ export function createApi(opts: ApiOptions): Hono<Env> {
     const name = runnable(c, (body.agent ?? body.workflow)!);
     const tenantId = scopeTenant(c, body.tenantId);
     return sseRun(c, (stream) => kipora.run(name, body.input, {
-      threadId: body.threadId, resourceId: body.resourceId, ...(tenantId ? { tenantId } : {}), stream,
+      threadId: body.threadId, resourceId: body.resourceId, ...(tenantId ? { tenantId } : {}), ...contextOf(c, body), stream,
     }), (chunk) => ({ event: chunk.type, data: chunk }), (r) => r, opts.onError);
   });
 

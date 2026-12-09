@@ -286,3 +286,24 @@ describe.skipIf(!available)("Postgres: tenants and GDPR erasure (Phase 4)", () =
     await expect(raw.pool.query("DELETE FROM kipora_events WHERE run_id = $1", [r.id])).rejects.toThrow();
   });
 });
+
+describe("connection errors", () => {
+  it("a dead idle connection is logged, it does not crash the process", async () => {
+    // No database needed: the pool is never used, only its "error" event.
+    for (const store of [new PostgresStore(APP_URL), new PostgresVectorStore(APP_URL), new PostgresSubjectKeyStore(APP_URL)]) {
+      expect(() => store.pool.emit("error", new Error("terminating connection due to administrator command"))).not.toThrow();
+      await store.pool.end();
+    }
+  });
+
+  it("a pool passed in keeps the listener its owner put on it", async () => {
+    const pool = new pg.Pool({ connectionString: APP_URL });
+    const seen: string[] = [];
+    pool.on("error", (e) => seen.push(e.message));
+    new PostgresVectorStore(pool);
+    pool.emit("error", new Error("boom"));
+    expect(seen).toEqual(["boom"]);
+    expect(pool.listenerCount("error")).toBe(1);
+    await pool.end();
+  });
+});

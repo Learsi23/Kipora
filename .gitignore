@@ -12,3 +12,4 @@ tenants.json
 *.db-shm
 Prueba_Tienda_Kipora.pdf
 Proyecto_Real_Kipora.pdf
+.packages/

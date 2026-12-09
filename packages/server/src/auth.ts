@@ -5,13 +5,14 @@ import { z } from "zod";
  * What an API key may do:
  *  - runs:read          list and read runs, events, ledger verification, pending approvals
  *  - runs:write         start and resume runs
+ *  - runs:context       also give a run its own instructions (`context`): only for the operator's own server
  *  - approvals:decide   approve or deny tool calls waiting for a human
  *  - subjects:erase     erase everything about a person (GDPR right to erasure). Never given by default.
  *  - metrics:read       GET /metrics (Prometheus). Give it only to your monitoring.
  *  - widget             ONLY the public chat widget (/widget/chat) of the key's agents, from the key's web origins.
  *                       This key is visible in your web page's HTML: it can do nothing else.
  */
-export const SCOPES = ["runs:read", "runs:write", "approvals:decide", "subjects:erase", "metrics:read", "widget"] as const;
+export const SCOPES = ["runs:read", "runs:write", "runs:context", "approvals:decide", "subjects:erase", "metrics:read", "widget"] as const;
 export type Scope = (typeof SCOPES)[number];
 /** What a new key gets when no scopes are given: everything except erasing people. */
 export const DEFAULT_SCOPES: Scope[] = ["runs:read", "runs:write", "approvals:decide"];

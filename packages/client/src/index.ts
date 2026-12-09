@@ -31,6 +31,8 @@ export interface RunOptions {
   resourceId?: string;
   /** Only with a platform key; a tenant key always uses its own tenant. */
   tenantId?: string;
+  /** Instructions for this run only (a chatbot's tone and rules). The key needs the runs:context scope. */
+  context?: string;
 }
 
 /** What /runs/stream sends while the run works. */
