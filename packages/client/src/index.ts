@@ -244,3 +244,6 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
   const last = parse(buffer + decoder.decode());
   if (last) yield last;
 }
+
+export { KiporaWidgetChat, type WidgetChatOptions, type WidgetReply } from "./widget-chat.ts";
+export { verifyWebhook, readWebhook, type KiporaWebhookEvent } from "./webhooks.ts";

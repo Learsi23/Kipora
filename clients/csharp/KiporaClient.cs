@@ -191,3 +191,50 @@ public sealed class KiporaClient : IDisposable
         if (_ownsHttp) _http.Dispose();
     }
 }
+
+/// <summary>A webhook notice from Kipora: request.created, handoff.created, agent.published or ping.</summary>
+public sealed record KiporaWebhookEvent(string Id, string Type, string CreatedAt, JsonElement Data);
+
+/// <summary>
+/// Checks that a webhook notice really comes from Kipora. Kipora sends the header
+/// Kipora-Signature: t=&lt;unix seconds&gt;,v1=&lt;hex HMAC-SHA256(secret, "&lt;t&gt;.&lt;raw body&gt;")&gt;.
+/// <code>
+/// var body = await new StreamReader(Request.Body).ReadToEndAsync();          // the raw text, as it came
+/// var ev = KiporaWebhooks.Read(secret, body, Request.Headers["Kipora-Signature"]);
+/// if (ev is null) return Results.Unauthorized();
+/// </code>
+/// </summary>
+public static class KiporaWebhooks
+{
+    /// <summary>True when the signature was made with this secret for exactly this body, at most toleranceSec ago.</summary>
+    public static bool Verify(string secret, string rawBody, string? signature, int toleranceSec = 300, long? nowSec = null)
+    {
+        if (string.IsNullOrEmpty(signature) || string.IsNullOrEmpty(secret)) return false;
+        var parts = signature.Split(',')
+            .Select(p => p.Trim().Split('=', 2))
+            .Where(p => p.Length == 2)
+            .GroupBy(p => p[0]).ToDictionary(g => g.Key, g => g.First()[1]);
+        if (!parts.TryGetValue("t", out var ts) || !long.TryParse(ts, out var t)) return false;
+        if (!parts.TryGetValue("v1", out var v1) || v1.Length != 64) return false;
+        var now = nowSec ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (Math.Abs(now - t) > toleranceSec) return false;
+        using var hmac = new System.Security.Cryptography.HMACSHA256(Encoding.UTF8.GetBytes(secret));
+        var expected = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{t}.{rawBody}"))).ToLowerInvariant();
+        // Constant time: the time taken does not reveal how many characters matched.
+        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(v1));
+    }
+
+    /// <summary>Verifies and parses in one step; null when the notice is not valid.</summary>
+    public static KiporaWebhookEvent? Read(string secret, string rawBody, string? signature, int toleranceSec = 300)
+    {
+        if (!Verify(secret, rawBody, signature, toleranceSec)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<KiporaWebhookEvent>(rawBody, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}

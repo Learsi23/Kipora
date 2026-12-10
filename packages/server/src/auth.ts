@@ -12,7 +12,7 @@ import { z } from "zod";
  *  - widget             ONLY the public chat widget (/widget/chat) of the key's agents, from the key's web origins.
  *                       This key is visible in your web page's HTML: it can do nothing else.
  */
-export const SCOPES = ["runs:read", "runs:write", "runs:context", "approvals:decide", "subjects:erase", "metrics:read", "widget"] as const;
+export const SCOPES = ["runs:read", "runs:write", "runs:context", "approvals:decide", "subjects:erase", "metrics:read", "widget", "studio"] as const;
 export type Scope = (typeof SCOPES)[number];
 /** What a new key gets when no scopes are given: everything except erasing people. */
 export const DEFAULT_SCOPES: Scope[] = ["runs:read", "runs:write", "approvals:decide"];

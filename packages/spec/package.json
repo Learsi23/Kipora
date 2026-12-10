@@ -1,0 +1,25 @@
+{
+  "name": "@kipora/spec",
+  "version": "0.1.0",
+  "description": "Agent specs as data: a JSON description of an agent (blocks, guard rules) compiled into a safe Kipora agent",
+  "keywords": ["ai", "agents", "no-code", "kipora"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Learsi23/Kipora.git",
+    "directory": "packages/spec"
+  },
+  "homepage": "https://github.com/Learsi23/Kipora#readme",
+  "engines": { "node": ">=22.5" },
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "publishConfig": {
+    "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } }
+  },
+  "files": ["dist", "!dist/.tsbuildinfo"],
+  "dependencies": {
+    "@kipora/core": "workspace:*",
+    "@kipora/ledger": "workspace:*",
+    "@kipora/models": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,7 +1,7 @@
 import { serve, type ServerType } from "@hono/node-server";
 import { createApi, type ApiOptions } from "./app.ts";
 
-export { createApi, type ApiOptions } from "./app.ts";
+export { createApi, HttpError, type ApiOptions, type ApiEnv } from "./app.ts";
 export { SCOPES, DEFAULT_SCOPES, findApiKey, generateApiKey, hashApiKey, parseApiKeys, type ApiKey, type Scope } from "./auth.ts";
 export { RateLimiter, parseLimit, type Limit } from "./ratelimit.ts";
 export { WIDGET_JS } from "./widget.ts";
@@ -44,10 +44,15 @@ export function startServer(opts: ServeOptions): Promise<ServerType & { kipora?:
   const scheduler = opts.scheduler !== false && opts.kipora.store.listDueRuns
     ? opts.kipora.startScheduler({ intervalMs: opts.scheduler?.intervalMs, onError: opts.onError })
     : undefined;
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const server = serve({ fetch: app.fetch, port: opts.port ?? 4320, hostname: opts.hostname ?? "127.0.0.1" }, (info) => {
       const handle: KiporaServer = { server, port: info.port, shutdown };
       resolve(Object.assign(server, { kipora: handle }));
+    });
+    // A port already in use (EADDRINUSE) rejects instead of crashing the process.
+    server.once("error", (err) => {
+      scheduler?.stop();
+      reject(err);
     });
     server.on("close", () => scheduler?.stop());
 

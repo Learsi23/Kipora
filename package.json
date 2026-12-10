@@ -1,5 +1,5 @@
 {
-  "name": "kipora",
+  "name": "kipora-monorepo",
   "private": true,
   "version": "0.1.0",
   "description": "Kipora: framework de agentes de IA con registro durable y auditable",
@@ -28,6 +28,8 @@
     "sign:key": "tsx packages/ledger/src/sign-key-cli.ts",
     "ledger:verify": "tsx --env-file-if-exists=.env packages/ledger/src/verify-cli.ts",
     "models": "tsx --env-file-if-exists=.env packages/models/src/models-cli.ts",
+    "ficha:chat": "pnpm --filter fichas chat",
+    "ficha:examen": "pnpm --filter fichas examen",
     "pack:local": "pnpm build && pnpm -r --filter \"./packages/*\" pack --pack-destination .packages",
     "shop:db": "docker compose -f shop/docker-compose.yml up -d --wait",
     "shop:db:down": "docker compose -f shop/docker-compose.yml down",

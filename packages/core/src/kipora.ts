@@ -615,6 +615,14 @@ export class Kipora {
     this.agents.set(a.name, a);
   }
 
+  /**
+   * Removes an agent: new runs of it fail with "unknown agent". Runs already in the ledger stay there (and can be
+   * read), but cannot be resumed until an agent with that name is registered again. Returns false if it did not exist.
+   */
+  unregisterAgent(name: string): boolean {
+    return this.agents.delete(name);
+  }
+
   /** The definition of a registered agent. */
   agentDef(name: string): AgentDef {
     return this.getAgent(name);

@@ -11,6 +11,9 @@
       "path": "packages/core/tsconfig.build.json"
     },
     {
+      "path": "packages/spec/tsconfig.build.json"
+    },
+    {
       "path": "packages/store-sqlite/tsconfig.build.json"
     },
     {
@@ -21,6 +24,9 @@
     },
     {
       "path": "packages/client/tsconfig.build.json"
+    },
+    {
+      "path": "packages/studio/tsconfig.build.json"
     }
   ]
 }

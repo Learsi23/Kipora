@@ -1,0 +1,16 @@
+{
+  "name": "fichas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "chat": "tsx --env-file-if-exists=../../.env chat.ts",
+    "examen": "tsx --env-file-if-exists=../../.env examen.ts"
+  },
+  "dependencies": {
+    "@kipora/core": "workspace:*",
+    "@kipora/ledger": "workspace:*",
+    "@kipora/models": "workspace:*",
+    "@kipora/spec": "workspace:*",
+    "@kipora/store-sqlite": "workspace:*"
+  }
+}

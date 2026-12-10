@@ -33,9 +33,20 @@ export interface ApiOptions {
   draining?: () => boolean;
   /** Telegram, WhatsApp, Slack, email...: POST /channels/<id> (see channels.ts). */
   channels?: Channel[];
+  /**
+   * Your own routes on the same server (Kipora Studio uses it). `public`: before the API key check (static pages,
+   * like /panel). `private`: after it, so every request already has a valid key: use `need(scope)` to require a scope,
+   * and `c.get("apiKey")` to see which key it was.
+   */
+  routes?: {
+    public?: (app: Hono<ApiEnv>) => void;
+    private?: (app: Hono<ApiEnv>, helpers: { need: (scope: Scope) => MiddlewareHandler<ApiEnv> }) => void;
+  };
 }
 
 type Env = { Variables: { apiKey: ApiKey }; Bindings: { incoming?: { socket?: { remoteAddress?: string } } } };
+/** The Hono environment of Kipora's API: c.get("apiKey") is the key of the request. */
+export type ApiEnv = Env;
 
 // `agent` is the name of an agent OR a workflow (`workflow` is accepted as an alias).
 const id = z.string().regex(/^[A-Za-z0-9_.@:-]{1,200}$/, "letters, digits and _ . @ : - (max 200)");
@@ -80,7 +91,8 @@ const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(500).optional(),
 });
 
-class HttpError extends Error {
+/** Throw it from a route to answer { error, message } with that status (also from routes added with `routes`). */
+export class HttpError extends Error {
   constructor(readonly status: 400 | 401 | 403 | 404 | 409 | 429 | 501, message: string) {
     super(message);
   }
@@ -161,6 +173,7 @@ export function createApi(opts: ApiOptions): Hono<Env> {
   });
 
   mountChannels(app, opts);
+  opts.routes?.public?.(app);
 
   const defaultLimiter = new RateLimiter((opts.rateLimit || ["600/minute"]).map(parseLimit));
   const keyLimiters = new Map(opts.keys.filter((k) => k.rateLimit).map((k) => [k.name, new RateLimiter([parseLimit(k.rateLimit!)])]));
@@ -389,6 +402,8 @@ export function createApi(opts: ApiOptions): Hono<Env> {
         : "Ahora mismo no puedo responder. Inténtalo de nuevo en unos minutos.",
     }), opts.onError);
   });
+
+  opts.routes?.private?.(app, { need });
 
   // ---------- errors ----------
   app.notFound((c) => c.json({ error: "not_found", message: "Route not found" }, 404));

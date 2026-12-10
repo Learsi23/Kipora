@@ -114,6 +114,8 @@ export function tool<S extends z.ZodType, O>(def: {
   effect: Effect;
   policy?: ToolPolicy<z.infer<S>>;
   trust?: "trusted" | "untrusted";
+  /** JSON Schema given to the model instead of the one derived from `input` (see Tool.jsonSchema). */
+  jsonSchema?: Record<string, unknown>;
   run: (args: z.infer<S>, ctx: ToolContext) => O | Promise<O>;
 }): Tool<z.infer<S>, O> {
   if (!NAME.test(def.name)) {

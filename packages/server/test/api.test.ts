@@ -297,3 +297,33 @@ describe("HTTP API: tenants and erasure", () => {
     expect(parseApiKeys(JSON.stringify([acme.entry]))[0]!.tenant).toBe("acme");
   });
 });
+
+describe("routes hook", () => {
+  it("adds public routes before the key check and private routes after it, with scopes", async () => {
+    const { HttpError } = await import("../src/index.ts");
+    const studio = generateApiKey("studio", ["studio"]);
+    const kipora = new Kipora({ store: new MemoryStore(), providers: [mockProvider({ id: "m", script: [] })], agents: [] });
+    const app = createApi({
+      kipora, keys: [admin.entry, studio.entry], onError: () => {},
+      routes: {
+        public: (a) => { a.get("/hello", (c) => c.text("hi")); },
+        private: (a, { need }) => {
+          a.get("/secret", need("studio"), (c) => c.json({ who: c.get("apiKey").name }));
+          a.get("/teapot", () => { throw new HttpError(409, "busy"); });
+        },
+      },
+    });
+    const get = (path: string, key?: string) => app.request(path, { headers: key ? { authorization: `Bearer ${key}` } : {} });
+    expect(await (await get("/hello")).text()).toBe("hi");
+    expect((await get("/secret")).status).toBe(401);
+    expect((await get("/secret", admin.key)).status).toBe(403);
+    expect(await (await get("/secret", studio.key)).json()).toEqual({ who: "studio" });
+    expect((await get("/teapot", studio.key)).status).toBe(409);
+  });
+
+  it("unregisterAgent removes an agent", () => {
+    const kipora = new Kipora({ store: new MemoryStore(), providers: [mockProvider({ id: "m", script: [] })], agents: [agent({ name: "a", instructions: "", model: router({ tiers: ["m/x"] }) })] });
+    expect(kipora.unregisterAgent("a")).toBe(true);
+    expect(kipora.agentNames()).toEqual([]);
+  });
+});
