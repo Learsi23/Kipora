@@ -1,0 +1,22 @@
+{
+  "name": "@kipora/forge",
+  "version": "0.1.0",
+  "description": "Kipora Forge: describe an API as a schema, check it in code and generate it from your own templates",
+  "keywords": ["codegen", "api", "crm", "kipora"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Learsi23/Kipora.git",
+    "directory": "packages/forge"
+  },
+  "homepage": "https://github.com/Learsi23/Kipora#readme",
+  "engines": { "node": ">=22.5" },
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "publishConfig": {
+    "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } }
+  },
+  "files": ["dist", "examples", "!dist/.tsbuildinfo"],
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

@@ -14,6 +14,9 @@
       "path": "packages/spec/tsconfig.build.json"
     },
     {
+      "path": "packages/forge/tsconfig.build.json"
+    },
+    {
       "path": "packages/store-sqlite/tsconfig.build.json"
     },
     {

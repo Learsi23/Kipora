@@ -1,0 +1,91 @@
+{
+  "project": "Kundkollen",
+  "description": "A B2B CRM for small Swedish companies: customers, contacts (GDPR), a deal board and activities.",
+  "template": "lear-api",
+  "database": "postgres",
+  "roles": [
+    { "name": "Admin", "description": "Full control over one workspace: users, integrations, erasure of personal data" },
+    { "name": "Member", "description": "A seller: works with companies, contacts, deals and activities" }
+  ],
+  "modules": [
+    { "name": "Crm", "description": "Companies, contacts, deals and activities" }
+  ],
+  "entities": [
+    {
+      "name": "Company",
+      "description": "A customer company (B2B). Company data is not personal data, unless it is a sole trader.",
+      "fields": [
+        { "label": "Name", "kind": "name", "required": true },
+        { "label": "Org number", "kind": "text", "maxLength": 10, "unique": true, "rule": "Exactly 10 digits, no dash" },
+        { "label": "VAT number", "kind": "text", "maxLength": 14, "rule": "SE + 10 digits + 01, e.g. SE556012345601" },
+        { "label": "Address", "kind": "text" },
+        { "label": "Postal code", "kind": "text", "maxLength": 6 },
+        { "label": "City", "kind": "text", "maxLength": 100 },
+        { "label": "Website", "kind": "url", "maxLength": 300 },
+        { "label": "Fortnox customer number", "kind": "text", "maxLength": 32, "setBy": "integration" }
+      ],
+      "search": ["Name", "Org number", "City"],
+      "access": { "read": ["Admin", "Member"], "write": ["Admin", "Member"], "delete": ["Admin"] }
+    },
+    {
+      "name": "Contact",
+      "description": "A person. Everything on this entity is personal data.",
+      "personalData": true,
+      "fields": [
+        { "label": "First name", "kind": "name", "required": true, "maxLength": 100 },
+        { "label": "Last name", "kind": "name", "required": true, "maxLength": 150 },
+        { "label": "Email", "kind": "email" },
+        { "label": "Phone", "kind": "phone" },
+        { "label": "Job title", "kind": "text", "maxLength": 100 },
+        { "label": "Tags", "kind": "tags" },
+        { "label": "Lawful basis", "kind": "choice", "values": ["Legitimate interest", "Consent", "Contract"],
+          "enumName": "LawfulBasis", "required": true, "description": "The legal basis (GDPR article 6) for keeping the contact" },
+        { "label": "Consent given at", "kind": "dateTime" },
+        { "label": "Consent source", "kind": "text" },
+        { "label": "Marketing opt out", "kind": "yesNo", "description": "The person said no to marketing (GDPR art. 21)" },
+        { "label": "Last interaction at", "kind": "dateTime", "setBy": "system" },
+        { "label": "Anonymized at", "kind": "dateTime", "setBy": "system" }
+      ],
+      "belongsTo": [
+        { "entity": "Company", "inverse": "Contacts" }
+      ],
+      "search": ["First name", "Last name", "Email"],
+      "sort": ["Last name", "First name", "createdAt"],
+      "access": { "delete": ["Admin"] }
+    },
+    {
+      "name": "Deal",
+      "description": "A sales opportunity: one card on the board.",
+      "fields": [
+        { "label": "Title", "kind": "name", "required": true },
+        { "label": "Value", "kind": "money", "currency": "SEK", "default": 0 },
+        { "label": "Stage", "kind": "choice", "values": ["New", "Contacted", "Proposal", "Negotiation", "Won", "Lost"], "default": "New" },
+        { "label": "Expected close date", "kind": "date" },
+        { "label": "Closed at", "kind": "dateTime", "setBy": "system" },
+        { "label": "Lost reason", "kind": "text", "maxLength": 500 }
+      ],
+      "belongsTo": [
+        { "entity": "Company" },
+        { "entity": "Contact" },
+        { "entity": "User", "as": "Owner", "required": true }
+      ]
+    },
+    {
+      "name": "Activity",
+      "description": "Something that happened, or should happen. With a due date and no completion it is a reminder.",
+      "fields": [
+        { "label": "Type", "kind": "choice", "values": ["Call", "Email", "Meeting", "Note", "Task"], "enumName": "ActivityType", "required": true },
+        { "label": "Subject", "kind": "name", "required": true },
+        { "label": "Notes", "kind": "longText", "personal": true },
+        { "label": "Due at", "kind": "dateTime" },
+        { "label": "Completed at", "kind": "dateTime" }
+      ],
+      "belongsTo": [
+        { "entity": "Company" },
+        { "entity": "Contact" },
+        { "entity": "Deal" },
+        { "entity": "User", "required": true }
+      ]
+    }
+  ]
+}

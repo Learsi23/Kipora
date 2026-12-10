@@ -277,6 +277,12 @@ importers:
         specifier: workspace:*
         version: link:../store-sqlite
 
+  packages/forge:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/ledger: {}
 
   packages/models:

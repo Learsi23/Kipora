@@ -30,6 +30,7 @@
     "models": "tsx --env-file-if-exists=.env packages/models/src/models-cli.ts",
     "ficha:chat": "pnpm --filter fichas chat",
     "ficha:examen": "pnpm --filter fichas examen",
+    "forge:check": "tsx packages/forge/src/check-cli.ts",
     "pack:local": "pnpm build && pnpm -r --filter \"./packages/*\" pack --pack-destination .packages",
     "shop:db": "docker compose -f shop/docker-compose.yml up -d --wait",
     "shop:db:down": "docker compose -f shop/docker-compose.yml down",
