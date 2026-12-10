@@ -8,3 +8,7 @@ export { copyBase, planGeneration, applyGeneration, fillRegion, fingerprint, MAN
   type Change, type ChangeAction, type GenerationPlan, type Manifest } from "./generate.ts";
 export type { Pack, GeneratedFile, RegionFill, BaseEdit } from "./pack.ts";
 export { PACKS } from "./packs/index.ts";
+export { checkForge, runForge, runCommand, type ForgeCheck, type ForgeRunOptions, type ForgeRunResult, type ForgeChange, type Runner, type CommandResult } from "./run.ts";
+export { assistantForm, diffForge, formToInput, inputToForm, proposeSchema, forgeAssistant, forgeContext, FORGE_ASSISTANT, FORGE_INSTRUCTIONS, type AssistantForm, type AssistantFormInput, type ForgeDiff, type ForgeProposal, type ForgeSession, type ForgeAssistantOptions } from "./assistant.ts";
+export { examForge, type ExamResult, type EntityExam } from "./exam.ts";
+export { apiAgent, apiOperations, openApiTools, API_AGENT_INSTRUCTIONS, type ApiAgentOptions, type ApiOperation, type OpenApiToolsOptions } from "./openapi.ts";

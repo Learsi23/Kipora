@@ -14,6 +14,7 @@ import { Kipora } from "@kipora/core";
 import { openaiEmbedder, providersFromEnv, router } from "@kipora/models";
 import { generateApiKey, startServer, type ApiKey } from "@kipora/server";
 import { sqliteStore, sqliteVectorStore } from "@kipora/store-sqlite";
+import { ForgeStudio } from "./forge.ts";
 import { StudioRuntime } from "./runtime.ts";
 import { studioRoutes } from "./routes.ts";
 import { StudioStore } from "./store.ts";
@@ -33,6 +34,13 @@ GEMINI_API_KEY=
 # The model of the creator assistant (Studio > "Crear con el asistente"). Empty: the same as above.
 # KIPORA_CREATOR_MODELS=gemini/gemini-2.5-flash
 KIPORA_CREATOR_MODELS=
+
+# Kipora Forge (the Projects tab): the ONLY folder where Studio may create projects,
+# and your boilerplates, as template=folder separated by ";". Empty: Projects is off.
+# KIPORA_FORGE_ROOT=C:/Source/NewApps
+# KIPORA_FORGE_BASES=lear-api=C:/Source/MyProjects/Kundkollen
+KIPORA_FORGE_ROOT=
+KIPORA_FORGE_BASES=
 
 # The Ollama model that reads the documents of the knowledge blocks.
 KIPORA_EMBED_MODEL=all-minilm
@@ -86,6 +94,16 @@ export function addKey(dir: string, entry: ApiKey): void {
   writeFileSync(file, JSON.stringify(data, null, 2));
 }
 
+/** "lear-api=C:/Source/MyProjects/Kundkollen;other=..." -> { "lear-api": "C:/Source/..." }. */
+export function parseBases(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of text.split(";").map((x) => x.trim()).filter(Boolean)) {
+    const i = part.indexOf("=");
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
 export interface StartOptions {
   cwd?: string;
   dir?: string;
@@ -124,6 +142,10 @@ export async function startStudio(o: StartOptions = {}) {
   const kipora = new Kipora({ store: ledger, providers, agents: [] });
   const runtime = new StudioRuntime({ kipora, store, model, creatorModel, embedder, vectors });
   const loaded = await runtime.loadPublished();
+  // Kipora Forge: only when a folder for the projects is configured.
+  const forge = env.KIPORA_FORGE_ROOT
+    ? new ForgeStudio({ kipora, store, model: creatorModel, root: env.KIPORA_FORGE_ROOT, bases: parseBases(env.KIPORA_FORGE_BASES ?? "") })
+    : undefined;
   // The notices to your systems (webhooks): it starts now and also sends what was pending from before.
   const sender = new WebhookSender(store);
 
@@ -134,7 +156,7 @@ export async function startStudio(o: StartOptions = {}) {
     hostname: o.hostname ?? "127.0.0.1",
     // Knowledge documents can be long.
     maxBodyBytes: 2_000_000,
-    routes: studioRoutes(runtime, { models: tiers, creatorModels: creatorModel.tiers, embedder: `ollama/${embedModel}` }),
+    routes: studioRoutes(runtime, { models: tiers, creatorModels: creatorModel.tiers, embedder: `ollama/${embedModel}` }, forge),
     shutdown: {
       onClose: async () => {
         await sender.stop();
@@ -144,5 +166,5 @@ export async function startStudio(o: StartOptions = {}) {
     },
   });
   sender.start();
-  return { server, port: server.kipora!.port, kipora, runtime, sender, models: tiers, loaded, dir };
+  return { server, port: server.kipora!.port, kipora, runtime, forge, sender, models: tiers, loaded, dir };
 }

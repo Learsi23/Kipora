@@ -184,7 +184,7 @@ describe("lear-api pack", () => {
     const files = Object.fromEntries(learApi.files(p).map((f) => [f.path, f.content]));
     const deal = files["src/Kundkollen.Api/Modules/Crm/Persistence/DealConfiguration.cs"]!;
     expect(deal).toContain("HasForeignKey(x => new { x.TenantId, x.CompanyId })");
-    expect(files["src/Kundkollen.Api/Modules/Crm/Endpoints/CompanyEndpoints.cs"]).toContain("RequireAuthorization(");
+    expect(files["src/Kundkollen.Api/Modules/Crm/Endpoints/CompanyEndpoints.cs"]).toContain("RequireAccess(");
     const regions = learApi.regions(p).find((r) => r.name === "user-references")!;
     expect(regions.content).toContain("Entity<Deal>()");
   });

@@ -191,7 +191,8 @@ function toOpenAI(m: Message, provider: string, model: string): unknown {
   if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
   return {
     role: "assistant",
-    content: m.content || null,
+    // null only next to tool calls: an empty reply sent back as null is refused by Ollama ("invalid message content type").
+    content: m.content || (m.toolCalls?.length ? null : ""),
     ...(m.toolCalls?.length
       ? {
           tool_calls: m.toolCalls.map((tc, i) => {

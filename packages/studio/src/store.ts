@@ -63,6 +63,21 @@ export interface InboxItem {
   createdAt: string;
 }
 
+/** A Kipora Forge project: its forge.json (the form) and the boilerplate it is generated from. */
+export interface ProjectRow {
+  id: string;
+  form: unknown;
+  /** The template pack (its boilerplate is configured on the server). */
+  base: string;
+  /** What the last generation did, when there was one. */
+  lastRun: unknown | null;
+  updatedAt: string;
+}
+
+const projectRow = (r: any): ProjectRow => ({
+  id: r.id, form: JSON.parse(r.form), base: r.base, lastRun: r.last_run ? JSON.parse(r.last_run) : null, updatedAt: r.updated_at,
+});
+
 export class StudioStore {
   private db: DatabaseSync;
 
@@ -96,6 +111,9 @@ export class StudioStore {
       );
       CREATE INDEX IF NOT EXISTS deliveries_due ON deliveries(status, next_at);
       CREATE INDEX IF NOT EXISTS deliveries_hook ON deliveries(webhook_id, created_at);
+      CREATE TABLE IF NOT EXISTS projects (
+        id TEXT PRIMARY KEY, form TEXT NOT NULL, base TEXT NOT NULL, last_run TEXT, updated_at TEXT NOT NULL
+      );
       PRAGMA foreign_keys = ON;
     `);
   }
@@ -254,6 +272,36 @@ export class StudioStore {
   retryDelivery(id: string): boolean {
     return this.db.prepare("UPDATE deliveries SET status = 'pending', attempts = 0, next_at = ? WHERE id = ? AND status != 'ok'")
       .run(new Date().toISOString(), id).changes > 0;
+  }
+
+  // ---------- Forge projects ----------
+
+  projects(): ProjectRow[] {
+    return (this.db.prepare("SELECT * FROM projects ORDER BY id").all() as any[]).map(projectRow);
+  }
+
+  project(id: string): ProjectRow | undefined {
+    const r = this.db.prepare("SELECT * FROM projects WHERE id = ?").get(id);
+    return r ? projectRow(r) : undefined;
+  }
+
+  createProject(id: string, form: unknown, base: string): ProjectRow {
+    if (this.project(id)) throw new Error(`A project "${id}" already exists`);
+    this.db.prepare("INSERT INTO projects (id, form, base, updated_at) VALUES (?, ?, ?, ?)").run(id, JSON.stringify(form), base, new Date().toISOString());
+    return this.project(id)!;
+  }
+
+  saveProject(id: string, form: unknown): void {
+    this.db.prepare("UPDATE projects SET form = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(form), new Date().toISOString(), id);
+  }
+
+  setProjectRun(id: string, run: unknown): void {
+    this.db.prepare("UPDATE projects SET last_run = ? WHERE id = ?").run(JSON.stringify(run), id);
+  }
+
+  /** Forgets the project in Studio. Its folder, and everything generated in it, stays. */
+  removeProject(id: string): boolean {
+    return this.db.prepare("DELETE FROM projects WHERE id = ?").run(id).changes > 0;
   }
 
   close(): void {

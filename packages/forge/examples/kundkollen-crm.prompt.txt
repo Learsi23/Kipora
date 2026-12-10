@@ -1,0 +1,11 @@
+Quiero un CRM para una empresa sueca que vende a otras empresas. Lo usan los vendedores y un administrador.
+
+Guardamos empresas clientes: el nombre, el número de organización, el número de IVA, la dirección, el código postal, la ciudad, la web y el número de cliente que tienen en Fortnox.
+
+En cada empresa hay personas de contacto: nombre y apellido, correo, teléfono, su cargo y unas etiquetas. Como son datos personales (RGPD), de cada contacto apuntamos la base legal para guardarlo (interés legítimo, consentimiento o contrato), cuándo dio el consentimiento y de dónde vino, si no quiere recibir marketing, cuándo fue la última vez que hablamos con él y la fecha en que se anonimizó.
+
+Las oportunidades de venta tienen un título, un valor en coronas suecas, una fase (nueva, contactado, propuesta, negociación, ganada, perdida; empieza en nueva), la fecha prevista de cierre, cuándo se cerró y por qué se perdió. Son de una empresa, pueden tener un contacto, y siempre tienen un vendedor responsable.
+
+Y registramos las actividades: llamadas, correos, reuniones, notas o tareas, con un asunto, unas notas, para cuándo es y cuándo se completó. Una actividad puede ir con una empresa, un contacto o una oportunidad, y siempre sabemos qué usuario la hizo.
+
+Solo el administrador puede borrar empresas y contactos.

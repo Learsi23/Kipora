@@ -2,24 +2,49 @@
   "name": "kipora",
   "version": "0.1.0",
   "description": "Kipora: a server with Studio, a panel where anyone can create, try and publish safe AI agents. npx kipora",
-  "keywords": ["ai", "agents", "no-code", "cms", "kipora"],
+  "keywords": [
+    "ai",
+    "agents",
+    "no-code",
+    "cms",
+    "kipora"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Learsi23/Kipora.git",
     "directory": "packages/studio"
   },
   "homepage": "https://github.com/Learsi23/Kipora#readme",
-  "engines": { "node": ">=22.5" },
-  "type": "module",
-  "bin": { "kipora": "./src/cli.ts" },
-  "exports": { ".": "./src/index.ts" },
-  "publishConfig": {
-    "bin": { "kipora": "./dist/cli.js" },
-    "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } }
+  "engines": {
+    "node": ">=22.5"
   },
-  "files": ["dist", "ui", "templates", "!dist/.tsbuildinfo"],
+  "type": "module",
+  "bin": {
+    "kipora": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "bin": {
+      "kipora": "./dist/cli.js"
+    },
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "ui",
+    "templates",
+    "!dist/.tsbuildinfo"
+  ],
   "dependencies": {
     "@kipora/core": "workspace:*",
+    "@kipora/forge": "workspace:*",
     "@kipora/ledger": "workspace:*",
     "@kipora/models": "workspace:*",
     "@kipora/server": "workspace:*",

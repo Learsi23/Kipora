@@ -5,14 +5,26 @@
  * pnpm forge generate <forge.json> --out <folder> [--base <boilerplate folder>] [--dry-run] [--no-migration] [--verify]
  *   Creates the project (from the boilerplate, the first time) or updates it, adds a database
  *   migration when something changed, and with --verify builds it and runs its tests.
+ *
+ * pnpm forge assist <description.txt | "text"> [--base forge.json] [--model provider/model] [--save new.json] [--exam reference.json]
+ *   The assistant drafts (or changes) a forge.json from a description in your own words.
+ *
+ * pnpm forge agent --api http://localhost:5080 ["question"] [--model provider/model] [--writes] [--deletes]
+ *   An agent that answers with the API's data, using its OpenAPI document. The key goes in FORGE_API_KEY.
+ *   Without a question it is a conversation (type "exit" to end). Changes ask you first.
  */
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve as resolvePath } from "node:path";
-import { applyGeneration, copyBase, MANIFEST, planGeneration, type Manifest } from "./generate.ts";
-import { resolveProject, type ForgeIssue, type ForgeProject } from "./resolve.ts";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { Kipora } from "@kipora/core";
+import { MemoryStore } from "@kipora/ledger";
+import { providersFromEnv, router } from "@kipora/models";
+import { forgeAssistant, forgeContext, FORGE_ASSISTANT, type ForgeProposal } from "./assistant.ts";
+import { createInterface } from "node:readline/promises";
+import { examForge } from "./exam.ts";
+import { apiAgent, apiOperations } from "./openapi.ts";
+import type { ForgeInput } from "./schema.ts";
+import type { ForgeIssue, ForgeProject } from "./resolve.ts";
 import type { Pack } from "./pack.ts";
-import { PACKS } from "./packs/index.ts";
+import { checkForge, runForge } from "./run.ts";
 
 function printIssues(issues: ForgeIssue[]) {
   for (const i of issues) {
@@ -32,18 +44,13 @@ function load(file: string | undefined): { project: ForgeProject; pack: Pack } {
     console.error(`Cannot read ${file}: ${(error as Error).message}`);
     process.exit(2);
   }
-  const { project, issues } = resolveProject(input);
-  const pack = project ? PACKS[project.template] : undefined;
-  const all = [...issues];
-  if (project && !pack) all.push({ code: "unknown_template", severity: "error", path: "template", message: `There is no template pack "${project.template}". Packs: ${Object.keys(PACKS).join(", ")}.` });
-  if (project && pack) all.push(...pack.check(project));
-  printIssues(all);
-  const errors = all.filter((i) => i.severity === "error").length;
-  if (!project || !pack || errors) {
-    console.log(`\n${errors} error(s): nothing can be generated until they are fixed.`);
+  const { project, pack, issues, ok } = checkForge(input);
+  printIssues(issues);
+  if (!ok) {
+    console.log(`\n${issues.filter((i) => i.severity === "error").length} error(s): nothing can be generated until they are fixed.`);
     process.exit(1);
   }
-  return { project, pack };
+  return { project: project!, pack: pack! };
 }
 
 function describe(project: ForgeProject) {
@@ -79,110 +86,169 @@ function option(args: string[], name: string): string | undefined {
   return i >= 0 ? args[i + 1] : undefined;
 }
 
-function run(cmd: string, args: string[], cwd: string, quiet = false): { ok: boolean; output: string } {
-  console.log(`\n> ${cmd} ${args.join(" ")}`);
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
-  const output = `${r.stdout ?? ""}${r.stderr ?? ""}`;
-  if (!quiet || r.status !== 0) console.log(output.split(/\r?\n/).slice(-40).join("\n"));
-  return { ok: r.status === 0, output };
-}
-
-/** Adds a migration and Forge's own lines to it. Returns false when it could not. */
-function migrate(out: string, project: ForgeProject, pack: Pack, newTables: string[], first: boolean): boolean {
-  const mig = pack.migration!;
-  const dir = join(out, mig.project(project), mig.outputDir);
-  const before = new Set(existsSync(dir) ? readdirSync(dir) : []);
-  const count = [...before].filter((f) => /_Forge\d+\.cs$/.test(f)).length;
-  // the first migration of the project, whatever the manifest says (a previous attempt may have failed)
-  const isFirst = first || before.size === 0;
-  const name = isFirst ? "InitialCreate" : `Forge${count + 2}`;
-  // dotnet ef builds the project but does not restore its packages
-  if (!run("dotnet", ["restore"], out, true).ok) return false;
-  const r = run("dotnet", ["ef", "migrations", "add", name, "--project", mig.project(project), "--output-dir", mig.outputDir], out, true);
-  if (!r.ok) return false;
-
-  const file = readdirSync(dir).find((f) => !before.has(f) && f.endsWith(`_${name}.cs`));
-  if (!file) return false;
-  const path = join(dir, file);
-  let text = readFileSync(path, "utf8");
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const up = /(protected override void Up\(MigrationBuilder migrationBuilder\)\r?\n\s*\{)([\s\S]*?)(\r?\n {8}\})/.exec(text);
-  if (up && up[2]!.trim() === "") {
-    console.log("Nothing changed in the database: the empty migration is removed.");
-    // the model did not change, so the snapshot did not either: removing the two new files is enough
-    for (const f of readdirSync(dir)) if (!before.has(f)) rmSync(join(dir, f));
-    return true;
-  }
-  const patch = mig.patch(project, newTables, isFirst);
-  const block = (code: string) => eol + code.split("\n").map((l) => " ".repeat(12) + l).join(eol) + eol;
-  if (patch.up && up) text = text.replace(up[0], `${up[1]}${up[2]}${eol}${block(patch.up).trimEnd()}${up[3]}`);
-  if (patch.down) text = text.replace(/(protected override void Down\(MigrationBuilder migrationBuilder\)\r?\n\s*\{)/, (m) => m + block(patch.down).trimEnd() + eol);
-  writeFileSync(path, text);
-  console.log(`Migration ${file} added${patch.up ? " (with Row-Level Security for the new tables)" : ""}.`);
-  return true;
-}
-
-function generate(args: string[]) {
+async function generate(args: string[]) {
   const file = args[0];
-  const { project, pack } = load(file);
-  const out = resolvePath(option(args, "--out") ?? "");
+  load(file); // prints the issues, stops on errors
   if (!option(args, "--out")) {
     console.error("Give the project folder with --out.");
     process.exit(2);
   }
-  const isNew = !existsSync(out) || readdirSync(out).length === 0;
-  if (isNew) {
-    const base = option(args, "--base");
-    if (!base) {
-      console.error(`${out} is empty: give your boilerplate with --base to create the project.`);
-      process.exit(2);
-    }
-    if (args.includes("--dry-run")) {
-      console.log(`Would create ${out} from ${base}.`);
-    } else {
-      const copied = copyBase({ baseDir: resolvePath(base), outDir: out, pack, project });
-      console.log(`Created ${out} from ${base} (${copied.length} files).`);
-    }
-  }
-  if (isNew && args.includes("--dry-run")) return;
+  const inputText = readFileSync(file!, "utf8");
+  const base = option(args, "--base");
+  const r = await runForge({
+    input: JSON.parse(inputText),
+    inputText,
+    outDir: option(args, "--out")!,
+    ...(base ? { baseDir: base } : {}),
+    dryRun: args.includes("--dry-run"),
+    migration: !args.includes("--no-migration"),
+    verify: args.includes("--verify"),
+    log: (line) => console.log(line),
+  });
 
-  const plan = planGeneration({ outDir: out, pack, project });
   const counts: Record<string, number> = {};
-  for (const c of plan.changes) counts[c.action] = (counts[c.action] ?? 0) + 1;
-  console.log(`\n${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ")}`);
-  for (const c of plan.changes) {
-    if (c.action === "unchanged") continue;
-    console.log(`  ${c.action.padEnd(9)} ${c.path}${c.reason ? `  (${c.reason})` : ""}`);
+  for (const c of r.changes) counts[c.action] = (counts[c.action] ?? 0) + 1;
+  if (r.changes.length) console.log(`\n${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ")}`);
+  for (const c of r.changes) {
+    if (c.action !== "unchanged") console.log(`  ${c.action.padEnd(9)} ${c.path}${c.reason ? `  (${c.reason})` : ""}`);
   }
-  if (args.includes("--dry-run")) return;
-
-  const previous = existsSync(join(out, MANIFEST)) ? (JSON.parse(readFileSync(join(out, MANIFEST), "utf8")) as Manifest).tables : [];
-  applyGeneration(out, plan);
-  const target = join(out, "forge.json");
-  if (resolvePath(file!) !== target) copyFileSync(file!, target);
-
-  const changed = plan.changes.some((c) => c.owned && ["create", "update", "delete"].includes(c.action)) || plan.newTables.length > 0;
-  if (pack.migration && changed && args.includes("--no-migration")) {
-    // no migration yet: remember the old tables, so the next run still adds Row-Level Security to the new ones
-    writeFileSync(join(out, MANIFEST), JSON.stringify({ ...plan.manifest, tables: previous }, null, 2) + "\n");
-  } else if (pack.migration && changed) {
-    if (!migrate(out, project, pack, plan.newTables, plan.first)) {
-      // remember the old tables, so the next run adds Row-Level Security to the new ones
-      writeFileSync(join(out, MANIFEST), JSON.stringify({ ...plan.manifest, tables: previous }, null, 2) + "\n");
-      console.log("\nThe migration could not be added (see above). Fix the build and run generate again.");
-      process.exit(1);
-    }
-  }
-
-  if (args.includes("--verify")) {
-    if (!run("dotnet", ["build"], out).ok) process.exit(1);
-    if (!run("dotnet", ["test", "--no-build"], out).ok) process.exit(1);
-    console.log("\nBuild and tests: OK.");
-  }
-  if (plan.changes.some((c) => c.action === "conflict")) {
+  if (r.migration?.output) console.log(r.migration.output);
+  if (r.verify) console.log(r.verify.output);
+  if (r.message) console.log(`\n${r.message}`);
+  if (!r.ok) process.exit(r.stage === "base" ? 2 : 1);
+  if (r.verify?.ok) console.log("\nBuild and tests: OK.");
+  if (r.conflicts) {
     console.log("\nSome files were left as they are (conflicts above).");
     process.exit(3);
   }
+}
+
+/** pnpm forge assist <description.txt | "text"> [--base forge.json] [--model ollama/qwen2.5:14b] [--save new.json] [--exam reference.json] */
+async function assist(args: string[]) {
+  const what = args[0];
+  if (!what) {
+    console.error("Give a description: a .txt file or the text in quotes.");
+    process.exit(2);
+  }
+  const message = existsSync(what) ? readFileSync(what, "utf8") : what;
+  const basePath = option(args, "--base");
+  const base = basePath ? JSON.parse(readFileSync(basePath, "utf8")) as ForgeInput : undefined;
+  const modelId = option(args, "--model") ?? process.env.KIPORA_FORGE_MODEL ?? "ollama/qwen2.5:14b";
+
+  let proposal: ForgeProposal | undefined;
+  const kipora = new Kipora({ store: new MemoryStore(), providers: providersFromEnv(process.env), agents: [] });
+  try {
+    kipora.registerAgent(forgeAssistant({
+      model: router({ tiers: [modelId], timeoutMs: 600_000 }),
+      session: () => (base ? { base } : {}),
+      onProposal: (_runId, p) => { proposal = p; },
+    }));
+  } catch (err) {
+    console.error(`${(err as Error).message}. A cloud model needs its key in the environment (GEMINI_API_KEY, OPENAI_API_KEY...); Ollama needs nothing.`);
+    process.exit(2);
+  }
+  console.log(`Asking ${modelId}...`);
+  const started = Date.now();
+  const r = await kipora.run(FORGE_ASSISTANT, message, { threadId: "forge-cli", context: forgeContext(base) });
+  console.log(`(${Math.round((Date.now() - started) / 1000)} s, ${r.status})\n`);
+  if (typeof r.output === "string") console.log(r.output, "\n");
+  if (!proposal) {
+    console.error(`No valid schema was proposed${r.error ? `: ${r.error}` : ""}.`);
+    process.exit(1);
+  }
+  for (const w of proposal.warnings) console.log(`WARNING ${w.code}: ${w.message}`);
+  for (const c of proposal.changes) console.log(`CHANGE  ${JSON.stringify(c)}`);
+  const save = option(args, "--save");
+  if (save) {
+    writeFileSync(save, JSON.stringify(proposal.input, null, 2) + "\n");
+    console.log(`Saved ${save}.`);
+  } else {
+    console.log(JSON.stringify(proposal.input, null, 2));
+  }
+
+  const examPath = option(args, "--exam");
+  if (examPath) {
+    const reference = checkForge(JSON.parse(readFileSync(examPath, "utf8"))).project!;
+    const exam = examForge(checkForge(proposal.input).project!, reference);
+    const t = exam.totals;
+    console.log(`\nEXAM against ${examPath}: ${exam.score}/100`);
+    console.log(`  entities ${t.entities[0]}/${t.entities[1]}, fields ${t.fields[0]}/${t.fields[1]} (same kind ${t.sameKind[0]}/${t.sameKind[1]}), relations ${t.relations[0]}/${t.relations[1]}`);
+    for (const e of exam.entities) {
+      const missing = e.fields.filter((f) => !f.matched).map((f) => f.field);
+      const kinds = e.fields.filter((f) => f.matched && !f.sameKind).map((f) => `${f.field} ${f.kind}->${f.candidateKind}`);
+      const rels = e.relations.filter((x) => !x.matched).map((x) => x.target);
+      console.log(`  ${e.entity}${e.matched && e.matched !== e.entity ? ` (as ${e.matched})` : ""}${e.matched ? "" : ": MISSING"}`);
+      if (missing.length) console.log(`    missing fields: ${missing.join(", ")}`);
+      if (kinds.length) console.log(`    other kind: ${kinds.join(", ")}`);
+      if (rels.length) console.log(`    missing relations: ${rels.join(", ")}`);
+      if (e.extra.length) console.log(`    extra fields: ${e.extra.join(", ")}`);
+    }
+    if (exam.extraEntities.length) console.log(`  extra entities: ${exam.extraEntities.join(", ")}`);
+  }
+}
+
+/** pnpm forge agent --api <url> ["question"] [--model provider/model] [--writes] [--deletes] */
+async function apiChat(args: string[]) {
+  const api = option(args, "--api");
+  if (!api) {
+    console.error("Give the API's address: --api http://localhost:5080");
+    process.exit(2);
+  }
+  const apiKey = process.env.FORGE_API_KEY;
+  if (!apiKey) console.log("FORGE_API_KEY is empty: the API will only answer what is public.");
+  const valued = new Set(["--api", "--model"]);
+  const question = args.filter((a, i) => !a.startsWith("--") && !valued.has(args[i - 1] ?? "")).join(" ").trim();
+  const modelId = option(args, "--model") ?? process.env.KIPORA_FORGE_MODEL ?? "ollama/qwen2.5:14b";
+
+  let doc: Record<string, unknown>;
+  try {
+    const res = await fetch(`${api.replace(/\/+$/, "")}/openapi/v1.json`);
+    if (!res.ok) throw new Error(`answered ${res.status}`);
+    doc = await res.json() as Record<string, unknown>;
+  } catch (err) {
+    console.error(`Cannot read ${api}/openapi/v1.json (${(err as Error).message}). Is the API running, in Development?`);
+    process.exit(2);
+  }
+  const include = (op: { path: string }) => !op.path.startsWith("/api/api-keys") && !op.path.startsWith("/api/auth");
+  const ops = apiOperations(doc).filter(include);
+  const writes = args.includes("--writes");
+  const deletes = args.includes("--deletes");
+  const allowed = ops.filter((o) => o.method === "get" || (writes && o.method !== "delete") || (deletes && o.method === "delete"));
+  console.log(`${allowed.length} operations: ${allowed.map((o) => o.name).join(", ")}`);
+
+  const kipora = new Kipora({ store: new MemoryStore(), providers: providersFromEnv(process.env), agents: [] });
+  try {
+    kipora.registerAgent(apiAgent(doc, {
+      name: "forge-api", baseUrl: api, apiKey, model: router({ tiers: [modelId], timeoutMs: 300_000 }),
+      include: (op) => include(op) && (op.method === "get" || (writes && op.method !== "delete") || (deletes && op.method === "delete")),
+      allowDelete: deletes,
+    }));
+  } catch (err) {
+    console.error(`${(err as Error).message}. A cloud model needs its key in the environment; Ollama needs nothing.`);
+    process.exit(2);
+  }
+
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const threadId = `cli-${Date.now()}`;
+  const ask = async (text: string) => {
+    let r = await kipora.run("forge-api", text, { threadId });
+    while (r.status === "paused" && r.pause?.reason === "approval_required") {
+      console.log(`\nThe agent wants to call ${r.pause.tool} with:\n${JSON.stringify(r.pause.args, null, 2)}`);
+      const yes = /^(y|yes|s|si|sí)$/i.test((await rl.question("Allow it? (y/n) ")).trim());
+      r = await kipora.decide(r.id, r.pause.stepKey, { approved: yes, by: "cli" });
+    }
+    console.log(r.status === "completed" ? `\n${String(r.output)}\n` : `\n(${r.status}) ${r.error ?? ""}\n`);
+  };
+  if (question) {
+    await ask(question);
+  } else {
+    for (;;) {
+      const text = (await rl.question("> ")).trim();
+      if (!text || text === "exit") break;
+      await ask(text);
+    }
+  }
+  rl.close();
 }
 
 const [command, ...rest] = process.argv.slice(2);
@@ -190,9 +256,13 @@ if (command === "check") {
   const { project } = load(rest[0]);
   describe(project);
 } else if (command === "generate") {
-  generate(rest);
+  await generate(rest);
+} else if (command === "assist") {
+  await assist(rest);
+} else if (command === "agent") {
+  await apiChat(rest);
 } else {
-  console.log("Usage:\n  pnpm forge check <forge.json>\n  pnpm forge generate <forge.json> --out <folder> [--base <boilerplate>] [--dry-run] [--no-migration] [--verify]");
+  console.log("Usage:\n  pnpm forge check <forge.json>\n  pnpm forge generate <forge.json> --out <folder> [--base <boilerplate>] [--dry-run] [--no-migration] [--verify]\n  pnpm forge assist <description.txt | \"text\"> [--base forge.json] [--model provider/model] [--save new.json] [--exam reference.json]\n  pnpm forge agent --api <url> [\"question\"] [--model provider/model] [--writes] [--deletes]   (key in FORGE_API_KEY)");
   process.exit(command ? 2 : 0);
 }
 

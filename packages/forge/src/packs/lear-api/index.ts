@@ -5,10 +5,10 @@ import {
   configurationFile, contractsFile, domainFile, endpointsFile, enumFile, errorsFile, moduleFile, serviceFile, validatorFile,
 } from "./entity.ts";
 import {
-  apiDir, architectureTestsFile, authorizationFile, contextDbSets, contextUserReferences, contextUsings, policiesFile,
-  programEndpoints, programServices, programUsings, rolesFile, testFactoryFile, testsDir,
+  apiDir, apiKeysFile, architectureTestsFile, authorizationFile, contextDbSets, contextUserReferences, contextUsings, policiesFile,
+  programEndpoints, programServices, programUsings, rolesFile, scopesFile, testFactoryFile, testsDir,
 } from "./project.ts";
-import { apiHelperFile, entityTestsFile, samplesFile } from "./tests.ts";
+import { apiHelperFile, apiKeyTestsFile, entityTestsFile, samplesFile } from "./tests.ts";
 
 /**
  * lear-api: your Lear.Foundation boilerplate, as Kundkollen left it (composite foreign keys
@@ -89,6 +89,8 @@ function files(p: ForgeProject): GeneratedFile[] {
   out.push({ path: `${api}/Shared/Security/AppRoles.cs`, content: rolesFile(p) });
   out.push({ path: `${api}/Shared/Security/AppPolicies.cs`, content: policiesFile(p) });
   out.push({ path: `${api}/Shared/Extensions/AuthorizationExtensions.cs`, content: authorizationFile(p) });
+  out.push({ path: `${api}/Shared/Security/AppScopes.cs`, content: scopesFile(p) });
+  out.push({ path: `${api}/Shared/Security/ApiKeyEndpoints.cs`, content: apiKeysFile(p) });
   out.push({ path: `${tests}/ArchitectureTests.cs`, content: architectureTestsFile(p) });
   out.push({ path: `${tests}/IntegrationTestFactory.cs`, content: testFactoryFile(p) });
 
@@ -112,6 +114,8 @@ function files(p: ForgeProject): GeneratedFile[] {
   if (p.entities.length) {
     out.push({ path: `${tests}/Forge/ForgeApi.cs`, content: apiHelperFile(p) });
     out.push({ path: `${tests}/Forge/ForgeSamples.cs`, content: samplesFile(p) });
+    const keys = apiKeyTestsFile(p);
+    if (keys) out.push({ path: `${tests}/Forge/ApiKeyTests.cs`, content: keys });
   }
   return out;
 }
@@ -211,6 +215,8 @@ export const learApi: Pack = {
       if (rel.endsWith(".csproj")) return text.replace(/<UserSecretsId>[^<]*<\/UserSecretsId>/, `<UserSecretsId>${randomUUID()}</UserSecretsId>`);
       // the boilerplate pins SDK 10.0.400; let a newer installed SDK build it
       if (rel === "global.json") return text.replace(/"rollForward":\s*"latestFeature"/, '"rollForward": "latestMajor"');
+      // a fixed container name clashes with the boilerplate's own database: Docker names it after the folder instead
+      if (rel === "docker-compose.yml") return text.replace(/^[ \t]*container_name:.*\r?\n/m, "");
       return text;
     },
   },

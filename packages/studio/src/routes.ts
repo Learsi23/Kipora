@@ -8,6 +8,8 @@ import { z } from "zod";
 import { HttpError, type ApiOptions } from "@kipora/server";
 import { CREATOR_AGENT } from "@kipora/spec";
 import { blankSpec, loadTemplate, TEMPLATES } from "./templates.ts";
+import { pascal } from "@kipora/forge";
+import type { ForgeStudio } from "./forge.ts";
 import type { StudioRuntime } from "./runtime.ts";
 import { WEBHOOK_EVENTS } from "./store.ts";
 import { webhookUrlError } from "./webhooks.ts";
@@ -33,6 +35,13 @@ const webhookBody = z.object({
   events: z.array(z.enum(WEBHOOK_EVENTS)).min(1).transform((e) => [...new Set(e)]),
   description: z.string().trim().max(200).default(""),
 });
+const newProject = z.object({ id: z.string().regex(ID) });
+const projectBody = z.object({ form: z.record(z.string(), z.unknown()) });
+const forgeAssistBody = z.object({
+  message: z.string().trim().min(1).max(8000),
+  thread: z.string().regex(/^[A-Za-z0-9-]{8,64}$/),
+  project: z.string().regex(ID).optional(),
+});
 const HOOK = /^wh_[a-f0-9]{16}$/;
 const DELIVERY = /^dl_[a-f0-9]{20}$/;
 
@@ -53,7 +62,7 @@ function idParam(id: string): string {
   return id;
 }
 
-export function studioRoutes(runtime: StudioRuntime, info: { models: string[]; creatorModels?: string[]; embedder?: string }): NonNullable<ApiOptions["routes"]> {
+export function studioRoutes(runtime: StudioRuntime, info: { models: string[]; creatorModels?: string[]; embedder?: string }, forge?: ForgeStudio): NonNullable<ApiOptions["routes"]> {
   const store = runtime.store;
   // Read once: the files do not change while the server runs.
   const files = {
@@ -77,7 +86,8 @@ export function studioRoutes(runtime: StudioRuntime, info: { models: string[]; c
     private(app, { need }) {
       app.use("/studio/api/*", need("studio"));
 
-      app.get("/studio/api/info", (c) => c.json({ models: info.models, creatorModels: info.creatorModels ?? info.models, embedder: info.embedder ?? null, templates: TEMPLATES, webhookEvents: WEBHOOK_EVENTS }));
+      app.get("/studio/api/info", (c) => c.json({ models: info.models, creatorModels: info.creatorModels ?? info.models, embedder: info.embedder ?? null, templates: TEMPLATES, webhookEvents: WEBHOOK_EVENTS,
+        forge: forge ? { enabled: true, root: forge.root, bases: forge.bases } : { enabled: false } }));
 
       app.get("/studio/api/agents", (c) => c.json(store.list().map((r) => ({
         id: r.id,
@@ -138,6 +148,90 @@ export function studioRoutes(runtime: StudioRuntime, info: { models: string[]; c
         const { message, thread, agent } = await body(c, assistBody);
         if (agent && !store.get(agent)) throw new HttpError(404, "No such agent");
         const r = await runtime.assist({ message, thread, ...(agent ? { agent } : {}) });
+        return c.json(r, r.ok ? 200 : 422);
+      });
+
+      // ---------- Kipora Forge projects ----------
+      const projectParam = (id: string) => {
+        if (!forge) throw new HttpError(404, "Kipora Forge is not enabled on this server (KIPORA_FORGE_ROOT)");
+        if (!ID.test(id) || !store.project(id)) throw new HttpError(404, "No such project");
+        return id;
+      };
+      const needForge = () => {
+        if (!forge) throw new HttpError(404, "Kipora Forge is not enabled on this server (KIPORA_FORGE_ROOT)");
+        return forge;
+      };
+
+      app.get("/studio/api/projects", (c) => {
+        const f = needForge();
+        return c.json(store.projects().map((p) => ({
+          id: p.id,
+          name: (p.form as { project?: string })?.project ?? p.id,
+          entities: ((p.form as { entities?: unknown[] })?.entities ?? []).length,
+          generated: f.generated(p.id),
+          running: f.run(p.id)?.running ?? false,
+          lastRun: p.lastRun,
+          updatedAt: p.updatedAt,
+        })));
+      });
+
+      app.post("/studio/api/projects", async (c) => {
+        const f = needForge();
+        const { id } = await body(c, newProject);
+        if (store.project(id)) throw new HttpError(409, `A project "${id}" already exists`);
+        const form = { project: pascal(id.replace(/-/g, " ")).replace(/[^A-Za-z0-9]/g, ""), roles: [{ name: "Admin" }, { name: "Member" }], entities: [] };
+        store.createProject(id, form, f.bases[0] ?? "lear-api");
+        return c.json({ id }, 201);
+      });
+
+      app.get("/studio/api/projects/:id", (c) => {
+        const f = needForge();
+        const row = store.project(projectParam(c.req.param("id")))!;
+        return c.json({ ...row, folder: f.folder(row.id), generated: f.generated(row.id), check: f.check(row.form), run: f.run(row.id) ?? null });
+      });
+
+      // Saves even when it has errors (you save while writing); the check comes back to show them.
+      app.put("/studio/api/projects/:id", async (c) => {
+        const f = needForge();
+        const id = projectParam(c.req.param("id"));
+        const { form } = await body(c, projectBody);
+        store.saveProject(id, form);
+        return c.json({ saved: true, check: f.check(form) });
+      });
+
+      app.delete("/studio/api/projects/:id", (c) => {
+        const id = projectParam(c.req.param("id"));
+        if (needForge().run(id)?.running) throw new HttpError(409, "It is being generated: wait until it finishes");
+        store.removeProject(id);
+        return c.json({ deleted: true, folderKept: true });
+      });
+
+      app.post("/studio/api/projects/:id/plan", async (c) => {
+        const f = needForge();
+        const id = projectParam(c.req.param("id"));
+        const check = f.check(store.project(id)!.form);
+        if (!check.ok) return c.json({ ok: false, stage: "check", issues: check.issues, changes: [] }, 422);
+        const r = await f.plan(id);
+        return c.json(r, r.ok ? 200 : 422);
+      });
+
+      // Generating takes a while (dotnet): it runs in the background, and GET /projects/:id shows how it goes.
+      app.post("/studio/api/projects/:id/generate", async (c) => {
+        const f = needForge();
+        const id = projectParam(c.req.param("id"));
+        const { verify } = await body(c, z.object({ verify: z.boolean().default(false) }));
+        const check = f.check(store.project(id)!.form);
+        if (!check.ok) return c.json({ ok: false, issues: check.issues }, 422);
+        if (!f.start(id, verify)) throw new HttpError(409, "It is already being generated");
+        return c.json({ started: true }, 202);
+      });
+
+      // The Forge assistant: makes a new project from a description, or changes one as asked.
+      app.post("/studio/api/forge/assistant", async (c) => {
+        const f = needForge();
+        const { message, thread, project } = await body(c, forgeAssistBody);
+        if (project) projectParam(project);
+        const r = await f.assist({ message, thread, ...(project ? { project } : {}) });
         return c.json(r, r.ok ? 200 : 422);
       });
 

@@ -612,12 +612,13 @@ async function render(reason) {
   const tab = (id, text) => h("button", { class: state.view === id ? "on" : "", onclick: () => { state.view = id; render(); } }, text);
   const header = h("header", {},
     h("h1", {}, "Kipora Studio"),
-    h("nav", {}, tab("agents", "Agentes"), tab("inbox", "Bandeja"), tab("webhooks", "Avisos")),
+    h("nav", {}, tab("agents", "Agentes"), tab("inbox", "Bandeja"), tab("webhooks", "Avisos"), tab("projects", "Projects")),
     h("span", { class: "grow" }),
     h("span", { class: "who" }, state.info ? "Modelos: " + state.info.models.join(" → ") +
       (state.info.creatorModels && state.info.creatorModels.join() !== state.info.models.join() ? " · Asistente: " + state.info.creatorModels.join(" → ") : "") : ""),
     h("button", { onclick: () => logout() }, "Salir"));
-  const body = state.view === "inbox" ? await inboxView() : state.view === "webhooks" ? await webhooksView() : agentsView();
+  const body = state.view === "inbox" ? await inboxView() : state.view === "webhooks" ? await webhooksView()
+    : state.view === "projects" ? await projectsView() : agentsView();
   app.replaceChildren(header, body);
 }
 
@@ -632,3 +633,293 @@ async function render(reason) {
   }
   render();
 })();
+
+// ---------- Kipora Forge: projects (APIs and CRMs generated from a forge.json) ----------
+// This tab is in English: the product is moving to English.
+
+const pj = {
+  list: [],
+  current: null,      // id of the open project
+  data: null,         // GET /projects/:id
+  formText: "",       // the forge.json being edited, as text
+  creating: false,
+  assist: [],         // [{ who, text, notes?, changes? }]
+  thread: null,
+  busy: false,
+  plan: null,         // the last preview of changes
+  verify: true,
+  poll: null,
+};
+
+const DIFF_TEXT = {
+  entity_added: (c) => `New entity ${c.entity}`,
+  entity_removed: (c) => `Removed entity ${c.entity}`,
+  field_added: (c) => `${c.entity}: new field ${c.field}`,
+  field_removed: (c) => `${c.entity}: removed field ${c.field}`,
+  field_changed: (c) => `${c.entity}.${c.field}: ${c.from} → ${c.to}`,
+  relation_added: (c) => `${c.entity} now points at ${c.target}`,
+  relation_removed: (c) => `${c.entity} no longer points at ${c.target}`,
+  role_added: (c) => `New role ${c.role}`,
+  role_removed: (c) => `Removed role ${c.role}`,
+  access_changed: (c) => `${c.entity}: who may do what changed`,
+};
+const isDrop = (c) => /_removed$/.test(c.code);
+
+async function loadProjects() {
+  pj.list = await api("GET", "/studio/api/projects");
+}
+
+async function openProject(id, keepAssistant) {
+  pj.current = id;
+  pj.creating = false;
+  pj.data = await api("GET", `/studio/api/projects/${id}`);
+  pj.formText = JSON.stringify(pj.data.form, null, 2);
+  if (!keepAssistant) Object.assign(pj, { assist: [], thread: newThread(), plan: null });
+  if (pj.data.run && pj.data.run.running) watchRun();
+  render();
+}
+
+async function saveProject(silent) {
+  let form;
+  try {
+    form = JSON.parse(pj.formText);
+  } catch (e) {
+    if (!silent) alert("forge.json is not valid JSON: " + e.message);
+    return false;
+  }
+  const r = await api("PUT", `/studio/api/projects/${pj.current}`, { form });
+  pj.data = { ...pj.data, form, check: r.check };
+  if (!silent) render();
+  return true;
+}
+
+async function sendForgeAssist(text) {
+  pj.assist.push({ who: "user", text });
+  pj.busy = true;
+  render();
+  try {
+    if (pj.current && !(await saveProject(true))) throw new Error("Fix forge.json first: it is not valid JSON.");
+    const r = await api("POST", "/studio/api/forge/assistant", { message: text, thread: pj.thread, ...(pj.current ? { project: pj.current } : {}) });
+    if (!r.ok) {
+      pj.assist.push({ who: "sys", text: (r.reply ? r.reply + "\n\n" : "") + "No schema could be prepared: " + r.errors.join(" · ") });
+    } else {
+      const notes = [...r.warnings.map((w) => w.message), ...(r.questions.length ? ["Questions: " + r.questions.join(" ")] : [])];
+      const changes = [...r.changes.filter(isDrop), ...r.changes.filter((c) => !isDrop(c))]
+        .map((c) => ({ text: (DIFF_TEXT[c.code] || ((x) => x.code))(c), removal: isDrop(c) }));
+      pj.assist.push({ who: "bot", text: r.reply || "Done.", notes, changes: r.created ? null : changes });
+      await loadProjects();
+      await openProject(r.id, true);
+    }
+  } catch (e) {
+    pj.assist.push({ who: "sys", text: e.message });
+  } finally {
+    pj.busy = false;
+    render();
+  }
+}
+
+async function previewChanges() {
+  if (!(await saveProject(true))) return;
+  pj.busy = true;
+  render();
+  try {
+    pj.plan = await api("POST", `/studio/api/projects/${pj.current}/plan`);
+  } catch (e) {
+    pj.plan = { ok: false, message: e.message, changes: [] };
+  } finally {
+    pj.busy = false;
+    render();
+  }
+}
+
+async function generateProject() {
+  if (!(await saveProject(true))) return;
+  const r = await api("POST", `/studio/api/projects/${pj.current}/generate`, { verify: pj.verify });
+  if (r.ok === false) {
+    pj.plan = { ok: false, message: "The schema has errors: fix them first.", changes: [] };
+    return render();
+  }
+  pj.plan = null;
+  watchRun();
+  await openProject(pj.current, true);
+}
+
+/** While a generation runs, refresh the project every 2 seconds. */
+function watchRun() {
+  if (pj.poll) return;
+  pj.poll = setInterval(async () => {
+    if (state.view !== "projects" || !pj.current) return;
+    const id = pj.current;
+    const data = await api("GET", `/studio/api/projects/${id}`).catch(() => null);
+    if (!data || pj.current !== id) return;
+    pj.data = { ...pj.data, run: data.run, generated: data.generated, lastRun: data.lastRun };
+    if (!data.run || !data.run.running) {
+      clearInterval(pj.poll);
+      pj.poll = null;
+      await loadProjects();
+    }
+    render();
+  }, 2000);
+}
+
+function projectAssistLog() {
+  return h("div", { class: "assist-log" },
+    ...pj.assist.flatMap((m) => [
+      h("div", { class: `msg ${m.who}` }, m.text),
+      m.changes ? h("div", { class: "changes" },
+        h("b", {}, m.changes.length ? "What changed (check it):" : "Nothing changed."),
+        m.changes.length ? h("ul", {}, ...m.changes.map((c) => h("li", { class: c.removal ? "removal" : "" }, c.text))) : null) : null,
+      m.notes && m.notes.length ? h("ul", { class: "notes" }, ...m.notes.map((n) => h("li", {}, n))) : null,
+    ]),
+    pj.busy ? h("div", { class: "msg sys" }, "Working... (with a local model, about a minute)") : null);
+}
+
+function newProjectView() {
+  const text = h("textarea", { rows: 9, disabled: pj.busy, placeholder:
+    "Example: I sell and install kitchens. We keep customers (name, phone, email, address), quotes with an amount in EUR, " +
+    "a status (draft, sent, accepted, rejected) and a valid-until date, and installations with a date and the fitter who does it. " +
+    "Fitters can see installations but only the admin deletes anything." });
+  const go = () => { const t = text.value.trim(); if (t && !pj.busy) sendForgeAssist(t); };
+  const id = h("input", { placeholder: "project id, for example: kitchen-crm" });
+  const blank = async () => {
+    try {
+      await api("POST", "/studio/api/projects", { id: id.value.trim() });
+      await loadProjects();
+      await openProject(id.value.trim());
+    } catch (e) { alert(e.message); }
+  };
+  return h("div", {},
+    h("div", { class: "card" },
+      h("h2", {}, "Describe it to the assistant"),
+      h("p", { class: "hint" }, "Tell it, in your own words and in any language, what your business keeps track of and who may do what. " +
+        "It drafts the schema; the code checks it; you review it and generate the API when you are happy."),
+      pj.assist.length ? projectAssistLog() : null,
+      text,
+      h("div", { class: "actions" },
+        h("button", { class: "primary", disabled: pj.busy, onclick: go }, pj.busy ? "Working..." : "Create with the assistant"),
+        h("button", { class: "link", onclick: () => { pj.creating = false; render(); } }, "Cancel"))),
+    h("div", { class: "card" },
+      h("h2", {}, "Or start from an empty schema"),
+      h("p", { class: "hint" }, "Lower-case letters, digits and dashes. It is also the folder's name."),
+      id,
+      h("div", { class: "actions" }, h("button", { onclick: blank }, "Empty schema"))));
+}
+
+function issuesView(check) {
+  if (!check) return null;
+  const errors = check.issues.filter((i) => i.severity === "error");
+  const warnings = check.issues.filter((i) => i.severity === "warning");
+  return h("div", {},
+    errors.length ? h("div", { class: "errors" }, h("b", {}, `${errors.length} error(s): nothing can be generated until they are fixed.`),
+      h("ul", {}, ...errors.map((i) => h("li", {}, `${i.path}: ${i.message}`)))) : h("div", { class: "notice" }, "The schema is valid."),
+    warnings.length ? h("ul", { class: "notes" }, ...warnings.map((i) => h("li", {}, i.message))) : null);
+}
+
+function entitiesView(summary) {
+  if (!summary || !summary.entities.length) return h("p", { class: "hint" }, "No entities yet.");
+  return h("div", {}, ...summary.entities.map((e) => h("div", { class: "block" },
+    h("div", { class: "head" }, h("span", { class: "kind" }, e.module), h("b", {}, e.name), h("span", { class: "hint grow" }, " " + e.route),
+      e.personalData ? h("span", { class: "badge warn" }, "personal data") : null),
+    h("table", {},
+      h("tr", {}, h("th", {}, "Field"), h("th", {}, "Kind"), h("th", {}, "C# type"), h("th", {}, "")),
+      ...e.fields.map((f) => h("tr", {}, h("td", {}, f.name), h("td", {}, f.kind), h("td", {}, h("code", {}, f.type)),
+        h("td", {}, f.required ? h("span", { class: "badge ok" }, "required") : null, f.unique ? h("span", { class: "badge off" }, "unique") : null))),
+      ...e.relations.map((r) => h("tr", {}, h("td", {}, r.name), h("td", {}, "→ " + r.target), h("td", {}, h("code", {}, r.required ? "Guid" : "Guid?")),
+        h("td", {}, h("span", { class: "badge off" }, "on delete: " + r.onDelete))))),
+    h("p", { class: "hint" }, `Read: ${e.access.read} · Write: ${e.access.write} · Delete: ${e.access.delete}`))));
+}
+
+function projectEditorView() {
+  const d = pj.data;
+  const input = h("textarea", { rows: 2, disabled: pj.busy, placeholder: "Ask for a change: \"quotes need a valid-until date\", \"add a Supplier entity\"..." });
+  const go = () => { const t = input.value.trim(); if (t && !pj.busy) sendForgeAssist(t); };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } });
+  const json = h("textarea", { rows: 18, spellcheck: "false", class: "mono", value: pj.formText, oninput: (e) => { pj.formText = e.target.value; } });
+  return h("div", {},
+    h("div", { class: "card" },
+      h("div", { class: "head-row" }, h("h2", {}, (d.form && d.form.project) || d.id),
+        d.generated ? h("span", { class: "badge ok" }, "generated") : h("span", { class: "badge off" }, "not generated yet")),
+      h("p", { class: "hint" }, "Folder: ", h("code", {}, d.folder)),
+      issuesView(d.check)),
+    h("div", { class: "card assist mt" },
+      h("h3", {}, "Assistant"),
+      pj.assist.length ? projectAssistLog() : h("p", { class: "hint" }, "Ask for changes in your own words. It changes the schema; nothing is generated until you press Generate."),
+      h("div", { class: "row mt" }, input, h("button", { class: "fit primary", disabled: pj.busy, onclick: go }, "Ask"))),
+    h("div", { class: "card mt" }, h("h2", {}, "Entities"), entitiesView(d.check && d.check.summary)),
+    h("div", { class: "card mt" },
+      h("h2", {}, "forge.json"),
+      h("p", { class: "hint" }, "The schema itself. You can edit it by hand; Save checks it again."),
+      json,
+      h("div", { class: "actions" },
+        h("button", { class: "primary", onclick: () => saveProject(false) }, "Save"),
+        h("button", { class: "danger", onclick: async () => {
+          if (!confirm(`Remove "${d.id}" from Studio? Its folder and the generated code stay on disk.`)) return;
+          await api("DELETE", `/studio/api/projects/${d.id}`);
+          pj.current = null;
+          await loadProjects();
+          render();
+        } }, "Remove from Studio"))));
+}
+
+const ACTION_BADGE = { create: "ok", update: "warn", delete: "bad", conflict: "bad", unchanged: "off" };
+
+function changesList(changes) {
+  const shown = changes.filter((c) => c.action !== "unchanged");
+  if (!shown.length) return h("p", { class: "hint" }, "Nothing to change: the project is up to date.");
+  return h("table", {}, ...shown.map((c) => h("tr", {},
+    h("td", {}, h("span", { class: `badge ${ACTION_BADGE[c.action] || "off"}` }, c.action)),
+    h("td", {}, h("code", {}, c.path), c.reason ? h("div", { class: "hint" }, c.reason) : null))));
+}
+
+function generateView() {
+  const d = pj.data;
+  const run = d.run;
+  const valid = d.check && d.check.ok;
+  const result = run && !run.running && run.result;
+  return h("div", { class: "card" },
+    h("h2", {}, "Generate"),
+    h("p", { class: "hint" }, d.generated
+      ? "Updates the project: files Forge wrote and you never touched are rewritten; files you changed by hand are left alone and listed as conflicts. A database migration is added when needed."
+      : "Creates the project in its folder from your boilerplate, with a database migration and tests for every entity."),
+    h("label", {}, h("input", { type: "checkbox", checked: pj.verify, onchange: (e) => { pj.verify = e.target.checked; } }),
+      " Build it and run its tests afterwards (needs Docker)"),
+    h("div", { class: "actions" },
+      h("button", { disabled: pj.busy || !valid || (run && run.running), onclick: previewChanges }, "Preview changes"),
+      h("button", { class: "primary", disabled: !valid || (run && run.running), onclick: generateProject }, run && run.running ? "Generating..." : "Generate")),
+    pj.plan ? h("div", { class: "mt" }, h("h3", {}, "If you generate now"),
+      pj.plan.message ? h("p", { class: "hint" }, pj.plan.message) : null,
+      // the first time there is no list: the whole boilerplate is copied
+      d.generated ? changesList(pj.plan.changes || []) : null) : null,
+    run && run.running ? h("div", { class: "mt" }, h("h3", {}, "Working..."), h("pre", {}, run.log.join("\n") || "Starting...")) : null,
+    result ? h("div", { class: "mt" },
+      h("div", { class: result.ok ? "notice" : "errors" },
+        result.ok ? (result.verify ? "Generated, built and tested: everything passed." : "Generated.") : (result.message || "It failed.")),
+      result.conflicts ? h("div", { class: "errors" }, `${result.conflicts} file(s) changed by hand were left as they are. Look at them below.`) : null,
+      result.migration && result.migration.file ? h("p", { class: "hint" }, "Database migration: ", h("code", {}, result.migration.file)) : null,
+      changesList(result.changes || []),
+      result.migration && result.migration.output ? h("pre", {}, result.migration.output) : null,
+      result.verify ? h("pre", {}, result.verify.output) : null) : null,
+    !run && d.lastRun ? h("p", { class: "hint mt" }, `Last generated ${new Date(d.lastRun.at).toLocaleString()}: ${d.lastRun.ok ? "OK" : "failed"}` +
+      (d.lastRun.tests ? `, tests ${d.lastRun.tests}` : "")) : null);
+}
+
+async function projectsView() {
+  if (!state.info || !state.info.forge || !state.info.forge.enabled) {
+    return h("main", { class: "single" }, h("div", { class: "card" },
+      h("h2", {}, "Projects (Kipora Forge)"),
+      h("p", {}, "Projects are off on this server. To turn them on, set in the .env next to Kipora:"),
+      h("pre", {}, "KIPORA_FORGE_ROOT=C:/Source/NewApps\nKIPORA_FORGE_BASES=lear-api=C:/Source/MyProjects/Kundkollen"),
+      h("p", { class: "hint" }, "The first is the only folder where Studio may create projects; the second, your boilerplates. Then restart Kipora.")));
+  }
+  await loadProjects();
+  const list = h("div", { class: "card list" },
+    h("h2", {}, "Projects"),
+    ...pj.list.map((p) => h("button", { class: p.id === pj.current ? "on" : "", onclick: () => openProject(p.id) },
+      p.name, h("br"), h("span", { class: "hint" }, `${p.id} · ${p.entities} entities`),
+      p.running ? h("span", { class: "badge warn" }, "generating") : p.generated ? h("span", { class: "badge ok" }, "generated") : h("span", { class: "badge off" }, "draft"))),
+    h("button", { class: "primary", onclick: () => { Object.assign(pj, { creating: true, current: null, data: null, assist: [], thread: newThread(), plan: null }); render(); } }, "+ New project"),
+    h("p", { class: "hint mt" }, "Folder: ", h("code", {}, state.info.forge.root)));
+  if (pj.creating) return h("main", {}, list, newProjectView(), h("div"));
+  if (!pj.current || !pj.data) return h("main", {}, list, h("div", { class: "card empty" }, "Open a project or create a new one."), h("div"));
+  return h("main", {}, list, projectEditorView(), generateView());
+}

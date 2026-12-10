@@ -1,4 +1,5 @@
 import type { ForgeProject, ResolvedEntity, ResolvedField, ResolvedEnum } from "../../resolve.ts";
+import { scopeConst, type ScopeAction } from "./project.ts";
 import {
   camel, dependents, entityType, indent, initializer, lines, requestFields, requestType, responseType, str, summary,
 } from "./csharp.ts";
@@ -526,17 +527,21 @@ export function serviceFile(c: Ctx): string {
 
 // ---------------------------------------------------------------- Endpoints
 
-function authorize(a: ResolvedEntity["access"]["read"]): string | null {
+/**
+ * Who may call an endpoint: anyone, or users with the roles (any role for "signedIn") and
+ * programs whose API key has the module's scope for this action.
+ */
+function authorize(c: Ctx, a: ResolvedEntity["access"]["read"], action: ScopeAction): string {
   if (a.kind === "public") return ".AllowAnonymous()";
-  if (a.kind === "signedIn") return null;
-  return `.RequireAuthorization(AppPolicies.${a.policy})`;
+  const roles = a.kind === "policy" ? a.roles : c.p.roles.map((r) => r.name);
+  return `.RequireAccess(${scopeConst(c.m, action)}, [${roles.map((r) => `AppRoles.${r}`).join(", ")}])`;
 }
 
 export function endpointsFile(c: Ctx): string {
   const { e } = c;
   const svc = camel(e.plural);
   const f = filters(e);
-  const usesPolicy = Object.values(e.access).some((a) => a.kind === "policy");
+  const usesAccess = Object.values(e.access).some((a) => a.kind !== "public");
   const needsDomain = f.some((x) => x.type !== "Guid?");
   const listArgs = [
     `I${e.name}Service ${svc}`,
@@ -547,9 +552,9 @@ export function endpointsFile(c: Ctx): string {
     "string? search = null",
     ...f.map((x) => `${x.type} ${camel(x.name)} = null`),
   ];
-  const read = authorize(e.access.read);
-  const write = authorize(e.access.write);
-  const remove = authorize(e.access.delete);
+  const read = authorize(c, e.access.read, "read");
+  const write = authorize(c, e.access.write, "write");
+  const remove = authorize(c, e.access.delete, "delete");
   const label = camel(e.name);
 
   return lines(
@@ -557,8 +562,9 @@ export function endpointsFile(c: Ctx): string {
     needsDomain ? `using ${modNs(c, "Domain")};` : null,
     `using ${modNs(c, "Services")};`,
     `using ${c.ns}.Shared.Errors;`,
+    usesAccess ? `using ${c.ns}.Shared.Extensions;` : null,
     `using ${c.ns}.Shared.Pagination;`,
-    usesPolicy ? `using ${c.ns}.Shared.Security;` : null,
+    usesAccess ? `using ${c.ns}.Shared.Security;` : null,
     `using ${c.ns}.Shared.Validation;`,
     "",
     `namespace ${modNs(c, "Endpoints")};`,
@@ -575,16 +581,18 @@ export function endpointsFile(c: Ctx): string {
     "                new PageRequest(page, pageSize, sort, search),",
     f.length ? `                new ${e.name}Filter(${f.map((x) => camel(x.name)).join(", ")}),` : null,
     "                cancellationToken)))",
-    read ? `            ${read}` : null,
-    `            .WithSummary(${str(`Lists ${camel(e.plural)}, paged. Search, sort and filter with the query string.`)});`,
+    `            ${read}`,
+    `            .WithName(${str(`List${e.plural}`)})
+            .WithSummary(${str(`Lists ${camel(e.plural)}, paged. Search, sort and filter with the query string.`)});`,
     "",
     "        group.MapGet(\"/{id:guid}\", async (",
     "                Guid id,",
     `                I${e.name}Service ${svc},`,
     "                CancellationToken cancellationToken) =>",
     `            (await ${svc}.GetAsync(id, cancellationToken)).ToHttpResult())`,
-    read ? `            ${read}` : null,
-    `            .WithSummary(${str(`Returns one ${label}.`)});`,
+    `            ${read}`,
+    `            .WithName(${str(`Get${e.name}`)})
+            .WithSummary(${str(`Returns one ${label}.`)});`,
     "",
     "        group.MapPost(\"/\", async (",
     `                ${e.name}Request request,`,
@@ -597,8 +605,9 @@ export function endpointsFile(c: Ctx): string {
     `                    TypedResults.Created($"${e.route}/{item.Id}", item));`,
     "            })",
     `            .WithValidation<${e.name}Request>()`,
-    write ? `            ${write}` : null,
-    `            .WithSummary(${str(`Creates a ${label}.`)});`,
+    `            ${write}`,
+    `            .WithName(${str(`Create${e.name}`)})
+            .WithSummary(${str(`Creates a ${label}.`)});`,
     "",
     "        group.MapPut(\"/{id:guid}\", async (",
     "                Guid id,",
@@ -607,16 +616,18 @@ export function endpointsFile(c: Ctx): string {
     "                CancellationToken cancellationToken) =>",
     `            (await ${svc}.UpdateAsync(id, request, cancellationToken)).ToHttpResult())`,
     `            .WithValidation<${e.name}Request>()`,
-    write ? `            ${write}` : null,
-    `            .WithSummary(${str(`Replaces a ${label}.`)});`,
+    `            ${write}`,
+    `            .WithName(${str(`Update${e.name}`)})
+            .WithSummary(${str(`Replaces a ${label}.`)});`,
     "",
     "        group.MapDelete(\"/{id:guid}\", async (",
     "                Guid id,",
     `                I${e.name}Service ${svc},`,
     "                CancellationToken cancellationToken) =>",
     `            (await ${svc}.DeleteAsync(id, cancellationToken)).ToHttpResult())`,
-    remove ? `            ${remove}` : null,
-    `            .WithSummary(${str(`Soft-deletes a ${label}.`)});`,
+    `            ${remove}`,
+    `            .WithName(${str(`Delete${e.name}`)})
+            .WithSummary(${str(`Soft-deletes a ${label}.`)});`,
     "",
     "        return app;",
     "    }",
