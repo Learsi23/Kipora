@@ -15,11 +15,11 @@ export function blankSpec(id: string): Record<string, unknown> {
   return {
     version: 1,
     id,
-    name: "Mi asistente",
-    language: "es",
-    instructions: "Explica aquí, con tus palabras, para qué sirve este asistente y qué no debe hacer.",
+    name: "My assistant",
+    language: "en",
+    instructions: "Explain here, in your own words, what this assistant is for and what it must not do.",
     public: true,
     blocks: [],
-    guard: { fallback: "Perdona, ahora no puedo responder. Inténtalo más tarde." },
+    guard: { fallback: "Sorry, I cannot answer right now. Please try again later." },
   };
 }

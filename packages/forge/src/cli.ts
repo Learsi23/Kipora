@@ -81,6 +81,22 @@ function describe(project: ForgeProject) {
   }
 }
 
+/** The model when --model is not given: KIPORA_FORGE_MODEL, else the first of KIPORA_CREATOR_MODELS or KIPORA_MODELS (the .env of Studio). */
+function defaultModel(): string {
+  const env = process.env;
+  const first = (list: string | undefined) => list?.split(",").map((x) => x.trim()).find(Boolean);
+  return env.KIPORA_FORGE_MODEL || first(env.KIPORA_CREATOR_MODELS) || first(env.KIPORA_MODELS) || "ollama/qwen2.5:14b";
+}
+
+/** The boilerplate of a template from KIPORA_FORGE_BASES ("lear-api=C:/folder;other=D:/folder"), as Studio reads it. */
+function baseFromEnv(template: string): string | undefined {
+  for (const part of (process.env.KIPORA_FORGE_BASES ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === template) return part.slice(i + 1).trim() || undefined;
+  }
+  return undefined;
+}
+
 function option(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
@@ -88,13 +104,13 @@ function option(args: string[], name: string): string | undefined {
 
 async function generate(args: string[]) {
   const file = args[0];
-  load(file); // prints the issues, stops on errors
+  const { project } = load(file); // prints the issues, stops on errors
   if (!option(args, "--out")) {
     console.error("Give the project folder with --out.");
     process.exit(2);
   }
   const inputText = readFileSync(file!, "utf8");
-  const base = option(args, "--base");
+  const base = option(args, "--base") ?? baseFromEnv(project.template);
   const r = await runForge({
     input: JSON.parse(inputText),
     inputText,
@@ -133,7 +149,7 @@ async function assist(args: string[]) {
   const message = existsSync(what) ? readFileSync(what, "utf8") : what;
   const basePath = option(args, "--base");
   const base = basePath ? JSON.parse(readFileSync(basePath, "utf8")) as ForgeInput : undefined;
-  const modelId = option(args, "--model") ?? process.env.KIPORA_FORGE_MODEL ?? "ollama/qwen2.5:14b";
+  const modelId = option(args, "--model") ?? defaultModel();
 
   let proposal: ForgeProposal | undefined;
   const kipora = new Kipora({ store: new MemoryStore(), providers: providersFromEnv(process.env), agents: [] });
@@ -154,6 +170,7 @@ async function assist(args: string[]) {
   if (typeof r.output === "string") console.log(r.output, "\n");
   if (!proposal) {
     console.error(`No valid schema was proposed${r.error ? `: ${r.error}` : ""}.`);
+    console.error(`Small local models often fail with a whole design. Try a bigger one (--model ollama/qwen2.5-coder:32b) or a cloud model (--model gemini/gemini-2.5-flash, with its key in .env).`);
     process.exit(1);
   }
   for (const w of proposal.warnings) console.log(`WARNING ${w.code}: ${w.message}`);
@@ -198,7 +215,7 @@ async function apiChat(args: string[]) {
   if (!apiKey) console.log("FORGE_API_KEY is empty: the API will only answer what is public.");
   const valued = new Set(["--api", "--model"]);
   const question = args.filter((a, i) => !a.startsWith("--") && !valued.has(args[i - 1] ?? "")).join(" ").trim();
-  const modelId = option(args, "--model") ?? process.env.KIPORA_FORGE_MODEL ?? "ollama/qwen2.5:14b";
+  const modelId = option(args, "--model") ?? defaultModel();
 
   let doc: Record<string, unknown>;
   try {
@@ -228,13 +245,33 @@ async function apiChat(args: string[]) {
     process.exit(2);
   }
 
+  // Lines are queued, so answers piped in (printf "y\n" | ...) also work. When the input ends,
+  // every pending question gets "nothing": a change is then refused, never allowed.
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const lines: string[] = [];
+  const waiting: Array<(line: string | undefined) => void> = [];
+  let closed = false;
+  rl.on("line", (line) => {
+    const next = waiting.shift();
+    if (next) next(line);
+    else lines.push(line);
+  });
+  rl.on("close", () => {
+    closed = true;
+    for (const next of waiting.splice(0)) next(undefined);
+  });
+  const askLine = (prompt: string): Promise<string | undefined> => {
+    process.stdout.write(prompt);
+    if (lines.length) return Promise.resolve(lines.shift());
+    if (closed) return Promise.resolve(undefined);
+    return new Promise((resolve) => waiting.push(resolve));
+  };
   const threadId = `cli-${Date.now()}`;
   const ask = async (text: string) => {
     let r = await kipora.run("forge-api", text, { threadId });
     while (r.status === "paused" && r.pause?.reason === "approval_required") {
       console.log(`\nThe agent wants to call ${r.pause.tool} with:\n${JSON.stringify(r.pause.args, null, 2)}`);
-      const yes = /^(y|yes|s|si|sí)$/i.test((await rl.question("Allow it? (y/n) ")).trim());
+      const yes = /^(y|yes|s|si|sí)$/i.test(((await askLine("Allow it? (y/n) ")) ?? "").trim());
       r = await kipora.decide(r.id, r.pause.stepKey, { approved: yes, by: "cli" });
     }
     console.log(r.status === "completed" ? `\n${String(r.output)}\n` : `\n(${r.status}) ${r.error ?? ""}\n`);
@@ -243,7 +280,7 @@ async function apiChat(args: string[]) {
     await ask(question);
   } else {
     for (;;) {
-      const text = (await rl.question("> ")).trim();
+      const text = ((await askLine("> ")) ?? "").trim();
       if (!text || text === "exit") break;
       await ask(text);
     }
@@ -262,7 +299,7 @@ if (command === "check") {
 } else if (command === "agent") {
   await apiChat(rest);
 } else {
-  console.log("Usage:\n  pnpm forge check <forge.json>\n  pnpm forge generate <forge.json> --out <folder> [--base <boilerplate>] [--dry-run] [--no-migration] [--verify]\n  pnpm forge assist <description.txt | \"text\"> [--base forge.json] [--model provider/model] [--save new.json] [--exam reference.json]\n  pnpm forge agent --api <url> [\"question\"] [--model provider/model] [--writes] [--deletes]   (key in FORGE_API_KEY)");
+  console.log("Usage (npx kipora forge ... in your folder, pnpm forge ... in the Kipora repo):\n  kipora forge check <forge.json>\n  kipora forge generate <forge.json> --out <folder> [--base <boilerplate>] [--dry-run] [--no-migration] [--verify]\n  kipora forge assist <description.txt | \"text\"> [--base forge.json] [--model provider/model] [--save new.json] [--exam reference.json]\n  kipora forge agent --api <url> [\"question\"] [--model provider/model] [--writes] [--deletes]   (key in FORGE_API_KEY)");
   process.exit(command ? 2 : 0);
 }
 

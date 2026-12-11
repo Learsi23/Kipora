@@ -33,6 +33,8 @@ AI agent framework with a **durable, auditable ledger**.
 
 ## Getting started
 
+**Just want to use it?** [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) goes step by step from an empty folder to Studio, a generated API and an agent that works with it. The rest of this section is for working on Kipora itself.
+
 ```powershell
 pnpm install
 pnpm test            # 240 tests, no network or API spend (Postgres tests are skipped if the database is not running)

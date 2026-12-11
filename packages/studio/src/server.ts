@@ -31,7 +31,7 @@ KIPORA_MODELS=ollama/qwen2.5:14b
 # KIPORA_MODELS=gemini/gemini-2.5-flash,ollama/qwen2.5:14b
 GEMINI_API_KEY=
 
-# The model of the creator assistant (Studio > "Crear con el asistente"). Empty: the same as above.
+# The model of the creator assistant (Studio > "Create with the assistant"). Empty: the same as above.
 # KIPORA_CREATOR_MODELS=gemini/gemini-2.5-flash
 KIPORA_CREATOR_MODELS=
 
@@ -66,7 +66,7 @@ export function initStudio(o: { dir?: string; cwd?: string } = {}): InitResult {
     adminKey = admin.key;
     writeFileSync(keysFile, JSON.stringify({ entries: [admin.entry] }, null, 2));
     // On your own computer it is handy to keep it; on a server, copy it somewhere safe and delete this file.
-    writeFileSync(join(dir, "clave-admin.txt"), `${admin.key}\n`);
+    writeFileSync(join(dir, "admin-key.txt"), `${admin.key}\n`);
   }
 
   const envFile = join(cwd, ".env");

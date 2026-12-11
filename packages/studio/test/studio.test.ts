@@ -168,7 +168,7 @@ describe("initStudio", () => {
     const first = initStudio({ cwd });
     expect(first.adminKey).toMatch(/^kip_/);
     expect(first.createdEnv).toBe(true);
-    expect(readFileSync(join(cwd, "kipora-data", "clave-admin.txt"), "utf8").trim()).toBe(first.adminKey);
+    expect(readFileSync(join(cwd, "kipora-data", "admin-key.txt"), "utf8").trim()).toBe(first.adminKey);
     expect(existsSync(join(cwd, "kipora-data", "studio.db"))).toBe(true);
     const second = initStudio({ cwd });
     expect(second.adminKey).toBeUndefined();
