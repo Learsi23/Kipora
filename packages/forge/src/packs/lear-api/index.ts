@@ -35,6 +35,14 @@ function check(p: ForgeProject): ForgeIssue[] {
     add("error", "pack_needs_admin", "roles", "lear-api seeds an administrator with the role Admin: add a role called Admin.");
   }
 
+  p.entities.forEach((e, i) => {
+    const own = e.personalData ? e.fields.find((f) => f.name === "AnonymizedAt") : undefined;
+    if (own && (own.kind !== "dateTime" || !own.nullable)) {
+      add("error", "pack_reserved_field", `entities[${i}]`,
+        `${e.name} holds personal data, so Forge fills AnonymizedAt itself: make it an optional date and time, or rename it.`);
+    }
+  });
+
   const taken = new Map<string, string>();
   for (const m of p.modules) taken.set(m.name, `module ${m.name}`);
   p.entities.forEach((e, i) => {

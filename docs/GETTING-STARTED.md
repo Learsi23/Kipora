@@ -346,6 +346,25 @@ Type `exit` to end. One question without a conversation:
 
 ---
 
+## 9. Personal data (GDPR)
+
+An entity about one person (a customer, a patient) is marked as holding **personal data**. The assistant
+marks it, and an email or phone field marks it too. For each one, Forge adds two operations:
+
+| Operation | What it does |
+| --- | --- |
+| `GET /api/customers/{id}/personal-data` | **Export**: everything stored about that person, plus the ids of the records that point at them (their orders...). The right of access. |
+| `DELETE /api/customers/{id}/personal-data` | **Anonymize**: the personal fields are overwritten for good (names become `[erased]`, emails `erased-...@erased.invalid`, optional fields empty). The row stays, so the orders still add up. The right to erasure. |
+
+Also:
+
+- Both actions are written to the **audit log**, without the data itself. The app's database role cannot change or delete those rows.
+- An anonymized record shows `anonymizedAt`, and its personal data cannot be written back (the API answers 409).
+- **Deleting** a customer also erases their personal data. It is a soft delete (the row is only hidden), so without this the data would stay in the database.
+- Only the roles that may delete (usually Admin) can export or anonymize. For the agent, anonymizing counts as a delete: it needs `--deletes` and your yes.
+
+---
+
 ## Problems
 
 | What you see | What to do |

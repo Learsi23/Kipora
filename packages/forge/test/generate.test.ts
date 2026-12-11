@@ -207,6 +207,34 @@ describe("lear-api pack", () => {
     expect(learApi.check(circle).map((i) => i.code)).toContain("required_cycle");
   });
 
+  it("gives personal entities export and erasure (GDPR), audited, and leaves the others alone", () => {
+    const files = Object.fromEntries(learApi.files(p).map((f) => [f.path, f.content]));
+    const crm = "src/Kundkollen.Api/Modules/Crm";
+    const service = files[`${crm}/Services/ContactService.cs`]!;
+    expect(files[`${crm}/Endpoints/ContactEndpoints.cs`]).toContain('MapGet("/{id:guid}/personal-data"');
+    expect(files[`${crm}/Endpoints/ContactEndpoints.cs`]).toContain('MapDelete("/{id:guid}/personal-data"');
+    expect(service).toContain("AuditActions.PersonalDataExported");
+    expect(service).toContain("AuditActions.PersonalDataAnonymized");
+    // the email stays unique after erasing; deleting also erases; an anonymized row cannot be written back
+    expect(service).toMatch(/entity\.Email = \$"erased-\{entity\.Id:N\}@erased\.invalid";|entity\.Email = null;/);
+    expect(service).toContain("Erase(entity);");
+    expect(service).toContain("CrmErrors.ContactAnonymized");
+    expect(files[`${crm}/Contracts/ContactContracts.cs`]).toContain("record ContactPersonalData(");
+    // the CRM declares its own "Anonymized at": Forge does not add a second one
+    expect(files[`${crm}/Domain/Contact.cs`]!.match(/AnonymizedAt/g)).toHaveLength(1);
+    expect(files["tests/Kundkollen.IntegrationTests/Forge/ContactApiTests.cs"]).toContain("Personal_data_can_be_exported_and_anonymized");
+
+    expect(files[`${crm}/Endpoints/DealEndpoints.cs`]).not.toContain("personal-data");
+    expect(files[`${crm}/Services/DealService.cs`]).not.toContain("IAuditLog");
+  });
+
+  it("refuses an AnonymizedAt that is not an optional date on a personal entity", () => {
+    const bad = project({ project: "Shop", roles: [{ name: "Admin" }], entities: [
+      { name: "Customer", personalData: true, fields: [{ label: "Name", kind: "text", required: true }, { label: "Anonymized at", kind: "text" }] },
+    ] });
+    expect(learApi.check(bad).map((i) => i.code)).toContain("pack_reserved_field");
+  });
+
   it("adds Row-Level Security for new tables, and the audit log the first time", () => {
     const first = learApi.migration!.patch(p, ["companies"], true);
     expect(first.up).toContain('EnableFor(migrationBuilder, "companies", "audit_events")');

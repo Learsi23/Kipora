@@ -19,6 +19,33 @@ interface Ctx {
 
 const modNs = (c: Ctx, part: string) => `${c.ns}.Modules.${c.m}.${part}`;
 
+/**
+ * The fields erased when a person asks (GDPR): the personal ones, and a slug made from one of them
+ * (it would still say the name).
+ */
+export function personalFields(e: ResolvedEntity): ResolvedField[] {
+  return e.fields.filter((f) => f.name !== "AnonymizedAt"
+    && (f.personal || (f.kind === "slug" && e.fields.some((x) => x.name === f.slugFrom && x.personal))));
+}
+
+/** Forge adds AnonymizedAt to a personal entity, unless the design already has it (the Kundkollen CRM does). */
+const addsAnonymizedAt = (e: ResolvedEntity) => e.personalData && !e.fields.some((f) => f.name === "AnonymizedAt");
+
+/** The C# statement that erases one personal field. The row stays (orders still point at it), the person does not. */
+function eraseStatement(f: ResolvedField): string {
+  const target = `entity.${f.name}`;
+  if (f.kind === "tags") return `${target} = [];`;
+  if (f.nullable) return `${target} = null;`;
+  if (f.csType !== "string") return `${target} = ${f.defaultValue ?? "default"};`;
+  const max = f.maxLength ?? 4000;
+  // Unique values (an email, a slug) must stay different from every other erased row.
+  if (f.kind === "email" && max >= 54) return `${target} = $"erased-{entity.Id:N}@erased.invalid";`;
+  if (f.unique || f.kind === "slug" || f.kind === "email") {
+    return max >= 39 ? `${target} = $"erased-{entity.Id:N}";` : `${target} = entity.Id.ToString("N")[..${Math.min(max, 32)}];`;
+  }
+  return `${target} = ${max >= 8 ? '"[erased]"' : '"-"'};`;
+}
+
 function otherDomains(c: Ctx): string[] {
   const modules = new Set<string>();
   for (const r of c.e.relations) {
@@ -52,6 +79,12 @@ export function domainFile(c: Ctx): string {
     ));
   }
   for (const col of e.collections) members.push(`    public ICollection<${col.entity}> ${col.name} { get; set; } = [];`);
+  if (addsAnonymizedAt(e)) {
+    members.push(lines(
+      summary("When its personal data was erased (GDPR). Set by the system; the row stays for the records that point at it.", 4),
+      "    public DateTimeOffset? AnonymizedAt { get; set; }",
+    ));
+  }
 
   return lines(
     hasLength ? "using System.ComponentModel.DataAnnotations;\n" : null,
@@ -153,6 +186,7 @@ export function contractsFile(c: Ctx): string {
     ...e.relations.map((r) => `Guid${r.required ? "" : "?"} ${r.foreignKey}`),
     "DateTimeOffset CreatedAt",
     "DateTimeOffset? UpdatedAt",
+    ...(addsAnonymizedAt(e) ? ["DateTimeOffset? AnonymizedAt"] : []),
   ];
   const request = [
     ...requestFields(e).map((f) => `${requestType(f)} ${f.name}`),
@@ -174,6 +208,11 @@ export function contractsFile(c: Ctx): string {
     f.length ? "" : null,
     f.length ? `/// <summary>Optional filters for the list.</summary>` : null,
     f.length ? record(`${e.name}Filter`, f.map((x) => `${x.type} ${x.name}`)) : null,
+    e.personalData ? "" : null,
+    e.personalData ? `/// <summary>Everything stored about one ${camel(e.name)} (GDPR right of access), and the records that point at it, by type.</summary>` : null,
+    e.personalData ? record(`${e.name}PersonalData`, [
+      "Guid Id", "DateTimeOffset ExportedAt", `${e.name}Response Data`, "IReadOnlyDictionary<string, IReadOnlyList<Guid>> LinkedRecords",
+    ]) : null,
     "",
   );
 }
@@ -246,6 +285,9 @@ export function errorsFile(p: ForgeProject, ns: string, m: string): string {
     }
     for (const f of e.fields) {
       if (f.unique) errors.set(`${e.name}${f.name}Taken`, `Error.Conflict("${m}.${e.name}${f.name}Taken", "Another ${camel(e.name)} already uses that ${f.label.toLowerCase()}.")`);
+    }
+    if (e.personalData) {
+      errors.set(`${e.name}Anonymized`, `Error.Conflict("${m}.${e.name}Anonymized", "This ${camel(e.name)} was anonymized: its personal data cannot be written again.")`);
     }
     if (dependents(e, p.entities).some((d) => d.relation.onDelete === "restrict")) {
       errors.set(`${e.name}InUse`, `Error.Conflict("${m}.${e.name}InUse", "Other records still point at this ${camel(e.name)}. Remove or move them first.")`);
@@ -351,7 +393,15 @@ export function serviceFile(c: Ctx): string {
     }
   }
 
-  const ctorArgs = ["AppDbContext dbContext", usesCurrentUser ? "ICurrentUser currentUser" : null].filter(Boolean).join(", ");
+  const personal = e.personalData;
+  const erase = personalFields(e).map(eraseStatement);
+  const linked = deps.map((d) => `[${str(camel(d.entity.plural))}] = await dbContext.${d.entity.plural}\n                .Where(x => x.${d.relation.foreignKey} == id).Select(x => x.Id).ToListAsync(cancellationToken),`);
+  const ctorArgs = [
+    "AppDbContext dbContext",
+    usesCurrentUser ? "ICurrentUser currentUser" : null,
+    personal ? "IAuditLog auditLog" : null,
+    personal ? "TimeProvider clock" : null,
+  ].filter(Boolean).join(", ");
   const listParams = `PageRequest request,${f.length ? `\n        ${e.name}Filter filter,` : ""}\n        CancellationToken cancellationToken = default`;
 
   const sortEntries = [...sortable.map((x) => `["${camel(x.name)}"] = x => x.${x.name}`), `["createdAt"] = x => x.CreatedAt`];
@@ -368,6 +418,8 @@ export function serviceFile(c: Ctx): string {
     `    Task<Result<${e.name}Response>> UpdateAsync(Guid id, ${e.name}Request request, CancellationToken cancellationToken = default);`,
     "",
     "    Task<Result> DeleteAsync(Guid id, CancellationToken cancellationToken = default);",
+    personal ? `\n    Task<Result<${e.name}PersonalData>> ExportPersonalDataAsync(Guid id, CancellationToken cancellationToken = default);` : null,
+    personal ? "\n    Task<Result> AnonymizeAsync(Guid id, CancellationToken cancellationToken = default);" : null,
     "}",
   );
 
@@ -377,6 +429,7 @@ export function serviceFile(c: Ctx): string {
     ...e.relations.map((r) => `x.${r.foreignKey}`),
     "x.CreatedAt",
     "x.UpdatedAt",
+    ...(addsAnonymizedAt(e) ? ["x.AnonymizedAt"] : []),
   ];
 
   return lines(
@@ -386,6 +439,7 @@ export function serviceFile(c: Ctx): string {
     `using ${modNs(c, "Contracts")};`,
     `using ${modNs(c, "Domain")};`,
     slug ? `using ${c.ns}.Shared.Domain;` : null,
+    personal ? `using ${c.ns}.Shared.Auditing;` : null,
     `using ${c.ns}.Shared.Pagination;`,
     `using ${c.ns}.Shared.Persistence;`,
     `using ${c.ns}.Shared.Results;`,
@@ -460,6 +514,7 @@ export function serviceFile(c: Ctx): string {
     `            return ${m}Errors.${e.name}NotFound;`,
     "        }",
     "",
+    personal ? `        if (entity.AnonymizedAt is not null)\n        {\n            return ${m}Errors.${e.name}Anonymized;\n        }\n` : null,
     "        if (await CheckAsync(request, id, cancellationToken) is { } error)",
     "        {",
     "            return error;",
@@ -484,6 +539,7 @@ export function serviceFile(c: Ctx): string {
     del.length ? "\n" + indent(del.join("\n\n"), 8) : null,
     "",
     "        OnDeleting(entity);",
+    personal ? "\n        // A soft delete keeps the row: the personal data goes now, not \"some day\".\n        if (entity.AnonymizedAt is null)\n        {\n            Erase(entity);\n        }" : null,
     "",
     "        // The auditing interceptor turns this into a soft delete.",
     `        dbContext.${set}.Remove(entity);`,
@@ -491,6 +547,63 @@ export function serviceFile(c: Ctx): string {
     "",
     "        return Result.Success();",
     "    }",
+    personal ? lines(
+      "",
+      "    /// <summary>GDPR right of access: everything stored about it, and what points at it. Recorded in the audit log.</summary>",
+      `    public async Task<Result<${e.name}PersonalData>> ExportPersonalDataAsync(Guid id, CancellationToken cancellationToken = default)`,
+      "    {",
+      `        var item = await dbContext.${set}`,
+      "            .AsNoTracking()",
+      "            .Where(x => x.Id == id)",
+      "            .Select(Projection)",
+      "            .FirstOrDefaultAsync(cancellationToken);",
+      "",
+      "        if (item is null)",
+      "        {",
+      `            return ${m}Errors.${e.name}NotFound;`,
+      "        }",
+      "",
+      "        var linked = new Dictionary<string, IReadOnlyList<Guid>>",
+      "        {",
+      linked.map((l) => "            " + l),
+      "        };",
+      "",
+      `        auditLog.Record(AuditActions.PersonalDataExported, nameof(${e.name}), id);`,
+      "        await dbContext.SaveChangesAsync(cancellationToken);",
+      "",
+      `        return new ${e.name}PersonalData(id, clock.GetUtcNow(), item, linked);`,
+      "    }",
+      "",
+      "    /// <summary>",
+      "    /// GDPR right to erasure: the personal data is overwritten for good, and the row stays so the",
+      "    /// records that point at it still add up. Calling it again changes nothing.",
+      "    /// </summary>",
+      "    public async Task<Result> AnonymizeAsync(Guid id, CancellationToken cancellationToken = default)",
+      "    {",
+      `        var entity = await dbContext.${set}.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);`,
+      "",
+      "        if (entity is null)",
+      "        {",
+      `            return ${m}Errors.${e.name}NotFound;`,
+      "        }",
+      "",
+      "        if (entity.AnonymizedAt is null)",
+      "        {",
+      "            Erase(entity);",
+      "            await dbContext.SaveChangesAsync(cancellationToken);",
+      "        }",
+      "",
+      "        return Result.Success();",
+      "    }",
+      "",
+      "    /// <summary>Overwrites every personal field, and records it (without the data) in the audit log.</summary>",
+      `    private void Erase(${e.name} entity)`,
+      "    {",
+      indent(erase.join("\n"), 8),
+      "        entity.AnonymizedAt = clock.GetUtcNow();",
+      `        auditLog.Record(AuditActions.PersonalDataAnonymized, nameof(${e.name}), entity.Id);`,
+      "    }",
+    ) : null,
     "",
     "    [SuppressMessage(\"Performance\", \"CA1822\", Justification = \"A hand-written hook may not need the service.\")]",
     `    partial void OnCreating(${e.name} entity, ${e.name}Request request);`,
@@ -628,6 +741,26 @@ export function endpointsFile(c: Ctx): string {
     `            ${remove}`,
     `            .WithName(${str(`Delete${e.name}`)})
             .WithSummary(${str(`Soft-deletes a ${label}.`)});`,
+    e.personalData ? lines(
+      "",
+      "        group.MapGet(\"/{id:guid}/personal-data\", async (",
+      "                Guid id,",
+      `                I${e.name}Service ${svc},`,
+      "                CancellationToken cancellationToken) =>",
+      `            (await ${svc}.ExportPersonalDataAsync(id, cancellationToken)).ToHttpResult())`,
+      `            ${authorize(c, e.access.delete, "read")}`,
+      `            .WithName(${str(`Export${e.name}PersonalData`)})
+            .WithSummary(${str(`Exports everything stored about one ${label} (GDPR right of access). Recorded in the audit log.`)});`,
+      "",
+      "        group.MapDelete(\"/{id:guid}/personal-data\", async (",
+      "                Guid id,",
+      `                I${e.name}Service ${svc},`,
+      "                CancellationToken cancellationToken) =>",
+      `            (await ${svc}.AnonymizeAsync(id, cancellationToken)).ToHttpResult())`,
+      `            ${remove}`,
+      `            .WithName(${str(`Anonymize${e.name}`)})
+            .WithSummary(${str(`Erases the personal data of one ${label} for good (GDPR right to erasure). The record stays, anonymized.`)});`,
+    ) : null,
     "",
     "        return app;",
     "    }",

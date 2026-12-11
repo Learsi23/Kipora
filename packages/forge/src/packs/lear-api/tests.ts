@@ -1,6 +1,7 @@
 import type { ForgeProject, ResolvedEntity, ResolvedField } from "../../resolve.ts";
 import { camel, dependents, lines, requestFields, str } from "./csharp.ts";
 import { scope } from "./project.ts";
+import { personalFields } from "./entity.ts";
 
 /**
  * The tests Forge writes for every entity. They run against the real API in a real
@@ -211,6 +212,50 @@ export function entityTestsFile(p: ForgeProject, e: ResolvedEntity): string {
     "        seen.ShouldBeFalse();",
     "    }",
   ));
+  if (e.personalData) {
+    const pf = personalFields(e).find((f) => f.inRequest && f.kind !== "tags");
+    const fieldCheck = !pf ? null
+      : pf.nullable ? `        after.${pf.name}.ShouldBeNull();`
+      : pf.csType === "string" ? `        after.${pf.name}.ShouldNotBe(request.${pf.name});`
+      : null;
+    tests.push(lines(
+      "    [Fact]",
+      "    public async Task Personal_data_can_be_exported_and_anonymized()",
+      "    {",
+      "        var client = await ForgeApi.AdminClientAsync(factory);",
+      `        var request = ${sample};`,
+      `        var created = await ForgeApi.CreateAsync<${e.name}Response>(client, Route.OriginalString, request);`,
+      `        var item = new Uri($"${e.route}/{created.Id}", UriKind.Relative);`,
+      `        var personalData = new Uri($"${e.route}/{created.Id}/personal-data", UriKind.Relative);`,
+      "",
+      `        var export = await client.GetFromJsonAsync<${e.name}PersonalData>(personalData);`,
+      "        export.ShouldNotBeNull();",
+      "        export.Data.Id.ShouldBe(created.Id);",
+      "",
+      "        var erased = await client.DeleteAsync(personalData);",
+      "        erased.StatusCode.ShouldBe(HttpStatusCode.NoContent);",
+      "",
+      `        var after = await client.GetFromJsonAsync<${e.name}Response>(item);`,
+      "        after.ShouldNotBeNull();",
+      "        after.AnonymizedAt.ShouldNotBeNull();",
+      fieldCheck,
+      "",
+      "        // Its personal data cannot be written back.",
+      "        var update = await client.PutAsJsonAsync(item, request);",
+      "        update.StatusCode.ShouldBe(HttpStatusCode.Conflict);",
+      "",
+      "        // Both actions are in the audit log.",
+      "        var audited = await factory.WithScopeAsync(async provider =>",
+      "        {",
+      "            provider.GetRequiredService<ITenantContext>().SetTenant(TenantConstants.SystemTenantId);",
+      "",
+      "            return await provider.GetRequiredService<AppDbContext>().AuditEvents.CountAsync(x => x.EntityId == created.Id);",
+      "        });",
+      "",
+      "        audited.ShouldBe(2);",
+      "    }",
+    ));
+  }
   if (restrict) {
     const d = restrict.entity;
     const depSample = needsClient(d, p) ? `await ForgeSamples.${d.name}Async(client)` : `ForgeSamples.${d.name}()`;
