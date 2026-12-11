@@ -89,6 +89,17 @@ This creates:
   never put it in a web page, never commit it.
 - `.env`: the settings (which models to use, which folders Forge may write to).
 
+**Just trying it on your own computer?** Use `npx kipora init --dev` instead. The admin key is then the
+test key `kip_dev_admin_this_computer_only`, so there is nothing to copy. Everybody knows that key, so
+Kipora only starts with it on your own computer (it refuses `--host 0.0.0.0`). When you are done testing,
+or before anyone else can reach your Kipora, replace it with a real one:
+
+```powershell
+npx kipora key rotate
+```
+
+It prints the new key once and saves it in `kipora-data/admin-key.txt`. Restart Kipora; the old key stops working.
+
 ---
 
 ## 2. Settings (`.env`)
@@ -340,6 +351,7 @@ Type `exit` to end. One question without a conversation:
 | What you see | What to do |
 | --- | --- |
 | `No valid schema was proposed` | The model was too small for a whole design. Use `qwen2.5-coder:32b` (`KIPORA_CREATOR_MODELS` or `--model ollama/qwen2.5-coder:32b`) or a cloud model. `qwen2.5:14b` failed in most of our tries. |
+| Studio: `That key is not this Studio's admin key` | Paste the key from `kipora-data/admin-key.txt` of the folder where you started Kipora. `FORGE_API_KEY` is the key of your generated API, not of Studio. |
 | `Port 4400 is already in use` | Kipora is already running in another window, or use `--port 4401`. |
 | The **Projects** tab is missing | `KIPORA_FORGE_ROOT` is empty in `.env`. Fill it and restart Kipora. |
 | `generate` says the base is missing | Add the template's folder to `KIPORA_FORGE_BASES`, or pass `--base <folder>`. |

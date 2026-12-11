@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Kipora } from "@kipora/core";
 import { openaiEmbedder, providersFromEnv, router } from "@kipora/models";
-import { generateApiKey, startServer, type ApiKey } from "@kipora/server";
+import { generateApiKey, hashApiKey, startServer, type ApiKey, type Scope } from "@kipora/server";
 import { sqliteStore, sqliteVectorStore } from "@kipora/store-sqlite";
 import { ForgeStudio } from "./forge.ts";
 import { StudioRuntime } from "./runtime.ts";
@@ -23,6 +23,15 @@ import { WebhookSender } from "./webhooks.ts";
 
 export const DEFAULT_DIR = "kipora-data";
 export const DEFAULT_PORT = 4400;
+
+/**
+ * The test admin key of "npx kipora init --dev": the same on every computer, so a tutorial or a quick test needs
+ * no copying. Because everybody knows it, the server only starts with it on this computer (127.0.0.1), never on
+ * a network address. "npx kipora key rotate" replaces it with a real one.
+ */
+export const DEV_ADMIN_KEY = "kip_dev_admin_this_computer_only";
+const ADMIN_SCOPES: Scope[] = ["studio", "runs:read", "runs:write", "approvals:decide"];
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1"]);
 
 const ENV_TEMPLATE = `# Kipora: which AI models to use, in order of preference.
 # The first one answers; if it fails (or has no key), the next one.
@@ -54,7 +63,7 @@ export interface InitResult {
 }
 
 /** Creates what is missing; never overwrites. Safe to run twice. */
-export function initStudio(o: { dir?: string; cwd?: string } = {}): InitResult {
+export function initStudio(o: { dir?: string; cwd?: string; dev?: boolean } = {}): InitResult {
   const cwd = o.cwd ?? process.cwd();
   const dir = join(cwd, o.dir ?? DEFAULT_DIR);
   mkdirSync(dir, { recursive: true });
@@ -62,7 +71,9 @@ export function initStudio(o: { dir?: string; cwd?: string } = {}): InitResult {
   let adminKey: string | undefined;
   const keysFile = join(dir, "keys.json");
   if (!existsSync(keysFile)) {
-    const admin = generateApiKey("admin", ["studio", "runs:read", "runs:write", "approvals:decide"]);
+    const admin = o.dev
+      ? { key: DEV_ADMIN_KEY, entry: { name: "admin", hash: hashApiKey(DEV_ADMIN_KEY), scopes: ADMIN_SCOPES } as ApiKey }
+      : generateApiKey("admin", ADMIN_SCOPES);
     adminKey = admin.key;
     writeFileSync(keysFile, JSON.stringify({ entries: [admin.entry] }, null, 2));
     // On your own computer it is handy to keep it; on a server, copy it somewhere safe and delete this file.
@@ -83,6 +94,28 @@ export function initStudio(o: { dir?: string; cwd?: string } = {}): InitResult {
 
 export function readKeys(dir: string): ApiKey[] {
   return JSON.parse(readFileSync(join(dir, "keys.json"), "utf8")).entries;
+}
+
+/** Whether the admin key is still the test key of "init --dev". */
+export function usesDevKey(dir: string): boolean {
+  const dev = hashApiKey(DEV_ADMIN_KEY);
+  return readKeys(dir).some((k) => k.hash === dev);
+}
+
+/**
+ * A new admin key in place of the old one (the test key, or one that was seen by someone else). The old one stops
+ * working when the server restarts. Returns the new key: it is shown once and saved in admin-key.txt.
+ */
+export function rotateAdminKey(dir: string): string {
+  const file = join(dir, "keys.json");
+  const data = JSON.parse(readFileSync(file, "utf8")) as { entries: ApiKey[] };
+  const i = data.entries.findIndex((k) => k.name === "admin");
+  const { key, entry } = generateApiKey("admin", i >= 0 ? data.entries[i]!.scopes : ADMIN_SCOPES);
+  if (i >= 0) data.entries[i] = entry;
+  else data.entries.push(entry);
+  writeFileSync(file, JSON.stringify(data, null, 2));
+  writeFileSync(join(dir, "admin-key.txt"), `${key}\n`);
+  return key;
 }
 
 /** Adds a key to keys.json (the server reads it at start: restart it). */
@@ -117,6 +150,11 @@ export async function startStudio(o: StartOptions = {}) {
   const env = o.env ?? process.env;
   const dir = join(o.cwd ?? process.cwd(), o.dir ?? DEFAULT_DIR);
   if (!existsSync(join(dir, "keys.json"))) throw new Error(`${dir} is not ready: run "npx kipora init" first`);
+  const devKey = usesDevKey(dir);
+  if (devKey && !LOOPBACK.has(o.hostname ?? "127.0.0.1")) {
+    throw new Error(`The admin key is still the test key, which everybody knows: it only works on this computer.
+Run "npx kipora key rotate" for a real one, then start with --host ${o.hostname}.`);
+  }
 
   // Models: KIPORA_MODELS in order; a model whose provider has no key is skipped.
   const providers = providersFromEnv(env);
@@ -166,5 +204,5 @@ export async function startStudio(o: StartOptions = {}) {
     },
   });
   sender.start();
-  return { server, port: server.kipora!.port, kipora, runtime, forge, sender, models: tiers, loaded, dir };
+  return { server, port: server.kipora!.port, kipora, runtime, forge, sender, models: tiers, loaded, dir, devKey };
 }

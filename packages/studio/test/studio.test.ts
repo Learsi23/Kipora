@@ -6,7 +6,7 @@ import { MemoryStore } from "@kipora/ledger";
 import { callTool, mockProvider, router, say } from "@kipora/models";
 import { Kipora } from "@kipora/core";
 import { createApi, generateApiKey } from "@kipora/server";
-import { StudioRuntime, StudioStore, WebhookSender, initStudio, signWebhook, studioRoutes, verifyWebhook, webhookUrlError } from "../src/index.ts";
+import { DEV_ADMIN_KEY, StudioRuntime, StudioStore, WebhookSender, initStudio, rotateAdminKey, startStudio, usesDevKey, signWebhook, studioRoutes, verifyWebhook, webhookUrlError } from "../src/index.ts";
 
 const admin = generateApiKey("admin", ["studio", "runs:read"]);
 const reader = generateApiKey("reader", ["runs:read"]);
@@ -173,6 +173,27 @@ describe("initStudio", () => {
     const second = initStudio({ cwd });
     expect(second.adminKey).toBeUndefined();
     expect(second.createdEnv).toBe(false);
+  });
+
+  it("--dev uses the test key; rotate replaces it with a real one", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "kipora-init-"));
+    const dir = join(cwd, "kipora-data");
+    expect(initStudio({ cwd, dev: true }).adminKey).toBe(DEV_ADMIN_KEY);
+    expect(usesDevKey(dir)).toBe(true);
+    const key = rotateAdminKey(dir);
+    expect(key).toMatch(/^kip_/);
+    expect(key).not.toBe(DEV_ADMIN_KEY);
+    expect(usesDevKey(dir)).toBe(false);
+    expect(readFileSync(join(dir, "admin-key.txt"), "utf8").trim()).toBe(key);
+    const keys = JSON.parse(readFileSync(join(dir, "keys.json"), "utf8")).entries;
+    expect(keys.filter((k: { name: string }) => k.name === "admin")).toHaveLength(1);
+    expect(keys[0].scopes).toContain("studio");
+  });
+
+  it("the server refuses a network address while the admin key is the test key", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "kipora-init-"));
+    initStudio({ cwd, dev: true });
+    await expect(startStudio({ cwd, hostname: "0.0.0.0", env: {} })).rejects.toThrow(/key rotate/);
   });
 });
 

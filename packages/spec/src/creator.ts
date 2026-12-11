@@ -59,7 +59,28 @@ export interface CreatorProposal {
   questions: string[];
 }
 
-const DEFAULT_FALLBACK = "Perdona, ahora no puedo responder. Inténtalo más tarde.";
+type Language = "es" | "en";
+/** What code writes itself (titles, the default fallback), in the business's language. */
+const DEFAULTS: Record<Language, { fallback: string; facts: string; factsId: string; handoff: string; handoffId: string }> = {
+  es: { fallback: "Perdona, ahora no puedo responder. Inténtalo más tarde.", facts: "Datos del negocio", factsId: "datos", handoff: "Pasar al equipo", handoffId: "equipo" },
+  en: { fallback: "Sorry, I cannot answer right now. Please try again later.", facts: "Business facts", factsId: "facts", handoff: "Hand over to the team", handoffId: "team" },
+};
+const LANGUAGE_NAMES: Record<Language, string> = { es: "Spanish", en: "English" };
+
+const SPANISH_WORDS = new Set(["el", "la", "los", "las", "de", "del", "que", "y", "en", "un", "una", "por", "para", "con", "es", "somos", "soy",
+  "quiero", "nuestro", "nuestra", "horario", "abrimos", "cerramos", "precio", "precios", "lunes", "sábado", "sábados", "domingo", "también", "pero", "cuando", "si", "no"]);
+const ENGLISH_WORDS = new Set(["the", "and", "of", "to", "a", "an", "in", "is", "are", "we", "our", "for", "with", "it", "should", "can", "when",
+  "open", "closed", "price", "prices", "monday", "saturday", "sunday", "from", "or", "at", "i", "my", "you", "your", "if"]);
+
+/** The language of what the owner wrote, from its common words: "es" or "en" (English when unsure). */
+export function guessLanguage(text: string): Language {
+  let es = 0, en = 0;
+  for (const word of text.toLowerCase().match(/[a-záéíóúñü]+/g) ?? []) {
+    if (SPANISH_WORDS.has(word)) es++;
+    if (ENGLISH_WORDS.has(word)) en++;
+  }
+  return es > en ? "es" : "en";
+}
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** "Solicitud de cita" -> "solicitud-de-cita" (an id), or with "_" -> a field name. */
@@ -119,6 +140,9 @@ const isGiven = (known: Set<string>) => (n: { whole: string; parts: string[] }) 
 export function draftToSpec(input: CreatorDraftInput, o: { id: string; base?: AgentSpec; source: string }): CreatorProposal {
   const draft = creatorDraft.parse(input);
   const base = o.base;
+  // A new agent speaks the language the owner wrote in; an existing one keeps its own.
+  const language = base?.language ?? guessLanguage(o.source);
+  const defaults = DEFAULTS[language];
   const warnings: CreatorWarning[] = [];
   const known = givenNumbers(o.source);
   const given = isGiven(known);
@@ -144,7 +168,7 @@ export function draftToSpec(input: CreatorDraftInput, o: { id: string; base?: Ag
   // Facts: one block (the first one of the base keeps its id and title).
   const baseFacts = base?.blocks.find((b) => b.type === "facts");
   if (facts.length) {
-    blocks.push({ type: "facts", id: freeId(baseFacts?.id ?? "datos"), title: baseFacts?.title ?? "Datos del negocio", items: facts });
+    blocks.push({ type: "facts", id: freeId(baseFacts?.id ?? defaults.factsId), title: baseFacts?.title ?? defaults.facts, items: facts });
   }
   // Documents: never seen by the model, kept as they are.
   for (const b of base?.blocks ?? []) {
@@ -168,7 +192,7 @@ export function draftToSpec(input: CreatorDraftInput, o: { id: string; base?: Ag
   });
   const baseHandoff = base?.blocks.find((b) => b.type === "handoff");
   if (draft.handoff) {
-    blocks.push({ type: "handoff", id: freeId(baseHandoff?.id ?? "equipo"), title: baseHandoff?.title ?? "Pasar al equipo", when: draft.handoff });
+    blocks.push({ type: "handoff", id: freeId(baseHandoff?.id ?? defaults.handoffId), title: baseHandoff?.title ?? defaults.handoff, when: draft.handoff });
   }
 
   const parsed = parseSpec({
@@ -176,12 +200,12 @@ export function draftToSpec(input: CreatorDraftInput, o: { id: string; base?: Ag
     id: o.id,
     name: draft.name,
     ...(draft.description ? { description: draft.description } : {}),
-    language: base?.language ?? "es",
+    language,
     ...(draft.tone ? { tone: draft.tone } : {}),
     instructions: draft.instructions,
     public: base?.public ?? true,
     blocks,
-    guard: { rules: base?.guard.rules ?? [...GUARD_RULES], fallback: draft.fallback ?? base?.guard.fallback ?? DEFAULT_FALLBACK },
+    guard: { rules: base?.guard.rules ?? [...GUARD_RULES], fallback: draft.fallback ?? base?.guard.fallback ?? defaults.fallback },
   });
   if (!parsed.ok) throw new Error(`The agent is not valid: ${parsed.errors.join("; ")}. Fix it and call propose_agent again.`);
   return { spec: parsed.spec, warnings, questions: draft.questions };
@@ -248,14 +272,14 @@ export function missingFigures(message: string, spec: AgentSpec): string[] {
 }
 
 export const CREATOR_INSTRUCTIONS = `You help a business owner who does not program to create the chat assistant of their business (for example the chat of their web site), or to change it.
-Always write to the owner in Spanish, briefly and in plain words, without Markdown and without technical words (no "JSON", "tool", "block", "field").
+Always write to the owner in the language the owner writes in, briefly and in plain words, without Markdown and without technical words (no "JSON", "tool", "block", "field").
 
 What to do with each message of the owner:
 1. Call propose_agent ONCE with the WHOLE assistant.
 2. Then answer the owner in 2 to 5 short sentences: what the assistant will do (or what you changed), and only the questions that propose_agent returned in "ask".
 
 How to fill propose_agent:
-- instructions: written TO the assistant, in second person, in the business's language ("Respondes dudas sobre... Recoges solicitudes de cita... No das citas en firme: el equipo llama para confirmar."). 3 to 8 sentences: its job, what it must never do (promise what only a person can confirm, give medical, legal or financial advice when the business is not about that), and when it passes to a person. Never put prices, hours, phones or other data in the instructions: they go in facts.
+- instructions: written TO the assistant, in second person, in the business's language ("You answer questions about... You take appointment requests... You never confirm an appointment yourself: the team calls to confirm."). 3 to 8 sentences: its job, what it must never do (promise what only a person can confirm, give medical, legal or financial advice when the business is not about that), and when it passes to a person. Never put prices, hours, phones or other data in the instructions: they go in facts.
 - facts: every concrete datum the owner wrote: each price, the opening hours, the address, the phone, the services, conditions (payment, cancellations). One item per datum, a short label and the value exactly as the owner wrote it.
 - NEVER invent data: no price, hour, phone, address or service the owner did not write. If something important is missing (hours, prices of the services), leave it out and ask for it in questions.
 - questions: only about what the owner did NOT write. Never ask for something that is already in facts.
@@ -266,7 +290,7 @@ How to fill propose_agent:
 When there is a current assistant (it comes with the instructions of this conversation):
 - Start from it and send the WHOLE assistant to propose_agent: every fact, request and field it has, plus the changes.
 - Change only what the owner asks for. Never drop a fact the owner did not ask to remove (the phone, the address...).
-- When the owner says something changes ("los sábados cerramos", "ya no hacemos tintes", "el corte sube a 18 euros"), change every fact it affects (the opening hours, the price list) and remove what no longer exists.`;
+- When the owner says something changes ("we are closed on Saturdays", "we no longer do hair dye", "a haircut now costs 18 euros"), change every fact it affects (the opening hours, the price list) and remove what no longer exists.`;
 
 export interface CreatorSession {
   /** The id the spec will have. */
@@ -353,11 +377,15 @@ export function creatorAgent(o: CreatorOptions): AgentDef {
 }
 
 /** The run context for the creator: the current spec in the simple form, or "nothing yet". At most 8000 characters. */
-export function creatorContext(base: AgentSpec | undefined): string {
-  if (!base) return "There is no assistant yet: create a new one from what the owner writes.";
+export function creatorContext(base: AgentSpec | undefined, ownerMessage = ""): string {
+  if (!base) {
+    const language = LANGUAGE_NAMES[guessLanguage(ownerMessage)];
+    return `There is no assistant yet: create a new one from what the owner writes.
+The owner writes in ${language}: write the whole assistant (name, tone, instructions, fact labels, requests, fallback) in ${language}, and answer the owner in ${language}.`;
+  }
   const docs = base.blocks.filter((b) => b.type === "knowledge").map((b) => b.title);
   const { questions: _q, ...draft } = specToDraft(base);
-  const text = "The current assistant (change only what the owner asks for):\n" + JSON.stringify(draft) +
+  const text = `The current assistant is in ${LANGUAGE_NAMES[base.language]} (change only what the owner asks for):\n` + JSON.stringify(draft) +
     (docs.length ? `\nIt also searches these documents, which are kept as they are: ${docs.join(", ")}.` : "");
   if (text.length > 8000) throw new Error("This assistant is too big for the creator: edit it by hand");
   return text;

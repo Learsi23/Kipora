@@ -1,15 +1,16 @@
 /**
  * The commands of kipora (cli.ts loads .env first and sends "kipora forge ..." to Forge).
- *   npx kipora init                                   prepares this folder (data, admin key, .env)
+ *   npx kipora init [--dev]                           prepares this folder (data, admin key, .env)
  *   npx kipora [start] [--port 4400]                  starts the server with Studio
  *   npx kipora key widget --agent <id> --origin <url> a key for the chat on a web page
  *   npx kipora key server --name <app> [--agent <id>] a key for your app's server (never in a browser)
+ *   npx kipora key rotate                             a new admin key in place of the old one
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { generateApiKey } from "@kipora/server";
-import { DEFAULT_DIR, DEFAULT_PORT, addKey, initStudio, startStudio } from "./server.ts";
+import { DEFAULT_DIR, DEFAULT_PORT, DEV_ADMIN_KEY, addKey, initStudio, rotateAdminKey, startStudio, usesDevKey } from "./server.ts";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -20,6 +21,7 @@ const { positionals, values } = parseArgs({
     agent: { type: "string" },
     origin: { type: "string" },
     name: { type: "string" },
+    dev: { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -31,23 +33,30 @@ if (values.help || command === "help") {
   console.log(`Kipora
 
   npx kipora init                                     Prepare this folder (once)
+       --dev         use the test admin key (${DEV_ADMIN_KEY}), only on this computer
   npx kipora                                          Start the server with Studio
        --port 4400   --host 127.0.0.1   --dir kipora-data
   npx kipora key widget --agent <id> --origin <url>   Key for the chat widget on a web page
   npx kipora key server --name <app> [--agent <id>]   Key for your app's server to call the API
+  npx kipora key rotate                               A new admin key (the old one stops working)
   npx kipora forge                                    Kipora Forge: check, generate, assist, agent`);
   process.exit(0);
 }
 
 if (command === "init") {
-  const r = initStudio({ dir });
+  const r = initStudio({ dir, dev: values.dev === true });
   console.log(`\nReady: ${r.dir}`);
   if (r.createdEnv) console.log("Created .env (models to use). Edit it if you want Gemini or another model.");
-  if (r.adminKey) {
+  if (r.adminKey === DEV_ADMIN_KEY) {
+    console.log(`\nTest admin key (for trying Kipora on this computer):\n\n  ${r.adminKey}\n`);
+    console.log('Everybody knows this key: it only works on this computer. Before you put Kipora anywhere else, run "npx kipora key rotate".');
+  } else if (r.adminKey) {
     console.log(`\nYour admin key (also saved in ${join(dir, "admin-key.txt")}):\n\n  ${r.adminKey}\n`);
     console.log("You will paste it in Studio to log in. Keep it secret: whoever has it controls your agents.");
   } else {
-    console.log("The admin key already existed (it is not shown again).");
+    console.log(values.dev
+      ? 'The admin key already existed, so --dev changed nothing (to start again with the test key, delete the folder ' + dir + ' first).'
+      : "The admin key already existed (it is not shown again).");
   }
   console.log("\nNext: npx kipora   and open http://localhost:4400/studio\n");
 } else if (command === "start") {
@@ -67,6 +76,12 @@ Port ${port} is already in use: Kipora may already be running (close that window
 `);
       process.exit(1);
     }
+    if (err instanceof Error && err.message.startsWith("The admin key is still the test key")) {
+      console.error(`
+${err.message}
+`);
+      process.exit(1);
+    }
     throw err;
   }
   console.log(`\nKipora is running
@@ -74,8 +89,19 @@ Port ${port} is already in use: Kipora may already be running (close that window
   Panel:   http://localhost:${s.port}/panel
   Models:  ${s.models.join(" -> ")}
   Published agents: ${s.loaded.length ? s.loaded.join(", ") : "none yet"}
-  Projects (Forge): ${s.forge ? `on, in ${process.env.KIPORA_FORGE_ROOT}` : "off (set KIPORA_FORGE_ROOT in .env)"}
+  Projects (Forge): ${s.forge ? `on, in ${process.env.KIPORA_FORGE_ROOT}` : "off (set KIPORA_FORGE_ROOT in .env)"}${s.devKey ? `
+
+  Admin key: the TEST key (${DEV_ADMIN_KEY}). Fine on this computer; run "npx kipora key rotate" before anyone else can reach it.` : ""}
 \nCtrl+C to stop.`);
+} else if (command === "key" && positionals[1] === "rotate") {
+  if (!existsSync(join(dir, "keys.json"))) {
+    console.error(`${dir} is not ready: run "npx kipora init" first`);
+    process.exit(1);
+  }
+  const wasDev = usesDevKey(dir);
+  const key = rotateAdminKey(dir);
+  console.log(`\nNew admin key (also saved in ${join(dir, "admin-key.txt")}):\n\n  ${key}\n`);
+  console.log(`The ${wasDev ? "test key" : "old key"} stops working when you restart Kipora. Log in to Studio again with this one.\n`);
 } else if (command === "key" && positionals[1] === "widget") {
   if (!values.agent || !values.origin) {
     console.error("Usage: npx kipora key widget --agent <id> --origin https://your-site.com");

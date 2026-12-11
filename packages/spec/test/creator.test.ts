@@ -3,7 +3,7 @@ import { callTool, mockProvider, router, say } from "@kipora/models";
 import { Kipora } from "@kipora/core";
 import { toToolSpec } from "@kipora/core";
 import {
-  creatorAgent, creatorContext, diffSpecs, draftToSpec, missingFigures, parseSpec, slug, specToDraft,
+  creatorAgent, creatorContext, diffSpecs, draftToSpec, guessLanguage, missingFigures, parseSpec, slug, specToDraft,
   type AgentSpec, type CreatorDraftInput, type CreatorProposal, type CreatorSession,
 } from "../src/index.ts";
 
@@ -186,5 +186,38 @@ describe("creatorAgent", () => {
     await k.run("kipora-creador", owner, { threadId: "otra" });
     expect(proposals.size).toBe(0);
     expect(JSON.stringify(llm.calls[1]!.messages.at(-1))).toMatch(/no assistant being edited/);
+  });
+});
+
+describe("the owner's language", () => {
+  const bakery = 'We are "The Golden Crumb", a bakery. Latte $4.25. Open Tuesday to Friday from 7:30 AM to 8:00 PM. ' +
+    "It should take advance orders with the customer's name and phone.";
+
+  it("guesses Spanish or English from the owner's words", () => {
+    expect(guessLanguage(owner)).toBe("es");
+    expect(guessLanguage(bakery)).toBe("en");
+    expect(guessLanguage("")).toBe("en");
+  });
+
+  it("a new agent speaks the owner's language, with English titles and fallback", () => {
+    const { spec } = draftToSpec({
+      name: "The Golden Crumb",
+      instructions: "You answer questions about the menu and prices. You take advance orders; the team confirms them.",
+      facts: [{ label: "Latte", value: "$4.25" }],
+      handoff: "complaints and large orders",
+    }, { id: "golden-crumb", source: bakery });
+    expect(spec.language).toBe("en");
+    expect(spec.guard.fallback).toMatch(/^Sorry/);
+    expect(spec.blocks.map((b) => b.title)).toEqual(["Business facts", "Hand over to the team"]);
+  });
+
+  it("an existing agent keeps its language, whatever the owner writes now", () => {
+    const base = draftToSpec(draft, { id: "lua", source: owner }).spec;
+    expect(draftToSpec(draft, { id: "lua", base, source: "add that we close on Mondays" }).spec.language).toBe("es");
+  });
+
+  it("tells the model which language to write in", () => {
+    expect(creatorContext(undefined, bakery)).toContain("in English");
+    expect(creatorContext(undefined, owner)).toContain("in Spanish");
   });
 });

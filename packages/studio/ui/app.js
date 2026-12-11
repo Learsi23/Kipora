@@ -52,7 +52,7 @@ async function api(method, path, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 401) {
-    logout("The key is not valid or has expired.");
+    logout("That key is not this Studio's admin key. Use the one in kipora-data/admin-key.txt of the folder where you started Kipora (FORGE_API_KEY is for your generated API, not for Studio). Changed it with \"npx kipora key rotate\"? Restart Kipora.");
     throw new Error("unauthorized");
   }
   const data = await res.json().catch(() => ({}));

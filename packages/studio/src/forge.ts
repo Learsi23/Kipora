@@ -159,7 +159,7 @@ export class ForgeStudio {
     this.proposals.delete(r.id);
     const reply = r.status === "completed" && typeof r.output === "string" ? r.output : null;
     if (!proposal) {
-      return { ok: false, errors: [r.status === "completed" ? "The assistant did not propose a schema" : `The assistant failed: ${r.error ?? r.status}`], reply, runId: r.id };
+      return { ok: false, errors: [r.status === "completed" ? "The assistant did not propose a schema" : `The assistant could not finish (${r.status}): ${r.error ?? "see the run in the Panel"}`], reply, runId: r.id };
     }
     let id = o.project;
     if (!id) {

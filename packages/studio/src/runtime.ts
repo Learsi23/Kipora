@@ -168,7 +168,7 @@ export class StudioRuntime {
     }
     let context: string;
     try {
-      context = creatorContext(base);
+      context = creatorContext(base, o.message);
     } catch (err) {
       return { ok: false, errors: [err instanceof Error ? err.message : String(err)] };
     }
@@ -180,7 +180,7 @@ export class StudioRuntime {
     this.proposals.delete(r.id);
     const reply = r.status === "completed" && typeof r.output === "string" ? r.output : null;
     if (!proposal) {
-      return { ok: false, errors: [r.status === "completed" ? "The assistant did not propose anything" : `The assistant failed: ${r.error ?? r.status}`], reply, runId: r.id };
+      return { ok: false, errors: [r.status === "completed" ? "The assistant did not propose anything" : `The assistant could not finish (${r.status}): ${r.error ?? "see the run in the Panel"}`], reply, runId: r.id };
     }
     let id = o.agent;
     if (!id) {
