@@ -292,7 +292,7 @@ function newAgentView() {
       id,
       h("div", { class: "actions" },
         h("button", { onclick: () => createAgent(id.value, "blank") }, "Empty agent"),
-        h("button", { onclick: () => createAgent(id.value, "clinica-sonrisa") }, "Copy the dental clinic example (in Spanish)"))));
+        h("button", { onclick: () => createAgent(id.value, "smile-clinic") }, "Copy the dental clinic example"))));
 }
 
 /** The assistant inside the editor: ask for a change in words. */

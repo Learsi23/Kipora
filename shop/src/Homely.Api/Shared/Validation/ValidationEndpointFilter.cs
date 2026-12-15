@@ -1,6 +1,6 @@
 using FluentValidation;
 
-namespace Tiendaza.Api.Shared.Validation;
+namespace Homely.Api.Shared.Validation;
 
 /// <summary>
 /// Validates the request body of a minimal API endpoint and returns a

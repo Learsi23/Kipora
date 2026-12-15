@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Results;
+namespace Homely.Api.Shared.Results;
 
 /// <summary>
 /// Expected failures travel as values, not exceptions. Exceptions stay for the

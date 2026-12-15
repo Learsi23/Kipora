@@ -29,7 +29,7 @@ export const NEW_BOT: BotFields = {
   shape: "Bubble",
   color: "#7c3aed",
   position: "right",
-  greeting: "¡Hola! ¿En qué te ayudo?",
+  greeting: "Hi! How can I help?",
   instructions: "",
   canSearchProducts: true,
   canLookUpOrders: false,
@@ -40,10 +40,10 @@ export const NEW_BOT: BotFields = {
 };
 
 const ABILITIES: Array<[keyof BotFields, string, string]> = [
-  ["canSearchProducts", "Buscar productos", "Precios y stock reales del catálogo."],
-  ["canLookUpOrders", "Consultar pedidos", "Con número y email: nunca da datos sin los dos."],
-  ["useKnowledge", "Responder con tus documentos", "Los PDF de Panel → Documentos (envíos, devoluciones…)."],
-  ["canHandOff", "Pasar a una persona", "Deja la conversación en la Bandeja IA para que alguien conteste por email."],
+  ["canSearchProducts", "Search products", "Real prices and stock from the catalogue."],
+  ["canLookUpOrders", "Look up orders", "With number and email: never gives data without both."],
+  ["useKnowledge", "Answer from your documents", "The PDFs in Panel → Documents (shipping, returns…)."],
+  ["canHandOff", "Hand over to a person", "Leaves the conversation in the AI inbox so someone answers by email."],
 ];
 
 export function BotForm({ bot }: { bot: BotFields }) {
@@ -53,22 +53,22 @@ export function BotForm({ bot }: { bot: BotFields }) {
       {bot.id && <input type="hidden" name="id" value={bot.id} />}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block text-sm">
-          <span className="font-medium">Nombre</span>
-          <input name="name" defaultValue={bot.name} required maxLength={80} className="input mt-1" placeholder="Asistente de Tiendaza" />
+          <span className="font-medium">Name</span>
+          <input name="name" defaultValue={bot.name} required maxLength={80} className="input mt-1" placeholder="Homely assistant" />
         </label>
         <label className="block text-sm">
-          <span className="font-medium">Identificador (en el código de la web)</span>
-          <input name="slug" defaultValue={bot.slug} required pattern="[a-z0-9][a-z0-9\-]{1,39}" className="input mt-1 font-mono" placeholder="tienda" />
+          <span className="font-medium">Identifier (in the website code)</span>
+          <input name="slug" defaultValue={bot.slug} required pattern="[a-z0-9][a-z0-9\-]{1,39}" className="input mt-1 font-mono" placeholder="shop" />
         </label>
       </div>
 
       <fieldset className="grid gap-4 sm:grid-cols-3">
         <label className="block text-sm">
-          <span className="font-medium">Aspecto</span>
+          <span className="font-medium">Look</span>
           <select name="shape" defaultValue={bot.shape} className="input mt-1">
-            <option value="Bubble">Burbuja</option>
+            <option value="Bubble">Bubble</option>
             <option value="Robot">Robot</option>
-            <option value="Logo">Tu logo</option>
+            <option value="Logo">Your logo</option>
           </select>
         </label>
         <label className="block text-sm">
@@ -76,34 +76,34 @@ export function BotForm({ bot }: { bot: BotFields }) {
           <input type="color" name="color" defaultValue={bot.color} className="mt-1 h-10 w-full rounded-md border border-stone-300" />
         </label>
         <label className="block text-sm">
-          <span className="font-medium">Posición</span>
+          <span className="font-medium">Position</span>
           <select name="position" defaultValue={bot.position} className="input mt-1">
-            <option value="right">Abajo a la derecha</option>
-            <option value="left">Abajo a la izquierda</option>
+            <option value="right">Bottom right</option>
+            <option value="left">Bottom left</option>
           </select>
         </label>
       </fieldset>
 
       <label className="block text-sm">
-        <span className="font-medium">Saludo</span>
+        <span className="font-medium">Greeting</span>
         <input name="greeting" defaultValue={bot.greeting} maxLength={300} className="input mt-1" />
       </label>
 
       <label className="block text-sm">
-        <span className="font-medium">Instrucciones (cómo habla y qué debe saber)</span>
+        <span className="font-medium">Instructions (how it talks and what it must know)</span>
         <textarea
           name="instructions"
           defaultValue={bot.instructions}
           maxLength={4000}
           rows={5}
           className="input mt-1"
-          placeholder="Habla de tú, con un tono cercano. Si preguntan por envíos internacionales, di que solo enviamos a Suecia."
+          placeholder="Be friendly and informal. If they ask about international shipping, say we only ship within Sweden."
         />
-        <span className="text-xs text-stone-500">Solo el equipo las ve. Nunca llegan al navegador del visitante.</span>
+        <span className="text-xs text-stone-500">Only the team sees them. They never reach the visitor's browser.</span>
       </label>
 
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Qué puede hacer</legend>
+        <legend className="text-sm font-medium">What it can do</legend>
         {ABILITIES.map(([name, label, help]) => (
           <label key={name} className="flex items-start gap-2 text-sm">
             <input type="checkbox" name={name} defaultChecked={Boolean(bot[name])} className="mt-1" />
@@ -115,16 +115,16 @@ export function BotForm({ bot }: { bot: BotFields }) {
       </fieldset>
 
       <label className="block text-sm">
-        <span className="font-medium">Otras webs donde se puede poner (una por línea)</span>
+        <span className="font-medium">Other websites where it can be placed (one per line)</span>
         <textarea
           name="allowedOrigins"
           defaultValue={bot.allowedOrigins}
           maxLength={1000}
           rows={2}
           className="input mt-1 font-mono"
-          placeholder="https://mi-blog.com"
+          placeholder="https://my-blog.com"
         />
-        <span className="text-xs text-stone-500">Esta tienda siempre puede. Cualquier otra web tiene que estar en la lista.</span>
+        <span className="text-xs text-stone-500">This shop always can. Any other website has to be on the list.</span>
       </label>
 
       <label className="flex items-center gap-2 text-sm">
@@ -133,7 +133,7 @@ export function BotForm({ bot }: { bot: BotFields }) {
 
       {state.error && <Notice kind="error">{state.error}</Notice>}
       {state.done && <Notice kind="success">{state.done}</Notice>}
-      <SubmitButton>{bot.id ? "Guardar cambios" : "Crear bot"}</SubmitButton>
+      <SubmitButton>{bot.id ? "Save changes" : "Create bot"}</SubmitButton>
     </form>
   );
 }
@@ -143,12 +143,12 @@ export function LogoForm({ id }: { id: string }) {
   return (
     <form action={action} className="card space-y-3 p-5">
       <input type="hidden" name="id" value={id} />
-      <p className="text-sm font-medium">Logo (para el aspecto “Tu logo”)</p>
+      <p className="text-sm font-medium">Logo (for the "Your logo" look)</p>
       <input type="file" name="file" accept="image/png,image/jpeg,image/webp" className="text-sm" />
-      <p className="text-xs text-stone-500">PNG, JPEG o WebP, hasta 200 KB. Cuadrado queda mejor.</p>
+      <p className="text-xs text-stone-500">PNG, JPEG or WebP, up to 200 KB. Square looks best.</p>
       {state.error && <Notice kind="error">{state.error}</Notice>}
       {state.done && <Notice kind="success">{state.done}</Notice>}
-      <SubmitButton pending="Subiendo…">Subir logo</SubmitButton>
+      <SubmitButton pending="Uploading…">Upload logo</SubmitButton>
     </form>
   );
 }

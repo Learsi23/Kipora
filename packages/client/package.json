@@ -2,6 +2,7 @@
   "name": "@kipora/client",
   "version": "0.1.0",
   "description": "Client for the Kipora HTTP API (Node, browsers, Deno, Bun): no dependencies",
+  "license": "MIT",
   "keywords": [
     "ai",
     "agents",

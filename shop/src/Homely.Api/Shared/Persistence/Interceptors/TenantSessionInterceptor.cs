@@ -1,10 +1,10 @@
 using System.Data.Common;
 
-using Tiendaza.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.MultiTenancy;
 
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
-namespace Tiendaza.Api.Shared.Persistence.Interceptors;
+namespace Homely.Api.Shared.Persistence.Interceptors;
 
 /// <summary>
 /// Layer two of tenant isolation. Every time EF opens a connection, the current tenant is

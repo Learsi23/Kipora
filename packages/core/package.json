@@ -2,6 +2,7 @@
   "name": "@kipora/core",
   "version": "0.1.0",
   "description": "Durable, auditable AI agents and workflows: tools with policies, approvals, taint tracking, replay",
+  "license": "MIT",
   "keywords": [
     "ai",
     "agents",

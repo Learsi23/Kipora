@@ -27,8 +27,8 @@ function setup(script: Parameters<typeof mockProvider>[0]["script"] = []) {
   return { app, call, kipora, store, runtime, llm };
 }
 
-const facts = { type: "facts", id: "precios", title: "Precios", items: [{ label: "Corte", value: "18 €" }] };
-const collect = { type: "collect", id: "cita", title: "Cita", purpose: "pedir cita", fields: [{ name: "telefono", label: "Teléfono", kind: "phone" }] };
+const facts = { type: "facts", id: "prices", title: "Prices", items: [{ label: "Haircut", value: "£18" }] };
+const collect = { type: "collect", id: "appointment", title: "Appointment", purpose: "book an appointment", fields: [{ name: "phone", label: "Phone", kind: "phone" }] };
 
 describe("Studio API", () => {
   it("serves the page without a key, but the data only with the studio scope", async () => {
@@ -43,48 +43,48 @@ describe("Studio API", () => {
 
   it("creates, edits, checks and publishes an agent", async () => {
     const { call, kipora } = setup();
-    expect((await call("POST", "/studio/api/agents", { id: "pelu" })).status).toBe(201);
-    expect((await call("POST", "/studio/api/agents", { id: "pelu" })).status).toBe(409);
-    const got = await call("GET", "/studio/api/agents/pelu");
+    expect((await call("POST", "/studio/api/agents", { id: "salon" })).status).toBe(201);
+    expect((await call("POST", "/studio/api/agents", { id: "salon" })).status).toBe(409);
+    const got = await call("GET", "/studio/api/agents/salon");
     expect(got.body.check.ok).toBe(true);
 
     // A draft with an error is saved anyway, and the error comes back.
     const bad = { ...got.body.draft, blocks: [{ ...facts, items: [] }] };
-    const saved = await call("PUT", "/studio/api/agents/pelu", { spec: bad });
+    const saved = await call("PUT", "/studio/api/agents/salon", { spec: bad });
     expect(saved.body.check.ok).toBe(false);
-    expect((await call("POST", "/studio/api/agents/pelu/publish")).status).toBe(422);
-    expect(kipora.agentNames()).not.toContain("pelu");
+    expect((await call("POST", "/studio/api/agents/salon/publish")).status).toBe(422);
+    expect(kipora.agentNames()).not.toContain("salon");
 
     // The id cannot change.
-    expect((await call("PUT", "/studio/api/agents/pelu", { spec: { ...bad, id: "otra" } })).status).toBe(400);
+    expect((await call("PUT", "/studio/api/agents/salon", { spec: { ...bad, id: "other" } })).status).toBe(400);
 
-    await call("PUT", "/studio/api/agents/pelu", { spec: { ...bad, blocks: [facts] } });
-    const pub = await call("POST", "/studio/api/agents/pelu/publish");
+    await call("PUT", "/studio/api/agents/salon", { spec: { ...bad, blocks: [facts] } });
+    const pub = await call("POST", "/studio/api/agents/salon/publish");
     expect(pub.body).toEqual({ ok: true, version: 1 });
-    expect(kipora.agentNames()).toContain("pelu");
+    expect(kipora.agentNames()).toContain("salon");
     const list = await call("GET", "/studio/api/agents");
-    expect(list.body[0]).toMatchObject({ id: "pelu", published: true, changed: false, version: 1 });
+    expect(list.body[0]).toMatchObject({ id: "salon", published: true, changed: false, version: 1 });
   });
 
-  it("tries the draft as <id>--prueba, and what it collects goes to the inbox as a test", async () => {
+  it("tries the draft as <id>--draft, and what it collects goes to the inbox as a test", async () => {
     const { call, kipora } = setup([
-      callTool("collect_cita", { telefono: "600112233" }),
-      say("Hecho, tu referencia es SOL-0."),
-      say("Hecho."),
+      callTool("collect_appointment", { phone: "07700900123" }),
+      say("Done, your reference is REQ-0."),
+      say("Done."),
     ]);
-    await call("POST", "/studio/api/agents", { id: "pelu" });
-    const { body } = await call("GET", "/studio/api/agents/pelu");
-    await call("PUT", "/studio/api/agents/pelu", { spec: { ...body.draft, guard: { fallback: "Llámanos.", rules: [] }, blocks: [collect] } });
-    const r = await call("POST", "/studio/api/agents/pelu/try", { message: "Quiero cita, mi teléfono es 600 11 22 33", thread: "test-thread-1" });
+    await call("POST", "/studio/api/agents", { id: "salon" });
+    const { body } = await call("GET", "/studio/api/agents/salon");
+    await call("PUT", "/studio/api/agents/salon", { spec: { ...body.draft, guard: { fallback: "Call us.", rules: [] }, blocks: [collect] } });
+    const r = await call("POST", "/studio/api/agents/salon/try", { message: "I want an appointment, my phone is 07700 900 123", thread: "test-thread-1" });
     expect(r.body.ok).toBe(true);
-    expect(r.body.tools).toEqual([{ tool: "collect_cita", outcome: "executed" }]);
-    expect(kipora.agentNames().filter((n) => n !== "kipora-creador")).toEqual(["pelu--prueba"]);
+    expect(r.body.tools).toEqual([{ tool: "collect_appointment", outcome: "executed" }]);
+    expect(kipora.agentNames().filter((n) => n !== "kipora-creator")).toEqual(["salon--draft"]);
 
     const inbox = await call("GET", "/studio/api/inbox");
     expect(inbox.body).toHaveLength(1);
-    expect(inbox.body[0]).toMatchObject({ agent: "pelu", kind: "request", test: true });
-    expect(inbox.body[0].data.telefono).toBe("600112233");
-    expect(inbox.body[0].data.reference).toMatch(/^SOL-/);
+    expect(inbox.body[0]).toMatchObject({ agent: "salon", kind: "request", test: true });
+    expect(inbox.body[0].data.phone).toBe("07700900123");
+    expect(inbox.body[0].data.reference).toMatch(/^REQ-/);
 
     expect((await call("POST", `/studio/api/inbox/${inbox.body[0].id}`, { status: "done" })).body).toEqual({ ok: true });
     expect((await call("GET", "/studio/api/inbox")).body).toHaveLength(0);
@@ -92,58 +92,58 @@ describe("Studio API", () => {
 
   it("deleting an agent stops it", async () => {
     const { call, kipora } = setup();
-    await call("POST", "/studio/api/agents", { id: "pelu" });
-    await call("POST", "/studio/api/agents/pelu/publish");
-    expect(kipora.agentNames()).toContain("pelu");
-    await call("DELETE", "/studio/api/agents/pelu");
-    expect(kipora.agentNames()).not.toContain("pelu");
-    expect((await call("GET", "/studio/api/agents/pelu")).status).toBe(404);
+    await call("POST", "/studio/api/agents", { id: "salon" });
+    await call("POST", "/studio/api/agents/salon/publish");
+    expect(kipora.agentNames()).toContain("salon");
+    await call("DELETE", "/studio/api/agents/salon");
+    expect(kipora.agentNames()).not.toContain("salon");
+    expect((await call("GET", "/studio/api/agents/salon")).status).toBe(404);
   });
 
   it("starts from the clinic template", async () => {
     const { call } = setup();
-    await call("POST", "/studio/api/agents", { id: "mi-clinica", template: "clinica-sonrisa" });
-    const { body } = await call("GET", "/studio/api/agents/mi-clinica");
-    expect(body.draft.id).toBe("mi-clinica");
+    await call("POST", "/studio/api/agents", { id: "my-clinic", template: "smile-clinic" });
+    const { body } = await call("GET", "/studio/api/agents/my-clinic");
+    expect(body.draft.id).toBe("my-clinic");
     expect(body.draft.blocks).toHaveLength(4);
   });
 });
 
 describe("creator assistant", () => {
-  const description = "Peluquería Lúa: corte 15 euros, tinte 35 €. Abrimos de 9 a 20. Quiero que pida cita con nombre y teléfono.";
+  const description = "Lua Hair Salon: haircut £15, colour £35. We open from 9 to 20. I want it to take appointment requests with name and phone.";
   const proposal = {
-    name: "Recepción de Peluquería Lúa",
-    instructions: "Respondes dudas de la peluquería y recoges solicitudes de cita. El equipo llama para confirmar.",
-    facts: [{ label: "Corte", value: "15 €" }, { label: "Tinte", value: "35 €" }, { label: "Mechas", value: "45 €" }],
-    requests: [{ title: "Solicitud de cita", purpose: "pedir cita", fields: [{ label: "Nombre", kind: "text" }, { label: "Teléfono", kind: "phone" }] }],
-    handoff: "quejas",
-    questions: ["¿Cuánto cuestan las mechas?"],
+    name: "Lua Hair Salon reception",
+    instructions: "You answer questions about the hair salon and take appointment requests. The team calls to confirm.",
+    facts: [{ label: "Haircut", value: "£15" }, { label: "Colour", value: "£35" }, { label: "Highlights", value: "£45" }],
+    requests: [{ title: "Appointment request", purpose: "book an appointment", fields: [{ label: "Name", kind: "text" }, { label: "Phone", kind: "phone" }] }],
+    handoff: "complaints",
+    questions: ["How much are highlights?"],
   };
 
   it("creates a new agent (a draft) from a description, without invented figures", async () => {
-    const { call, kipora } = setup([callTool("propose_agent", proposal), say("He preparado tu asistente. ¿Cuánto cuestan las mechas?")]);
+    const { call, kipora } = setup([callTool("propose_agent", proposal), say("I have prepared your assistant. How much are highlights?")]);
     const r = await call("POST", "/studio/api/assistant", { message: description, thread: "creator-thread-1" });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ ok: true, id: "recepcion-de-peluqueria-lua", created: true, questions: ["¿Cuánto cuestan las mechas?"] });
-    expect(r.body.warnings).toEqual([{ code: "invented_figure", label: "Mechas", value: "45 €" }]);
-    const got = await call("GET", "/studio/api/agents/recepcion-de-peluqueria-lua");
+    expect(r.body).toMatchObject({ ok: true, id: "lua-hair-salon-reception", created: true, questions: ["How much are highlights?"] });
+    expect(r.body.warnings).toEqual([{ code: "invented_figure", label: "Highlights", value: "£45" }]);
+    const got = await call("GET", "/studio/api/agents/lua-hair-salon-reception");
     expect(got.body.check.ok).toBe(true);
     expect(got.body.published).toBeNull();
-    expect(got.body.draft.blocks[0].items.map((i: { label: string }) => i.label)).toEqual(["Corte", "Tinte"]);
+    expect(got.body.draft.blocks[0].items.map((i: { label: string }) => i.label)).toEqual(["Haircut", "Colour"]);
     // A draft: nobody can talk to it until it is published.
-    expect(kipora.agentNames()).not.toContain("recepcion-de-peluqueria-lua");
+    expect(kipora.agentNames()).not.toContain("lua-hair-salon-reception");
   });
 
   it("changes an existing draft as asked, keeping the published version and returning the previous draft", async () => {
     const { call } = setup([
-      callTool("propose_agent", proposal), say("Hecho."),
-      callTool("propose_agent", { ...proposal, facts: [...proposal.facts.slice(0, 2), { label: "Mechas", value: "45 €" }] }), say("Añadidas las mechas."),
+      callTool("propose_agent", proposal), say("Done."),
+      callTool("propose_agent", { ...proposal, facts: [...proposal.facts.slice(0, 2), { label: "Highlights", value: "£45" }] }), say("Highlights added."),
     ]);
     const first = await call("POST", "/studio/api/assistant", { message: description, thread: "creator-thread-2" });
     const id = first.body.id;
     await call("POST", `/studio/api/agents/${id}/publish`);
-    const second = await call("POST", "/studio/api/assistant", { message: "Las mechas cuestan 45 euros", thread: "creator-thread-2", agent: id });
-    expect(second.body).toMatchObject({ ok: true, id, created: false, warnings: [], changes: [{ code: "fact_added", label: "Mechas", value: "45 €" }] });
+    const second = await call("POST", "/studio/api/assistant", { message: "Highlights cost £45", thread: "creator-thread-2", agent: id });
+    expect(second.body).toMatchObject({ ok: true, id, created: false, warnings: [], changes: [{ code: "fact_added", label: "Highlights", value: "£45" }] });
     expect(second.body.previous.blocks[0].items).toHaveLength(2);
     const got = await call("GET", `/studio/api/agents/${id}`);
     expect(got.body.draft.blocks[0].items).toHaveLength(3);
@@ -151,14 +151,14 @@ describe("creator assistant", () => {
   });
 
   it("says so when the assistant proposes nothing; unknown agents are 404", async () => {
-    const { call, store } = setup([say("No sé."), say("No sé."), say("No sé.")]);
-    const r = await call("POST", "/studio/api/assistant", { message: "hola", thread: "creator-thread-3" });
+    const { call, store } = setup([say("I do not know."), say("I do not know."), say("I do not know.")]);
+    const r = await call("POST", "/studio/api/assistant", { message: "hello", thread: "creator-thread-3" });
     expect(r.status).toBe(422);
     expect(r.body.ok).toBe(false);
     expect(store.list()).toHaveLength(0);
-    expect((await call("POST", "/studio/api/assistant", { message: "x", thread: "creator-thread-3", agent: "nadie" })).status).toBe(404);
+    expect((await call("POST", "/studio/api/assistant", { message: "x", thread: "creator-thread-3", agent: "nobody" })).status).toBe(404);
     // The creator's own name cannot be taken by an agent.
-    expect((await call("POST", "/studio/api/agents", { id: "kipora-creador" })).status).toBe(409);
+    expect((await call("POST", "/studio/api/agents", { id: "kipora-creator" })).status).toBe(409);
   });
 });
 
@@ -248,13 +248,13 @@ describe("webhooks", () => {
   });
 
   it("a collected request reaches the webhook, signed, once", async () => {
-    const { call, store } = setup([callTool("collect_cita", { telefono: "600112233" }), say("Hecho, SOL."), say("Hecho.")]);
+    const { call, store } = setup([callTool("collect_appointment", { phone: "07700900123" }), say("Done, REQ."), say("Done.")]);
     const hook = (await call("POST", "/studio/api/webhooks", { url: "https://crm.example.com/k", events: ["request.created"] })).body;
     await call("POST", "/studio/api/webhooks", { url: "https://other.example.com/k", events: ["handoff.created"] });
-    await call("POST", "/studio/api/agents", { id: "pelu" });
-    const { body } = await call("GET", "/studio/api/agents/pelu");
-    await call("PUT", "/studio/api/agents/pelu", { spec: { ...body.draft, guard: { fallback: "Llámanos.", rules: [] }, blocks: [collect] } });
-    await call("POST", "/studio/api/agents/pelu/try", { message: "Cita, mi teléfono es 600 11 22 33", thread: "test-thread-2" });
+    await call("POST", "/studio/api/agents", { id: "salon" });
+    const { body } = await call("GET", "/studio/api/agents/salon");
+    await call("PUT", "/studio/api/agents/salon", { spec: { ...body.draft, guard: { fallback: "Call us.", rules: [] }, blocks: [collect] } });
+    await call("POST", "/studio/api/agents/salon/try", { message: "Appointment, my phone is 07700 900 123", thread: "test-thread-2" });
 
     const r = receiver();
     const sender = new WebhookSender(store, { fetch: r.fetch });
@@ -265,7 +265,7 @@ describe("webhooks", () => {
     expect(n!.headers["kipora-event"]).toBe("request.created");
     expect(verifyWebhook(hook.secret, n!.body, n!.headers["kipora-signature"])).toBe(true);
     const event = JSON.parse(n!.body);
-    expect(event).toMatchObject({ type: "request.created", data: { agent: "pelu", kind: "request", test: true, data: { telefono: "600112233" } } });
+    expect(event).toMatchObject({ type: "request.created", data: { agent: "salon", kind: "request", test: true, data: { phone: "07700900123" } } });
     expect(await sender.tick()).toBe(0); // delivered: not sent again
 
     const ds = (await call("GET", `/studio/api/webhooks/${hook.id}/deliveries`)).body;
@@ -313,11 +313,11 @@ describe("webhooks", () => {
     expect(store.claimDue(later(1), 10, 3_600_000).map((d) => [d.webhookId, d.type])).toEqual([[a.id, "ping"]]);
 
     await call("POST", `/studio/api/webhooks/${b.id}/active`, { active: false });
-    await call("POST", "/studio/api/agents", { id: "pelu" });
-    await call("POST", "/studio/api/agents/pelu/publish");
+    await call("POST", "/studio/api/agents", { id: "salon" });
+    await call("POST", "/studio/api/agents/salon/publish");
     const due = store.claimDue(later(10), 10, 1000);
     expect(due.map((d) => [d.webhookId, d.type])).toEqual([[a.id, "agent.published"]]);
-    expect(JSON.parse(due[0]!.payload).data).toMatchObject({ agent: "pelu", version: 1 });
+    expect(JSON.parse(due[0]!.payload).data).toMatchObject({ agent: "salon", version: 1 });
 
     expect((await call("DELETE", `/studio/api/webhooks/${b.id}`)).body).toEqual({ deleted: true });
     expect((await call("DELETE", `/studio/api/webhooks/${b.id}`)).status).toBe(404);

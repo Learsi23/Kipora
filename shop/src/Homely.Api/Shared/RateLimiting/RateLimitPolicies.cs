@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.RateLimiting;
+namespace Homely.Api.Shared.RateLimiting;
 
 public static class RateLimitPolicies
 {

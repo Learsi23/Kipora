@@ -1,11 +1,11 @@
-using Tiendaza.Api.Shared.Domain;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Shared.Domain;
+using Homely.Api.Shared.Security;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
-namespace Tiendaza.Api.Shared.Persistence.Interceptors;
+namespace Homely.Api.Shared.Persistence.Interceptors;
 
 /// <summary>
 /// Fills audit columns and turns hard deletes into soft deletes, so that no caller

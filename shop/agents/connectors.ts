@@ -1,7 +1,7 @@
 /**
  * Connectors: what a customer bot needs from a shop, whatever the shop runs on.
  *
- *   SHOP_CONNECTOR=tiendaza      (default) this repository's .NET API, through shop-api.ts
+ *   SHOP_CONNECTOR=homely      (default) this repository's .NET API, through shop-api.ts
  *   SHOP_CONNECTOR=woocommerce   WOO_URL, WOO_KEY, WOO_SECRET (REST API v3, read-only keys are enough)
  *   SHOP_CONNECTOR=shopify       SHOPIFY_STORE (name.myshopify.com), SHOPIFY_TOKEN (Admin API, read_products + read_orders)
  *
@@ -33,15 +33,15 @@ export interface ShopConnector {
 type Fetch = typeof fetch;
 
 export function connectorFromEnv(env: Record<string, string | undefined>, api: ShopApi, doFetch: Fetch = fetch): ShopConnector {
-  switch ((env.SHOP_CONNECTOR ?? "tiendaza").toLowerCase()) {
-    case "tiendaza":
-      return tiendaza(api);
+  switch ((env.SHOP_CONNECTOR ?? "homely").toLowerCase()) {
+    case "homely":
+      return homely(api);
     case "woocommerce":
       return woocommerce({ url: need(env, "WOO_URL"), key: need(env, "WOO_KEY"), secret: need(env, "WOO_SECRET") }, doFetch);
     case "shopify":
       return shopify({ store: need(env, "SHOPIFY_STORE"), token: need(env, "SHOPIFY_TOKEN"), version: env.SHOPIFY_API_VERSION }, doFetch);
     default:
-      throw new Error(`Unknown SHOP_CONNECTOR "${env.SHOP_CONNECTOR}": use tiendaza, woocommerce or shopify`);
+      throw new Error(`Unknown SHOP_CONNECTOR "${env.SHOP_CONNECTOR}": use homely, woocommerce or shopify`);
   }
 }
 
@@ -53,11 +53,11 @@ function need(env: Record<string, string | undefined>, name: string): string {
 
 const sameEmail = (a: string | null | undefined, b: string) => !!a && a.trim().toLowerCase() === b.trim().toLowerCase();
 
-// ------------------------------------------------------------------ Tiendaza
+// ------------------------------------------------------------------ Homely
 
-export function tiendaza(api: ShopApi): ShopConnector {
+export function homely(api: ShopApi): ShopConnector {
   return {
-    name: "tiendaza",
+    name: "homely",
     async searchProducts(query, maxPrice) {
       const page = await api(`/api/catalog/products?pageSize=8&inStock=true&search=${encodeURIComponent(query)}` +
         (maxPrice ? `&maxPrice=${maxPrice}` : ""), { asCustomer: true });

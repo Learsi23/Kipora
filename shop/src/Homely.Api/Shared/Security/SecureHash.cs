@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Tiendaza.Api.Shared.Security;
+namespace Homely.Api.Shared.Security;
 
 /// <summary>
 /// Hashing for high-entropy secrets we generate ourselves (refresh tokens, API keys).

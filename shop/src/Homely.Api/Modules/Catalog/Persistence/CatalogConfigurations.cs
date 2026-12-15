@@ -1,10 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-using Tiendaza.Api.Modules.Catalog.Domain;
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Modules.Catalog.Domain;
+using Homely.Api.Shared.Persistence;
 
-namespace Tiendaza.Api.Modules.Catalog.Persistence;
+namespace Homely.Api.Modules.Catalog.Persistence;
 
 public sealed class CategoryConfiguration : IEntityTypeConfiguration<Category>
 {

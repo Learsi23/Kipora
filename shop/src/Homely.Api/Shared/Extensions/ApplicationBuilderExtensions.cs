@@ -1,8 +1,8 @@
-using Tiendaza.Api.Shared.Middleware;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Shared.Middleware;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Security;
 
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 public static class ApplicationBuilderExtensions
 {

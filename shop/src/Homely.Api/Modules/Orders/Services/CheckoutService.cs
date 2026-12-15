@@ -4,13 +4,13 @@ using Microsoft.EntityFrameworkCore;
 
 using Npgsql;
 
-using Tiendaza.Api.Modules.Orders.Domain;
-using Tiendaza.Api.Modules.Payments.Domain;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.Results;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Modules.Orders.Domain;
+using Homely.Api.Modules.Payments.Domain;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.Results;
+using Homely.Api.Shared.Security;
 
-namespace Tiendaza.Api.Modules.Orders.Services;
+namespace Homely.Api.Modules.Orders.Services;
 
 /// <summary>
 /// Turns a cart into an order. Three guarantees, each enforced by the database rather than

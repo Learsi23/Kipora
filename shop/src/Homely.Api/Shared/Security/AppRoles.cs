@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Security;
+namespace Homely.Api.Shared.Security;
 
 public static class AppRoles
 {

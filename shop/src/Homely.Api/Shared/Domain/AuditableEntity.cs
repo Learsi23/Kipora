@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Domain;
+namespace Homely.Api.Shared.Domain;
 
 /// <summary>
 /// Convenience base for the common case: a tenant-scoped, audited, soft-deletable entity.

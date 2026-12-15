@@ -4,11 +4,11 @@
  *   const seguimiento = workflow({
  *     name: "seguimiento",
  *     run: async (ctx, input) => {
- *       const pedido = await ctx.step("consultar", () => db.pedido(input.id));   // runs once, result saved
+ *       const order = await ctx.step("look-up", () => db.order(input.id));   // runs once, result saved
  *       await ctx.sleep("esperar", "3d");                                         // the process may stop meanwhile
- *       const r = await ctx.agent("redactar", "soporte", `Escribe al cliente de ${pedido.id}`);
+ *       const r = await ctx.agent("draft", "support", `Write to the customer of ${order.id}`);
  *       const ok = await ctx.waitForSignal("confirmacion", { timeout: "2d" });    // kipora.signal(runId, "confirmacion", data)
- *       return { enviado: r.status === "completed", ok };
+ *       return { sent: r.status === "completed", ok };
  *     },
  *   });
  *

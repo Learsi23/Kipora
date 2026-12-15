@@ -1,9 +1,9 @@
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Shared.Persistence;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
-namespace Tiendaza.Api.Shared.MultiTenancy;
+namespace Homely.Api.Shared.MultiTenancy;
 
 /// <summary>
 /// Tenant lookups happen on every request, so they are cached briefly. The window is

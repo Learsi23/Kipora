@@ -1,11 +1,11 @@
-using Tiendaza.Api.Shared.Extensions;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence.Providers;
+using Homely.Api.Shared.Extensions;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence.Providers;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
-namespace Tiendaza.Api.Shared.Persistence;
+namespace Homely.Api.Shared.Persistence;
 
 /// <summary>
 /// Used only by <c>dotnet ef</c>. It reads exactly the same configuration the application

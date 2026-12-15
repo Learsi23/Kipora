@@ -7,7 +7,7 @@ import { money, when } from "@/lib/format";
 import { Notice, StatusBadge } from "@/components/ui";
 import type { OrderView } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Mi cuenta" };
+export const metadata: Metadata = { title: "My account" };
 
 export default async function AccountPage() {
   const user = await getVerifiedUser();
@@ -19,14 +19,14 @@ export default async function AccountPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Hola, {user.firstName}</h1>
+        <h1 className="text-2xl font-bold">Hi, {user.firstName}</h1>
         <p className="text-stone-500">{user.email}</p>
       </div>
       <section>
-        <h2 className="mb-3 text-xl font-semibold">Tus pedidos</h2>
+        <h2 className="mb-3 text-xl font-semibold">Your orders</h2>
         {!orders.ok && <Notice kind="error">{orders.message}</Notice>}
         {orders.ok && orders.data.length === 0 && (
-          <Notice>Todavía no has comprado nada. <Link href="/products" className="underline">Ver el catálogo</Link></Notice>
+          <Notice>You have not bought anything yet. <Link href="/products" className="underline">See the catalogue</Link></Notice>
         )}
         {orders.ok && orders.data.length > 0 && (
           <ul className="card divide-y divide-stone-100">
@@ -34,7 +34,7 @@ export default async function AccountPage() {
               <li key={o.number}>
                 <details className="group p-4">
                   <summary className="flex cursor-pointer flex-wrap items-center gap-3">
-                    <span className="font-medium">Pedido {o.number}</span>
+                    <span className="font-medium">Order {o.number}</span>
                     <StatusBadge status={o.status} />
                     <span className="text-sm text-stone-500">{when(o.createdAt)}</span>
                     <span className="ml-auto font-semibold">{money(o.total)}</span>

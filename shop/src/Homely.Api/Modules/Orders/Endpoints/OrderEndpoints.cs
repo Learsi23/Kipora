@@ -2,16 +2,16 @@ using System.Text.RegularExpressions;
 
 using Microsoft.EntityFrameworkCore;
 
-using Tiendaza.Api.Modules.Orders.Services;
-using Tiendaza.Api.Shared.Errors;
-using Tiendaza.Api.Shared.Pagination;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.RateLimiting;
-using Tiendaza.Api.Shared.Results;
-using Tiendaza.Api.Shared.Security;
-using Tiendaza.Api.Shared.Validation;
+using Homely.Api.Modules.Orders.Services;
+using Homely.Api.Shared.Errors;
+using Homely.Api.Shared.Pagination;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.RateLimiting;
+using Homely.Api.Shared.Results;
+using Homely.Api.Shared.Security;
+using Homely.Api.Shared.Validation;
 
-namespace Tiendaza.Api.Modules.Orders.Endpoints;
+namespace Homely.Api.Modules.Orders.Endpoints;
 
 public static partial class OrderEndpoints
 {

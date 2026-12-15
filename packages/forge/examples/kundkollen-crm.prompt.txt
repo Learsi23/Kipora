@@ -1,11 +1,11 @@
-Quiero un CRM para una empresa sueca que vende a otras empresas. Lo usan los vendedores y un administrador.
+I want a CRM for a Swedish company that sells to other companies. It is used by the sales people and one administrator.
 
-Guardamos empresas clientes: el nombre, el número de organización, el número de IVA, la dirección, el código postal, la ciudad, la web y el número de cliente que tienen en Fortnox.
+We keep customer companies: the name, the organisation number, the VAT number, the address, the postcode, the city, the website and the customer number they have in Fortnox.
 
-En cada empresa hay personas de contacto: nombre y apellido, correo, teléfono, su cargo y unas etiquetas. Como son datos personales (RGPD), de cada contacto apuntamos la base legal para guardarlo (interés legítimo, consentimiento o contrato), cuándo dio el consentimiento y de dónde vino, si no quiere recibir marketing, cuándo fue la última vez que hablamos con él y la fecha en que se anonimizó.
+Each company has contact people: first and last name, email, phone, their job title and some tags. As this is personal data (GDPR), for every contact we record the legal basis for keeping it (legitimate interest, consent or contract), when they gave consent and where it came from, whether they opted out of marketing, the last time we spoke to them and the date they were anonymised.
 
-Las oportunidades de venta tienen un título, un valor en coronas suecas, una fase (nueva, contactado, propuesta, negociación, ganada, perdida; empieza en nueva), la fecha prevista de cierre, cuándo se cerró y por qué se perdió. Son de una empresa, pueden tener un contacto, y siempre tienen un vendedor responsable.
+Sales opportunities have a title, a value in Swedish kronor, a stage (new, contacted, proposal, negotiation, won, lost; it starts at new), the expected close date, when it was closed and why it was lost. They belong to a company, may have a contact, and always have a responsible sales person.
 
-Y registramos las actividades: llamadas, correos, reuniones, notas o tareas, con un asunto, unas notas, para cuándo es y cuándo se completó. Una actividad puede ir con una empresa, un contacto o una oportunidad, y siempre sabemos qué usuario la hizo.
+And we log activities: calls, emails, meetings, notes or tasks, with a subject, some notes, when it is due and when it was completed. An activity can go with a company, a contact or an opportunity, and we always know which user did it.
 
-Solo el administrador puede borrar empresas y contactos.
+Only the administrator can delete companies and contacts.

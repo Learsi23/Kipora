@@ -54,7 +54,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       # Price cache: not downloaded again on every update of the container.
-      - kipora-cache:/app/examples/soporte-basico/.kipora
+      - kipora-cache:/app/examples/support/.kipora
     depends_on:
       migrate: { condition: service_completed_successfully }
     # docker stop sends SIGTERM: Kipora gets this long to finish the runs in progress.

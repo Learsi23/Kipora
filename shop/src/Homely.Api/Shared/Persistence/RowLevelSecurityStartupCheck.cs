@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-namespace Tiendaza.Api.Shared.Persistence;
+namespace Homely.Api.Shared.Persistence;
 
 /// <summary>
 /// Refuses to start the API if its database role can bypass Row-Level Security.

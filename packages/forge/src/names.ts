@@ -3,7 +3,7 @@
  * here, in code, so "first name", "First Name" and "firstName" all become FirstName.
  */
 
-/** Lower case without accents: "Teléfono" -> "telefono". */
+/** Lower case without accents: "Café" -> "cafe". */
 export function fold(text: string): string {
   return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }

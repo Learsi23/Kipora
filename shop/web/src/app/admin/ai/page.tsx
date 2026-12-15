@@ -7,12 +7,12 @@ import { ApprovalCard } from "./approval-card";
 import { TeamChat } from "./team-chat";
 import { StaffButtons } from "../inbox/staff-buttons";
 
-export const metadata: Metadata = { title: "Equipo IA" };
+export const metadata: Metadata = { title: "AI team" };
 
 const TOOL_NAMES: Record<string, string> = {
-  refund: "Devolver dinero",
-  cancel_order: "Cancelar un pedido",
-  send_email: "Enviar un correo al cliente",
+  refund: "Refund money",
+  cancel_order: "Cancel an order",
+  send_email: "Send an email to the customer",
 };
 
 export default async function AiPage() {
@@ -21,18 +21,18 @@ export default async function AiPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-2xl font-bold">Equipo IA</h1>
-        <p className="text-stone-500">Los agentes de Kipora piden permiso aquí antes de mover dinero o escribir a un cliente.</p>
+        <h1 className="text-2xl font-bold">AI team</h1>
+        <p className="text-stone-500">Kipora's agents ask for permission here before they move money or write to a customer.</p>
       </div>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Esperando tu aprobación</h2>
+        <h2 className="text-lg font-semibold">Waiting for your approval</h2>
         {!approvals.ok && (
           <Notice kind="error">
-            {approvals.status === 404 ? "Kipora no está conectado a la API todavía (ejecuta pnpm keys en agents y reinicia la API)." : approvals.message}
+            {approvals.status === 404 ? "Kipora is not connected to the API yet (run pnpm keys in agents and restart the API)." : approvals.message}
           </Notice>
         )}
-        {approvals.ok && approvals.data.length === 0 && <Notice>No hay nada pendiente.</Notice>}
+        {approvals.ok && approvals.data.length === 0 && <Notice>Nothing is pending.</Notice>}
         {approvals.ok &&
           approvals.data.map((a) => (
             <ApprovalCard
@@ -48,15 +48,15 @@ export default async function AiPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Agentes del equipo</h2>
-        <p className="text-sm text-stone-500">Cada uno revisa una cosa y deja sus propuestas en la Bandeja IA. Ninguno cambia la tienda por su cuenta.</p>
+        <h2 className="text-lg font-semibold">Team agents</h2>
+        <p className="text-sm text-stone-500">Each one checks one thing and leaves its proposals in the AI inbox. None of them changes the shop on its own.</p>
         <StaffButtons />
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Habla con el asistente del equipo</h2>
+        <h2 className="text-lg font-semibold">Talk to the team assistant</h2>
         <p className="text-sm text-stone-500">
-          Busca pedidos, responde preguntas de ventas y hace devoluciones pequeñas. Las grandes y las cancelaciones esperan tu aprobación arriba.
+          It finds orders, answers sales questions and makes small refunds. Big ones and cancellations wait for your approval above.
         </p>
         <TeamChat />
       </section>

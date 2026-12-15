@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.MultiTenancy;
+namespace Homely.Api.Shared.MultiTenancy;
 
 /// <summary>
 /// The tenant the current request operates on. Scoped: one value per request.

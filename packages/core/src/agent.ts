@@ -61,7 +61,7 @@ export interface AgentDef {
    */
   agents?: Array<string | SubAgentRef>;
   /**
-   * Handoff (Phase 5): pass the conversation to another agent ("transfer_to_ventas"). That agent gets the
+   * Handoff (Phase 5): pass the conversation to another agent ("transfer_to_sales"). That agent gets the
    * conversation so far, and its answer is the answer of this run. Typical: a receptionist that routes.
    */
   handoffs?: Array<string | SubAgentRef>;

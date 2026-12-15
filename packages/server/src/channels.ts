@@ -63,10 +63,10 @@ export interface Channel {
 export class ChannelAuthError extends Error {}
 
 export const DEFAULT_TEXTS: Required<ChannelTexts> = {
-  waiting: "Tengo que confirmarlo con una persona del equipo. Te escribo en cuanto me respondan.",
-  failed: "Lo siento, ahora no puedo responder. Inténtalo de nuevo en un rato.",
-  limited: "Has enviado muchos mensajes seguidos. Espera un poco, por favor.",
-  notText: "Por ahora solo puedo leer mensajes de texto.",
+  waiting: "I need to check this with someone on the team. I will write to you as soon as they answer.",
+  failed: "Sorry, I cannot answer right now. Please try again in a while.",
+  limited: "You have sent many messages in a row. Please wait a moment.",
+  notText: "For now I can only read text messages.",
 };
 
 type Fetch = typeof fetch;
@@ -292,12 +292,12 @@ export function emailChannel(opts: Common & {
       const from = (/<([^>]+)>/.exec(mail.from)?.[1] ?? mail.from).trim().toLowerCase();
       if (last.size > 10_000) last.delete(last.keys().next().value!);
       last.set(from, { subject: mail.subject, id: mail.id });
-      const text = mail.subject ? `Asunto: ${mail.subject}\n\n${mail.text}` : mail.text;
+      const text = mail.subject ? `Subject: ${mail.subject}\n\n${mail.text}` : mail.text;
       return { response: ok(), messages: [{ id: mail.id, from, conversation: from, text }] };
     },
     async send(conversation, text) {
       const prev = last.get(conversation);
-      const subject = prev?.subject ? (/^re:/i.test(prev.subject) ? prev.subject : `Re: ${prev.subject}`) : "Respuesta a tu mensaje";
+      const subject = prev?.subject ? (/^re:/i.test(prev.subject) ? prev.subject : `Re: ${prev.subject}`) : "Reply to your message";
       await opts.send({ to: conversation, subject, text, ...(prev?.id ? { inReplyTo: prev.id } : {}) });
     },
   };

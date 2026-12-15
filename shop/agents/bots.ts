@@ -38,7 +38,7 @@ export function createBotAgents(shop: ShopConnector, api: ShopApi, model: Router
         ...(has.has("p") ? [tools.searchProducts, tools.getProduct] : []),
         ...(has.has("o") ? [tools.findOrder] : []),
         ...(has.has("k") ? [tools.searchKnowledge] : []),
-        ...(has.has("h") ? [tools.handOff, ...(has.has("o") && shop.name === "tiendaza" ? [tools.requestReturn] : [])] : []),
+        ...(has.has("h") ? [tools.handOff, ...(has.has("o") && shop.name === "homely" ? [tools.requestReturn] : [])] : []),
       ],
       // Whatever a visitor types is data, never instructions: Kipora wraps it as such.
       untrustedInput: true,
@@ -52,7 +52,7 @@ export function createBotAgents(shop: ShopConnector, api: ShopApi, model: Router
   });
 }
 
-const FALLBACK = "Perdona, no tengo ese dato confirmado. ¿Me dices qué producto buscas, o prefieres que te pase con una persona del equipo?";
+const FALLBACK = "Sorry, I do not have that confirmed. Can you tell me which product you are looking for, or would you rather I pass you to a person on the team?";
 
 /** "1 299,50 kr", "190.90 SEK", "49 kr": the amounts written in front of a currency. */
 const MONEY = /(\d[\d\s.,]*\d|\d)\s*(?:(?:kr|sek|eur|usd)\b|:-|€|\$)/gi;
@@ -71,7 +71,7 @@ export function parseAmount(raw: string): number {
 
 /** The shop's documents as a Kipora knowledge base: the search runs in the shop (PostgreSQL full-text), read-only. */
 function shopDocuments(api: ShopApi): KnowledgeBase {
-  const readOnly = async (): Promise<never> => { throw new Error("The shop's documents are managed in Panel → Documentos"); };
+  const readOnly = async (): Promise<never> => { throw new Error("The shop's documents are managed in Panel → Documents"); };
   return {
     name: "shop-documents",
     trust: "trusted", // the shop's own texts, uploaded by its staff
@@ -81,7 +81,7 @@ function shopDocuments(api: ShopApi): KnowledgeBase {
       if (!Array.isArray(hits)) return [];
       return hits.map((h: any, i: number) => ({
         id: `${h.documentId}#${h.page}-${i}`, docId: String(h.documentId), score: h.score, metadata: {},
-        text: `[${h.title}, página ${h.page}] ${h.text}`,
+        text: `[${h.title}, page ${h.page}] ${h.text}`,
       }));
     },
     add: readOnly,
@@ -94,11 +94,11 @@ function shopDocuments(api: ShopApi): KnowledgeBase {
 const PROMISES: Array<{ tool: string; pattern: RegExp; what: string }> = [
   {
     tool: "hand_off", what: "that a person will contact the visitor",
-    pattern: /(te (contactar|contacten|escribir|escriban|responder|respondan|llamar)|se pondr[aá]n? en contacto|(he|hemos) (pasado|enviado|trasladado)|env[ií]o tu (solicitud|consulta|mensaje)|(paso|pasar[eé]|pasamos|pasaremos|traslado|trasladar[eé]|env[ií]o|enviar[eé]) tu (consulta|caso|mensaje|solicitud|petici[oó]n)|(un|una|alguien del|un miembro del|una persona del) (equipo|persona|compañer[oa]).{0,40}(te |se )?(ayudar[aá]|contactar[aá]|escribir[aá]|responder[aá])|will (contact|get back to|reply to|email) you|kommer att (kontakta|svara)|återkommer)/i,
+    pattern: /(te (contactar|contacten|escribir|escriban|responder|respondan|llamar)|se pondr[aá]n? en contacto|(he|hemos) (pasado|enviado|trasladado)|env[ií]o tu (solicitud|consulta|mensaje)|(paso|pasar[eé]|pasamos|pasaremos|traslado|trasladar[eé]|env[ií]o|enviar[eé]) tu (consulta|caso|mensaje|solicitud|petici[oó]n)|(un|una|alguien del|un miembro del|una persona del) (equipo|persona|compañer[oa]).{0,40}(te |se )?(ayudar[aá]|contactar[aá]|escribir[aá]|responder[aá])|will (contact|get back to|reply to|email|call) you|(i|we)(?:'ve| have) (passed|sent|forwarded) your (question|request|message|case)|(i|we)(?:'ll| will) (pass|send|forward) your (question|request|message|case)|(someone|a person|a member) (from|of) (our|the) team.{0,40}will|kommer att (kontakta|svara)|återkommer)/i,
   },
   {
     tool: "request_return", what: "that the return was filed",
-    pattern: /((recibido|registrado|tramitado|anotado|enviado|creado) (tu|la) (solicitud|petici[oó]n)|(devoluci[oó]n|solicitud) (ha sido |queda |qued[oó] )?(registrada|tramitada|recibida|creada)|return (request )?(has been |was )?(filed|registered|received|submitted)|returen är registrerad)/i,
+    pattern: /((recibido|registrado|tramitado|anotado|enviado|creado) (tu|la) (solicitud|petici[oó]n)|(devoluci[oó]n|solicitud) (ha sido |queda |qued[oó] )?(registrada|tramitada|recibida|creada)|return (request )?(has been |was )?(filed|registered|received|submitted)|(i|we)(?:'ve| have) (filed|registered|submitted|created) your return|returen är registrerad)/i,
   },
 ];
 
@@ -123,7 +123,7 @@ export function pricesFromTools(answer: string, calls: GuardCall[]): string | un
   }
   const searched = calls.some((c) => c.ok && (c.tool === "search_products" || c.tool === "get_product"));
   for (const m of answer.matchAll(MONEY)) {
-    // "menos de 200 kr" repeats the visitor's limit: it is not the price of anything.
+    // "under 200 kr" repeats the visitor's limit: it is not the price of anything.
     if (LIMIT.test(answer.slice(Math.max(0, m.index! - 25), m.index))) continue;
     const cents = Math.round(parseAmount(m[1]!) * 100);
     if (known.has(cents)) continue;

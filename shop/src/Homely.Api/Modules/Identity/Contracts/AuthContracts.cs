@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Modules.Identity.Contracts;
+namespace Homely.Api.Modules.Identity.Contracts;
 
 public sealed record LoginRequest(string Email, string Password);
 

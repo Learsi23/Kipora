@@ -2,10 +2,10 @@ using System.ComponentModel.DataAnnotations;
 
 using Microsoft.EntityFrameworkCore;
 
-using Tiendaza.Api.Shared.Domain;
-using Tiendaza.Api.Shared.Results;
+using Homely.Api.Shared.Domain;
+using Homely.Api.Shared.Results;
 
-namespace Tiendaza.Api.Modules.Orders.Domain;
+namespace Homely.Api.Modules.Orders.Domain;
 
 public enum OrderStatus
 {

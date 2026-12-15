@@ -23,7 +23,7 @@ AI agent framework with a **durable, auditable ledger**.
 - **Multi-tenant**: `tenantId` on every run; runs, threads, memories, costs and approvals are kept per tenant. Tenant API keys (`pnpm api:key acme-app --tenant acme`) only see their tenant (other tenants' runs answer 404). Daily quotas (`maxUsdPerDay`, `maxRunsPerDay`; 429 at run start, run fails with code `quota` mid-run) and per-tenant provider keys (`tenants.providers`).
 - **GDPR right to erasure on an append-only ledger**: with `encryptedStore(store, keys, { subjects })`, each person's (`resourceId`) data is encrypted with a key of their own (crypto-shredding). The database only stores an opaque `sub_...` reference; `kipora.eraseSubject()` / `DELETE /subjects/:id` (scope `subjects:erase`) deletes the key and the person's memories and records a signed `subject.erased` audit run. Erased events read as `{ _erased: true }`, the hash chain and signatures still verify (salted, so erased content cannot be brute-forced). Key tables: memory, SQLite, Postgres.
 - **Streaming**: model text arrives as it is written (OpenAI-compatible, Ollama and Anthropic, tool calls and thinking blocks rebuilt exactly); `run(..., { stream })`, `kipora.subscribe(runId)` and `POST /runs/stream` (Server-Sent Events) also deliver every ledger event live.
-- **Web chat widget**: `<script src=".../widget.js" data-key="kpw_..." data-agent="soporte">` on any site. Public widget keys are limited to some agents and origins (CORS), per-visitor rate limits, HMAC-signed threads, text-only output, Shadow DOM.
+- **Web chat widget**: `<script src=".../widget.js" data-key="kpw_..." data-agent="support">` on any site. Public widget keys are limited to some agents and origins (CORS), per-visitor rate limits, HMAC-signed threads, text-only output, Shadow DOM.
 - **Clients**: `@kipora/client` (TypeScript, no dependencies, streaming) and `clients/csharp/KiporaClient.cs` (.NET 8+, single file, `IAsyncEnumerable` streaming).
 - **Production**: `Dockerfile` and `docker-compose.prod.yml` (Postgres + Kipora + Caddy with automatic HTTPS), `/ready` (database probe, 503 while draining), graceful shutdown on SIGTERM, Prometheus `/metrics` (`MetricsCollector`) and OpenTelemetry traces (`otlpTraces`, OTLP/HTTP JSON, GenAI conventions, no content). `observers` / `kipora.observe()` receive every ledger event.
 - **Multi-agent**: `agent({ agents: [...] })` gives a supervisor `ask_<agent>` tools (each call is a linked child run) and `agent({ handoffs: [...] })` gives `transfer_to_<agent>` (the other agent gets the conversation and its answer is the run's answer). Child approvals make the parent wait; taint is inherited; depth is capped.
@@ -37,12 +37,12 @@ AI agent framework with a **durable, auditable ledger**.
 
 ```powershell
 pnpm install
-pnpm test            # 240 tests, no network or API spend (Postgres tests are skipped if the database is not running)
+pnpm test            # 400+ tests, no network or API spend (Postgres tests are skipped if the database is not running)
 pnpm test:live       # real Claude call; needs ANTHROPIC_API_KEY in .env (costs a fraction of a cent)
 pnpm build           # compiles every package to packages/*/dist (tsc -b)
 pnpm demo            # offline demo
 pnpm demo:ollama     # real demo (needs: ollama pull qwen2.5:14b)
-pnpm demo:inyeccion  # offline demo: a review hides an instruction; Kipora stops the email
+pnpm demo:injection  # offline demo: a review hides an instruction; Kipora stops the email
 pnpm demo:workflow   # offline demo: sleep, child agent with approval, signal, encrypted store
 pnpm models          # which provider keys are set (never shown), prices, `cheapest --tools`, `price gemini/gemini-2.5-flash`
 pnpm eval --bench local/qwen2.5:14b,local/llama3.1:8b   # the best model for the support agent
@@ -52,7 +52,7 @@ pnpm enc:key k1      # creates an encryption key for KIPORA_ENCRYPTION_KEYS (sho
 pnpm api:key admin   # creates an API key (shown once); paste the entry into KIPORA_API_KEYS in .env
 pnpm api:key acme-app --tenant acme   # a key that only sees tenant "acme"
 pnpm api:key dpo subjects:erase       # a key that may erase a person's data (GDPR)
-pnpm api:key web --widget --agent soporte --origin https://your-site.com   # public key for the web chat widget
+pnpm api:key web --widget --agent support --origin https://your-site.com   # public key for the web chat widget
 pnpm api:key prometheus metrics:read  # a key for GET /metrics
 pnpm api             # example support API with email approval on http://127.0.0.1:4320
 ```
@@ -65,8 +65,15 @@ Real example: an online shop with its own API and database, and Kipora doing the
 - a durable follow-up workflow: after delivery it waits, asks for a rating by email, waits for the click and opens an incident if the rating is bad.
 
 ```powershell
-pnpm tienda                      # shop on http://localhost:3100 (team: /admin), Kipora panel on http://localhost:4320/panel
-pnpm tienda:examen --repeat 3    # 21 real requests across the 4 assistants, checked automatically
+pnpm mini-shop                   # shop on http://localhost:3100 (team: /admin), Kipora panel on http://localhost:4320/panel
+pnpm mini-shop:exam --repeat 3   # 21 real requests across the 4 assistants, checked automatically
+```
+
+An agent described as data (a JSON spec: facts, documents, requests, handoffs and guard rules), tried in the terminal:
+
+```powershell
+pnpm spec:chat                   # talk to examples/specs/smile-clinic.json (needs a model in KIPORA_MODELS, default Ollama)
+pnpm spec:exam                   # its exam: real conversations checked by code
 ```
 
 Production on one server (Postgres + Kipora + Caddy with HTTPS; set `KIPORA_DOMAIN` and the secrets in `.env`):
@@ -98,21 +105,12 @@ cd packages/core; pnpm pack     # kipora-core-0.1.0.tgz, runs on plain Node
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request: Postgres 17 service,
 app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Postgres tests cannot be silently skipped).
 
-## Documentation (Spanish)
+## Documentation
 
-- [docs/Kipora_Fase1_Guia_Construccion.pdf](docs/Kipora_Fase1_Guia_Construccion.pdf): how it was built, step by step.
-- [docs/Kipora_Fase2_Parte1_Guia_Construccion.pdf](docs/Kipora_Fase2_Parte1_Guia_Construccion.pdf): Phase 2, part 1: human approval, notifications and the HTTP API.
-- [docs/Kipora_Fase2_Parte2_Guia_Construccion.pdf](docs/Kipora_Fase2_Parte2_Guia_Construccion.pdf): Phase 2, part 2: untrusted data (prompt injection) and anti-SSRF.
-- [docs/Kipora_Fase2_Parte3_Guia_Construccion.pdf](docs/Kipora_Fase2_Parte3_Guia_Construccion.pdf): Phase 2, part 3: durable workflows, encryption at rest and the cost panel.
-- [docs/Kipora_Fase3_Parte1_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte1_Guia_Construccion.pdf): Phase 3, part 1: conversation threads, knowledge bases (RAG) and long-term memory.
-- [docs/Kipora_Fase3_Parte2_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte2_Guia_Construccion.pdf): Phase 3, part 2: evals (scorers, LLM judge, variants, comparison and gates).
-- [docs/Kipora_Fase3_Parte3_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte3_Guia_Construccion.pdf): Phase 3, part 3: every popular cloud provider, prices that update themselves, cheapest and best model.
-- [docs/Kipora_Fase3_Parte4_Guia_Construccion.pdf](docs/Kipora_Fase3_Parte4_Guia_Construccion.pdf): Phase 3, parts 4 and 5: time travel and forks, MCP, code sandbox, ledger signing and the run inspector.
-- [docs/Kipora_Fase4_Guia.pdf](docs/Kipora_Fase4_Guia.pdf): Phase 4 manual: tenants, quotas, per-tenant keys and GDPR erasure (installation, usage, operations, troubleshooting).
-- [docs/Kipora_Fase5_Guia.pdf](docs/Kipora_Fase5_Guia.pdf): Phase 5 manual: streaming chat, widget, clients, Docker and HTTPS, metrics and traces, multi-agent and channels.
-- [docs/Kipora_Proyecto_Piloto.pdf](docs/Kipora_Proyecto_Piloto.pdf): pilot plan: deploy Kipora in a real project and test everything.
-- [docs/Kipora_Guia_de_Uso.pdf](docs/Kipora_Guia_de_Uso.pdf): what it is for, how and where to use it.
-- Rebuild the PDFs: `pnpm guides` (needs Python with `reportlab`).
+- [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md): from an empty folder to Studio, a generated API and an agent that works with it.
+- `examples/support`: the smallest complete agent (offline demos, workflow, RAG, evals, HTTP API).
+- `examples/mini-shop`: a whole small shop with four assistants, a durable workflow and an exam.
+- `examples/specs`: an agent described as data (JSON spec).
 
 ## Packages
 
@@ -125,8 +123,16 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 | `@kipora/core` | `Kipora`, `agent()`, `tool()`, approvals (`decide`, `pendingApprovals`), notifiers, tainting, `safeFetch`, `webFetchTool`, `workflow()` and scheduler, `knowledgeBase()`, `searchTool`, `rememberTool`, evals (`runEval`, scorers, `judge`, `gate`), time travel (`timeline`, `fork`), MCP client (`mcpTools`), code sandbox (`codeTool`, `runCode`), tenants (`QuotaError`, `subjectSpace`) and `eraseSubject`, streaming (`subscribe`, `StreamChunk`), sub-agents and handoffs, `MetricsCollector`, `otlpTraces` |
 | `@kipora/server` | Authenticated HTTP API (Hono): runs, workflows, signals, approvals, costs, timeline, fork, export, web panel with run inspector; `pnpm api:key`; tenant keys (`--tenant`) and `DELETE /subjects/:id`; `POST /runs/stream`, chat widget (`/widget.js`), `/ready`, `/metrics`, rate limits, graceful shutdown; channels (Telegram, WhatsApp, Slack, email) |
 | `@kipora/client` | TypeScript client for the HTTP API (Node, browsers, Deno, Bun), with streaming |
+| `@kipora/spec` | Agent specs as data: a JSON description of an agent (facts, knowledge, requests, handoffs, guard rules) compiled into a safe agent; the creator assistant that writes a spec from a business owner's words |
+| `kipora` (Studio) | `npx kipora`: a server with Studio, a panel where anyone can create, try and publish spec agents, an inbox for what they collect, and signed webhooks |
+| `@kipora/forge` | Kipora Forge (experimental): describe an API as a schema, check it in code and generate it from your own templates (needs a boilerplate folder of your own) |
 | `clients/csharp` | `KiporaClient.cs`: single-file .NET 8+ client, with streaming |
 
 ## Conventions
 
-Code, comments, commits and branch names in **English**. User guides and business examples in **Spanish**.
+Everything in this repository is in **English**: code, comments, examples, tests, commits and branch names.
+The only Spanish words are language-support data (for example the guard rules and the creator also understand Spanish-speaking business owners).
+
+## License
+
+[MIT](LICENSE)

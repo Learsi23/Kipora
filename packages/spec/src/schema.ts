@@ -10,7 +10,7 @@ import { z } from "zod";
 
 export const SPEC_VERSION = 1;
 
-/** Ids: lowercase letters, digits and "-", 2 to 40 characters ("recepcion", "precios-2025"). */
+/** Ids: lowercase letters, digits and "-", 2 to 40 characters ("reception", "prices-2025"). */
 const ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const id = z.string().regex(ID, "use 2-40 lowercase letters, digits or '-', starting with a letter or digit");
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -42,7 +42,7 @@ export const collectBlock = z.object({
   type: z.literal("collect"),
   id,
   title: text(80),
-  /** What it is for, in the owner's words ("Pedir cita: el equipo llama para confirmar"). */
+  /** What it is for, in the owner's words ("Book an appointment: the team calls to confirm"). */
   purpose: text(300),
   fields: z.array(z.object({
     name: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "use lowercase letters, digits or '_', starting with a letter"),
@@ -57,7 +57,7 @@ export const handoffBlock = z.object({
   type: z.literal("handoff"),
   id,
   title: text(80),
-  /** When to do it, in the owner's words ("Quejas, urgencias o si el cliente pide hablar con alguien"). */
+  /** When to do it, in the owner's words ("Complaints, emergencies or when the customer asks to speak to someone"). */
   when: text(300),
 });
 
@@ -84,7 +84,7 @@ export const agentSpec = z.object({
   name: text(80),
   description: z.string().trim().max(500).optional(),
   /** The language of the business; the agent still answers in the customer's language. */
-  language: z.enum(["es", "en"]).default("es"),
+  language: z.enum(["es", "en"]).default("en"),
   tone: z.string().trim().max(200).optional(),
   /** The owner's own instructions: what the agent is for and how it behaves. */
   instructions: text(4000),

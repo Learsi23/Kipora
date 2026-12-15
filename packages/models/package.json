@@ -2,6 +2,7 @@
   "name": "@kipora/models",
   "version": "0.1.0",
   "description": "Model providers and router for Kipora (Ollama, OpenAI, Gemini, Anthropic...)",
+  "license": "MIT",
   "keywords": [
     "ai",
     "agents",

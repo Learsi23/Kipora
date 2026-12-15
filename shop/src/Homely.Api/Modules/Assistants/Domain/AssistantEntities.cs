@@ -2,9 +2,9 @@ using System.ComponentModel.DataAnnotations;
 
 using NpgsqlTypes;
 
-using Tiendaza.Api.Shared.Domain;
+using Homely.Api.Shared.Domain;
 
-namespace Tiendaza.Api.Modules.Assistants.Domain;
+namespace Homely.Api.Modules.Assistants.Domain;
 
 /// <summary>How the chat button looks on the page.</summary>
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<BotShape>))]
@@ -27,7 +27,7 @@ public enum BotShape
 /// </summary>
 public sealed class Bot : AuditableEntity
 {
-    /// <summary>In the embed code: data-bot="tienda".</summary>
+    /// <summary>In the embed code: data-bot="shop".</summary>
     [MaxLength(60)]
     public required string Slug { get; set; }
 
@@ -45,7 +45,7 @@ public sealed class Bot : AuditableEntity
     public string Position { get; set; } = "right";
 
     [MaxLength(300)]
-    public string Greeting { get; set; } = "¡Hola! ¿En qué te ayudo?";
+    public string Greeting { get; set; } = "Hi! How can I help?";
 
     /// <summary>The owner's words: tone, what to recommend, what to avoid. Given to the agent as the run's context.</summary>
     [MaxLength(4000)]

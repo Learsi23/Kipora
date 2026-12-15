@@ -20,33 +20,33 @@ export default async function AdminHome() {
 
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-bold">Resumen</h1>
+      <h1 className="text-2xl font-bold">Overview</h1>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Ventas hoy" value={money(d.revenueToday)} hint={`${d.ordersToday} pedidos`} />
-        <Tile label="Últimos 7 días" value={money(d.revenue7Days)} />
-        <Tile label="Últimos 30 días" value={money(d.revenue30Days)} hint={`Devuelto: ${money(d.refunded30Days)}`} />
-        <Tile label="Valoración media (30 días)" value={d.averageRating30Days ? `${d.averageRating30Days.toFixed(1)} / 5` : "—"} />
+        <Tile label="Sales today" value={money(d.revenueToday)} hint={`${d.ordersToday} orders`} />
+        <Tile label="Last 7 days" value={money(d.revenue7Days)} />
+        <Tile label="Last 30 days" value={money(d.revenue30Days)} hint={`Refunded: ${money(d.refunded30Days)}`} />
+        <Tile label="Average rating (30 days)" value={d.averageRating30Days ? `${d.averageRating30Days.toFixed(1)} / 5` : "—"} />
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <ActionTile href="/admin/orders?status=Paid" label="Pendientes de enviar" value={d.awaitingShipment} />
-        <ActionTile href="/admin/orders?status=Pending" label="Esperando el pago" value={d.pendingPayment} />
-        <ActionTile href="/products" label="Productos con poco stock" value={d.lowStockProducts} />
+        <ActionTile href="/admin/orders?status=Paid" label="Waiting to ship" value={d.awaitingShipment} />
+        <ActionTile href="/admin/orders?status=Pending" label="Waiting for payment" value={d.pendingPayment} />
+        <ActionTile href="/products" label="Products low on stock" value={d.lowStockProducts} />
       </div>
 
       <section className="card p-5">
-        <h2 className="font-semibold">Ventas por categoría · últimos 30 días</h2>
-        <p className="text-sm text-stone-500">Valor de los productos vendidos (sin envío, antes de devoluciones).</p>
+        <h2 className="font-semibold">Sales by category · last 30 days</h2>
+        <p className="text-sm text-stone-500">Value of the products sold (without shipping, before refunds).</p>
         {!byCategory.ok && <div className="mt-4"><Notice kind="error">{byCategory.message}</Notice></div>}
         {byCategory.ok && (
           <table className="mt-4 w-full text-sm">
             <thead>
               <tr className="text-left text-stone-500">
-                <th className="pb-2 font-medium">Categoría</th>
-                <th className="w-1/2 pb-2 font-medium"><span className="sr-only">Proporción</span></th>
-                <th className="pb-2 text-right font-medium">Pedidos</th>
-                <th className="pb-2 text-right font-medium">Ventas</th>
+                <th className="pb-2 font-medium">Category</th>
+                <th className="w-1/2 pb-2 font-medium"><span className="sr-only">Share</span></th>
+                <th className="pb-2 text-right font-medium">Orders</th>
+                <th className="pb-2 text-right font-medium">Sales</th>
               </tr>
             </thead>
             <tbody>

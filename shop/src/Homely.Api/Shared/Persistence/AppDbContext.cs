@@ -1,18 +1,18 @@
-using Tiendaza.Api.Modules.Catalog.Domain;
-using Tiendaza.Api.Modules.Identity.Domain;
-using Tiendaza.Api.Modules.Orders.Domain;
-using Tiendaza.Api.Modules.Payments.Domain;
-using Tiendaza.Api.Shared.Auditing;
-using Tiendaza.Api.Shared.Domain;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence.Providers;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Modules.Catalog.Domain;
+using Homely.Api.Modules.Identity.Domain;
+using Homely.Api.Modules.Orders.Domain;
+using Homely.Api.Modules.Payments.Domain;
+using Homely.Api.Shared.Auditing;
+using Homely.Api.Shared.Domain;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence.Providers;
+using Homely.Api.Shared.Security;
 
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
-namespace Tiendaza.Api.Shared.Persistence;
+namespace Homely.Api.Shared.Persistence;
 
 /// <summary>
 /// One context for the whole monolith. Modules stay separated by folder, configuration

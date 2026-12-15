@@ -46,7 +46,7 @@ describe("safeFetch against a local server (allowed with allowAddresses)", () =>
 
   beforeAll(async () => {
     server = http.createServer((req, res) => {
-      if (req.url === "/ok") return res.end("<html><script>x()</script><p>Hola &amp; adiós</p></html>");
+      if (req.url === "/ok") return res.end("<html><script>x()</script><p>Hello &amp; goodbye</p></html>");
       if (req.url === "/to-metadata") return res.writeHead(302, { location: "http://169.254.169.254/" }).end();
       if (req.url === "/to-ok") return res.writeHead(301, { location: "/ok" }).end();
       if (req.url === "/loop") return res.writeHead(302, { location: "/loop" }).end();
@@ -62,7 +62,7 @@ describe("safeFetch against a local server (allowed with allowAddresses)", () =>
   it("reads the page and follows a safe redirect", async () => {
     const res = await safeFetch(`${base}/to-ok`, opts);
     expect(res).toMatchObject({ status: 200, url: `${base}/ok`, truncated: false });
-    expect(htmlToText(res.body)).toBe("Hola & adiós");
+    expect(htmlToText(res.body)).toBe("Hello & goodbye");
   });
 
   it("checks every redirect hop", async () => {
@@ -81,7 +81,7 @@ describe("safeFetch against a local server (allowed with allowAddresses)", () =>
     const t = webFetchTool(opts);
     expect(t).toMatchObject({ name: "fetch_url", effect: "read", trust: "untrusted" });
     const ctx = { runId: "r", stepKey: "s", idempotencyKey: "k" };
-    expect(await t.run({ url: `${base}/ok` }, ctx)).toMatch(/^HTTP 200 .*\n\nHola & adiós$/);
+    expect(await t.run({ url: `${base}/ok` }, ctx)).toMatch(/^HTTP 200 .*\n\nHello & goodbye$/);
     expect(await t.run({ url: "http://169.254.169.254/" }, ctx)).toMatch(/^Not allowed: /);
   });
 });

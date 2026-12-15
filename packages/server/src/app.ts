@@ -398,8 +398,8 @@ export function createApi(opts: ApiOptions): Hono<Env> {
     (r) => ({
       thread: thread.token, status: r.status,
       text: r.status === "completed" && typeof r.output === "string" ? r.output
-        : r.status === "paused" ? "Una persona del equipo revisará tu petición y te responderá."
-        : "Ahora mismo no puedo responder. Inténtalo de nuevo en unos minutos.",
+        : r.status === "paused" ? "Someone on the team will review your request and get back to you."
+        : "I cannot answer right now. Please try again in a few minutes.",
     }), opts.onError);
   });
 

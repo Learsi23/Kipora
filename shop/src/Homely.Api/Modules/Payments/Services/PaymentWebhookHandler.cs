@@ -7,12 +7,12 @@ using Microsoft.EntityFrameworkCore;
 
 using Npgsql;
 
-using Tiendaza.Api.Modules.Payments.Domain;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.Results;
+using Homely.Api.Modules.Payments.Domain;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.Results;
 
-namespace Tiendaza.Api.Modules.Payments.Services;
+namespace Homely.Api.Modules.Payments.Services;
 
 public sealed record WebhookEvent(string Id, string Type, WebhookData Data);
 

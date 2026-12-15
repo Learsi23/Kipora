@@ -20,13 +20,13 @@ if (existsSync("kipora-keys.json") && !process.argv.includes("--new")) {
 const panel = generateApiKey("panel");
 // The .NET API: only the agent and workflow it starts, and it may decide approvals.
 const staff = ["briefing", "restock", "content", "reviews", "risk", "catalog"];
-const api = generateApiKey("tiendaza-api", ["runs:read", "runs:write", "approvals:decide"], { agents: ["backoffice", "order-follow-up", ...staff, ...botAgentNames()] });
+const api = generateApiKey("homely-api", ["runs:read", "runs:write", "approvals:decide"], { agents: ["backoffice", "order-follow-up", ...staff, ...botAgentNames()] });
 // The website's server: only the customer bots, and it may give each run the bot's instructions (runs:context).
-const web = generateApiKey("tiendaza-web", ["runs:write", "runs:context"], { agents: ["support", ...botAgentNames()] });
+const web = generateApiKey("homely-web", ["runs:write", "runs:context"], { agents: ["support", ...botAgentNames()] });
 
 writeFileSync("kipora-keys.json", JSON.stringify({ panel: panel.key, entries: [panel.entry, api.entry, web.entry] }, null, 2));
 
-execFileSync("dotnet", ["user-secrets", "set", "Kipora:ApiKey", api.key, "--project", "../src/Tiendaza.Api"], { stdio: "ignore" });
+execFileSync("dotnet", ["user-secrets", "set", "Kipora:ApiKey", api.key, "--project", "../src/Homely.Api"], { stdio: "ignore" });
 
 mkdirSync("../web", { recursive: true }); // in case the website does not exist yet
 const envFile = "../web/.env.local";

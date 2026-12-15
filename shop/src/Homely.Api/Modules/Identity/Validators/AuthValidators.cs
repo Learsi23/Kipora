@@ -1,8 +1,8 @@
 using FluentValidation;
 
-using Tiendaza.Api.Modules.Identity.Contracts;
+using Homely.Api.Modules.Identity.Contracts;
 
-namespace Tiendaza.Api.Modules.Identity.Validators;
+namespace Homely.Api.Modules.Identity.Validators;
 
 
 public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>

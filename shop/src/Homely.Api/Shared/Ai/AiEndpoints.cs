@@ -1,9 +1,9 @@
-using Tiendaza.Api.Shared.Errors;
-using Tiendaza.Api.Shared.RateLimiting;
-using Tiendaza.Api.Shared.Results;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Shared.Errors;
+using Homely.Api.Shared.RateLimiting;
+using Homely.Api.Shared.Results;
+using Homely.Api.Shared.Security;
 
-namespace Tiendaza.Api.Shared.Ai;
+namespace Homely.Api.Shared.Ai;
 
 public sealed record DecisionRequest(string RunId, string StepKey, bool Approved, string? Note);
 

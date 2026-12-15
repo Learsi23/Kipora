@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Domain;
+namespace Homely.Api.Shared.Domain;
 
 /// <summary>
 /// Rows are filtered out of every query by a global query filter once

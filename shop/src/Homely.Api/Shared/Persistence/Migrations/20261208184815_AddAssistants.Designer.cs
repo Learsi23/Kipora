@@ -6,11 +6,11 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using NpgsqlTypes;
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Shared.Persistence;
 
 #nullable disable
 
-namespace Tiendaza.Api.Shared.Persistence.Migrations
+namespace Homely.Api.Shared.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
     [Migration("20261208184815_AddAssistants")]
@@ -190,7 +190,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("user_tokens", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Assistants.Domain.AiTask", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Assistants.Domain.AiTask", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -307,7 +307,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("ai_tasks", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Assistants.Domain.Bot", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Assistants.Domain.Bot", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -441,7 +441,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Assistants.Domain.KnowledgeChunk", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Assistants.Domain.KnowledgeChunk", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -503,7 +503,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("knowledge_chunks", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Assistants.Domain.KnowledgeDocument", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Assistants.Domain.KnowledgeDocument", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -574,7 +574,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("knowledge_documents", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Catalog.Domain.Brand", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Catalog.Domain.Brand", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -638,7 +638,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("brands", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Catalog.Domain.Category", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Catalog.Domain.Category", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -702,7 +702,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("categories", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Catalog.Domain.Product", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Catalog.Domain.Product", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -833,7 +833,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Identity.Domain.ApplicationRole", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Identity.Domain.ApplicationRole", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -880,7 +880,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("roles", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Identity.Domain.ApplicationUser", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Identity.Domain.ApplicationUser", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1038,7 +1038,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("users", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Identity.Domain.RefreshToken", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Identity.Domain.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1116,7 +1116,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("refresh_tokens", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Orders.Domain.CustomerEmail", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Orders.Domain.CustomerEmail", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1188,7 +1188,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("customer_emails", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Orders.Domain.Order", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Orders.Domain.Order", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1361,7 +1361,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Orders.Domain.OrderLine", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Orders.Domain.OrderLine", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1427,7 +1427,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Orders.Domain.Refund", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Orders.Domain.Refund", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1502,7 +1502,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("refunds", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Orders.Domain.Review", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Orders.Domain.Review", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1569,7 +1569,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Payments.Domain.Payment", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Payments.Domain.Payment", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1650,7 +1650,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("payments", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Payments.Domain.ProcessedWebhook", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Payments.Domain.ProcessedWebhook", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1683,7 +1683,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("processed_webhooks", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Shared.Auditing.AuditEvent", b =>
+            modelBuilder.Entity("Homely.Api.Shared.Auditing.AuditEvent", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1738,7 +1738,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("audit_events", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Shared.MultiTenancy.Tenant", b =>
+            modelBuilder.Entity("Homely.Api.Shared.MultiTenancy.Tenant", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1793,7 +1793,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("tenants", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Shared.MultiTenancy.TenantSettings", b =>
+            modelBuilder.Entity("Homely.Api.Shared.MultiTenancy.TenantSettings", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1882,7 +1882,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.ToTable("tenant_settings", (string)null);
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Shared.Security.ApiKey", b =>
+            modelBuilder.Entity("Homely.Api.Shared.Security.ApiKey", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1971,7 +1971,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Identity.Domain.ApplicationRole", null)
+                    b.HasOne("Homely.Api.Modules.Identity.Domain.ApplicationRole", null)
                         .WithMany()
                         .HasForeignKey("RoleId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1981,7 +1981,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Identity.Domain.ApplicationUser", null)
+                    b.HasOne("Homely.Api.Modules.Identity.Domain.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1991,7 +1991,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Identity.Domain.ApplicationUser", null)
+                    b.HasOne("Homely.Api.Modules.Identity.Domain.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2001,14 +2001,14 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Identity.Domain.ApplicationRole", null)
+                    b.HasOne("Homely.Api.Modules.Identity.Domain.ApplicationRole", null)
                         .WithMany()
                         .HasForeignKey("RoleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_user_roles_roles_role_id");
 
-                    b.HasOne("Tiendaza.Api.Modules.Identity.Domain.ApplicationUser", null)
+                    b.HasOne("Homely.Api.Modules.Identity.Domain.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2018,7 +2018,7 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Identity.Domain.ApplicationUser", null)
+                    b.HasOne("Homely.Api.Modules.Identity.Domain.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2026,9 +2026,9 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         .HasConstraintName("fk_user_tokens_users_user_id");
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Assistants.Domain.KnowledgeChunk", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Assistants.Domain.KnowledgeChunk", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Assistants.Domain.KnowledgeDocument", null)
+                    b.HasOne("Homely.Api.Modules.Assistants.Domain.KnowledgeDocument", null)
                         .WithMany()
                         .HasForeignKey("DocumentId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2036,16 +2036,16 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         .HasConstraintName("fk_knowledge_chunks_knowledge_documents_document_id");
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Catalog.Domain.Product", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Catalog.Domain.Product", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Catalog.Domain.Brand", "Brand")
+                    b.HasOne("Homely.Api.Modules.Catalog.Domain.Brand", "Brand")
                         .WithMany()
                         .HasForeignKey("BrandId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_products_brands_brand_id");
 
-                    b.HasOne("Tiendaza.Api.Modules.Catalog.Domain.Category", "Category")
+                    b.HasOne("Homely.Api.Modules.Catalog.Domain.Category", "Category")
                         .WithMany()
                         .HasForeignKey("CategoryId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2057,9 +2057,9 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.Navigation("Category");
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Identity.Domain.RefreshToken", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Identity.Domain.RefreshToken", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Identity.Domain.ApplicationUser", "User")
+                    b.HasOne("Homely.Api.Modules.Identity.Domain.ApplicationUser", "User")
                         .WithMany("RefreshTokens")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2069,9 +2069,9 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Orders.Domain.CustomerEmail", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Orders.Domain.CustomerEmail", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Orders.Domain.Order", null)
+                    b.HasOne("Homely.Api.Modules.Orders.Domain.Order", null)
                         .WithMany()
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2079,9 +2079,9 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         .HasConstraintName("fk_customer_emails_orders_order_id");
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Orders.Domain.OrderLine", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Orders.Domain.OrderLine", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Orders.Domain.Order", null)
+                    b.HasOne("Homely.Api.Modules.Orders.Domain.Order", null)
                         .WithMany("Lines")
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2089,9 +2089,9 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         .HasConstraintName("fk_order_lines_orders_order_id");
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Orders.Domain.Refund", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Orders.Domain.Refund", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Orders.Domain.Order", null)
+                    b.HasOne("Homely.Api.Modules.Orders.Domain.Order", null)
                         .WithMany()
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2099,9 +2099,9 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         .HasConstraintName("fk_refunds_orders_order_id");
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Orders.Domain.Review", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Orders.Domain.Review", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Orders.Domain.Order", null)
+                    b.HasOne("Homely.Api.Modules.Orders.Domain.Order", null)
                         .WithMany()
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2109,9 +2109,9 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         .HasConstraintName("fk_reviews_orders_order_id");
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Payments.Domain.Payment", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Payments.Domain.Payment", b =>
                 {
-                    b.HasOne("Tiendaza.Api.Modules.Orders.Domain.Order", null)
+                    b.HasOne("Homely.Api.Modules.Orders.Domain.Order", null)
                         .WithMany()
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2119,12 +2119,12 @@ namespace Tiendaza.Api.Shared.Persistence.Migrations
                         .HasConstraintName("fk_payments_orders_order_id");
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Identity.Domain.ApplicationUser", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Identity.Domain.ApplicationUser", b =>
                 {
                     b.Navigation("RefreshTokens");
                 });
 
-            modelBuilder.Entity("Tiendaza.Api.Modules.Orders.Domain.Order", b =>
+            modelBuilder.Entity("Homely.Api.Modules.Orders.Domain.Order", b =>
                 {
                     b.Navigation("Lines");
                 });

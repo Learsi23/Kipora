@@ -1,7 +1,7 @@
 /**
  * The chat widget that any web page can embed (GET /widget.js):
  *
- *   <script src="https://kipora.example.com/widget.js" data-key="kpw_..." data-agent="soporte" defer></script>
+ *   <script src="https://kipora.example.com/widget.js" data-key="kpw_..." data-agent="support" defer></script>
  *
  * Optional: data-title, data-welcome, data-color (#rrggbb), data-position ("left" | "right").
  * It draws a chat bubble inside a Shadow DOM (the page's CSS cannot break it, and it cannot break the page),
@@ -54,27 +54,27 @@ export const WIDGET_JS = String.raw`(() => {
   panel.setAttribute("aria-label", d.title || "Chat");
   const head = el("div", "head");
   const close = el("button", "", "×");
-  close.setAttribute("aria-label", "Cerrar");
-  head.append(el("b", "", d.title || "Asistente"), close);
+  close.setAttribute("aria-label", "Close");
+  head.append(el("b", "", d.title || "Assistant"), close);
   const msgs = el("div", "msgs");
   msgs.setAttribute("aria-live", "polite");
   const typing = el("div", "typing");
   const form = el("form");
   const input = el("textarea");
-  input.placeholder = "Escribe tu mensaje…";
+  input.placeholder = "Write your message…";
   input.maxLength = 2000;
-  input.setAttribute("aria-label", "Mensaje");
-  const send = el("button", "", "Enviar");
+  input.setAttribute("aria-label", "Message");
+  const send = el("button", "", "Send");
   send.type = "submit";
   form.append(input, send);
   panel.append(head, msgs, typing, form);
   const bubble = el("button", "bubble", "💬");
-  bubble.setAttribute("aria-label", "Abrir chat");
+  bubble.setAttribute("aria-label", "Open chat");
   root.append(panel, bubble);
 
   const add = (cls, text) => { const m = el("div", "m " + cls, text); msgs.append(m); msgs.scrollTop = msgs.scrollHeight; return m; };
   if (d.welcome) add("a", d.welcome);
-  const toggle = (open) => { panel.hidden = !open; bubble.setAttribute("aria-label", open ? "Cerrar chat" : "Abrir chat"); if (open) input.focus(); };
+  const toggle = (open) => { panel.hidden = !open; bubble.setAttribute("aria-label", open ? "Close chat" : "Open chat"); if (open) input.focus(); };
   bubble.onclick = () => toggle(panel.hidden);
   close.onclick = () => toggle(false);
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
@@ -108,7 +108,7 @@ export const WIDGET_JS = String.raw`(() => {
     input.value = "";
     add("u", text);
     send.disabled = true;
-    typing.textContent = "Escribiendo…";
+    typing.textContent = "Writing…";
     let answer = null, step = "";
     try {
       const res = await fetch(base + "/widget/chat", {
@@ -127,7 +127,7 @@ export const WIDGET_JS = String.raw`(() => {
           answer.textContent += m.data.delta;
           msgs.scrollTop = msgs.scrollHeight;
         } else if (m.event === "busy") {
-          typing.textContent = "Consultando…";
+          typing.textContent = "Looking it up…";
         } else if (m.event === "done") {
           if (m.data.thread) sessionStorage.setItem(store, m.data.thread);
           if (!answer) answer = add("a", "");
@@ -137,7 +137,7 @@ export const WIDGET_JS = String.raw`(() => {
         }
       }
     } catch (err) {
-      add("e", err && err.message ? err.message : "No se pudo enviar el mensaje");
+      add("e", err && err.message ? err.message : "The message could not be sent");
     } finally {
       typing.textContent = "";
       send.disabled = false;

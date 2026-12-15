@@ -1,11 +1,11 @@
-using Tiendaza.Api.Modules.Identity.Domain;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Modules.Identity.Domain;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Security;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
-namespace Tiendaza.Api.Shared.Persistence;
+namespace Homely.Api.Shared.Persistence;
 
 /// <summary>
 /// Brings a fresh database to a usable state: one tenant, the standard roles, an
@@ -39,7 +39,7 @@ public sealed class DatabaseSeeder(
         }
     }
 
-    /// <summary>The shop's own chatbot ("tienda"), so the website has one from the first start. Change it in Panel → Bots.</summary>
+    /// <summary>The shop's own chatbot ("shop"), so the website has one from the first start. Change it in Panel → Bots.</summary>
     private async Task SeedBotAsync(CancellationToken cancellationToken)
     {
         if (await dbContext.Bots.IgnoreQueryFilters().AnyAsync(b => b.TenantId == TenantConstants.SystemTenantId, cancellationToken))
@@ -49,11 +49,11 @@ public sealed class DatabaseSeeder(
 
         dbContext.Bots.Add(new Modules.Assistants.Domain.Bot
         {
-            Slug = "tienda",
-            Name = "Asistente de Tiendaza",
+            Slug = "shop",
+            Name = "Homely assistant",
             Color = "#7c3aed",
-            Greeting = "¡Hola! Soy el asistente de Tiendaza. Puedo buscar productos, mirar tu pedido (con el número y tu email) o contarte cómo funcionan los envíos y las devoluciones.",
-            Instructions = "Habla de tú, con un tono cercano y breve. Si no sabes algo, dilo y ofrece pasar la conversación a una persona."
+            Greeting = "Hi! I am the Homely assistant. I can search products, check your order (with the number and your email) or tell you how shipping and returns work.",
+            Instructions = "Be friendly, informal and brief. If you do not know something, say so and offer to pass the conversation to a person."
         });
         await dbContext.SaveChangesAsync(cancellationToken);
     }

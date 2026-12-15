@@ -1,6 +1,6 @@
 /**
  * The creator assistant: a Kipora agent that writes a spec from what a business owner tells it in their own words
- * ("soy una peluquería, quiero que dé precios y pida citas"), and changes it when asked ("añade que el lunes cerramos").
+ * ("we are a hair salon, it should give prices and take bookings"), and changes it when asked ("add that we are closed on Mondays").
  *
  * The model never writes the spec itself. It fills a SIMPLER form (CreatorDraft: name, instructions, a list of facts,
  * the requests to collect, when to pass to a person) through the tool "propose_agent", and code builds the spec:
@@ -22,24 +22,24 @@ const optional = (max: number) => z.string().trim().max(max).nullish().transform
 
 /** What the model fills in. Everything structural (ids, field names, documents, rules) is added by code. */
 export const creatorDraft = z.object({
-  name: line(80).describe("The assistant's name, as customers see it (\"Recepción de Peluquería Lúa\")"),
-  description: optional(300).describe("One line: what it is (\"el asistente del chat de la web de una peluquería\")"),
-  tone: optional(200).describe("How it talks (\"Cercano, de tú, frases cortas\")"),
+  name: line(80).describe("The assistant's name, as customers see it (\"Lua Hair Studio Reception\")"),
+  description: optional(300).describe("One line: what it is (\"the website chat assistant of a hair salon\")"),
+  tone: optional(200).describe("How it talks (\"Friendly, informal, short sentences\")"),
   instructions: z.string().trim().min(20).max(4000)
     .describe("To the assistant, in second person and in the business's language: what it does, what it never does, when it passes to a person. No prices, hours or other data here: they go in facts."),
   facts: z.array(z.object({ label: line(120), value: line(500) })).max(100).nullish().transform((v) => v ?? [])
     .describe("Every concrete datum the owner gave (prices, hours, address, phone, services, conditions), one per item, the value as the owner wrote it"),
   requests: z.array(z.object({
-    title: line(80).describe("\"Solicitud de cita\", \"Pedir presupuesto\""),
-    purpose: line(300).describe("What it is for and what happens next (\"pedir cita; el equipo llama para confirmar\")"),
+    title: line(80).describe("\"Appointment request\", \"Ask for a quote\""),
+    purpose: line(300).describe("What it is for and what happens next (\"book an appointment; the team calls to confirm\")"),
     fields: z.array(z.object({
-      label: line(80).describe("\"Nombre\", \"Teléfono\", \"Servicio\""),
+      label: line(80).describe("\"Name\", \"Phone\", \"Service\""),
       kind: z.enum(FIELD_KINDS),
       required: z.boolean().nullish().transform((v) => v ?? true),
     })).min(1).max(15),
   })).max(3).nullish().transform((v) => v ?? [])
     .describe("Data the customer leaves for the team (an appointment wish, a quote, an order). Empty if the owner wants none."),
-  handoff: optional(300).describe("When to pass the conversation to a person (\"quejas, urgencias o si piden hablar con alguien\"). Empty: never."),
+  handoff: optional(300).describe("When to pass the conversation to a person (\"complaints, emergencies or when they ask to speak to someone\"). Empty: never."),
   fallback: optional(300).describe("What the customer sees if the assistant cannot answer properly (with a phone or email if the owner gave one)"),
   questions: z.array(line(300)).max(10).nullish().transform((v) => v ?? [])
     .describe("Questions for the owner about what is missing (hours, prices...). Never invent the answer."),
@@ -83,7 +83,7 @@ export function guessLanguage(text: string): Language {
 }
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-/** "Solicitud de cita" -> "solicitud-de-cita" (an id), or with "_" -> a field name. */
+/** "Appointment request" -> "appointment-request" (an id), or with "_" -> a field name. */
 export function slug(text: string, sep: "-" | "_" = "-", fallback = "x"): string {
   const s = fold(text).replace(/[^a-z0-9]+/g, sep).replace(new RegExp(`^\\${sep}+|\\${sep}+$`, "g"), "").slice(0, 40)
     .replace(new RegExp(`\\${sep}+$`), "");
@@ -183,12 +183,12 @@ export function draftToSpec(input: CreatorDraftInput, o: { id: string; base?: Ag
     const names = new Set<string>();
     const fields = r.fields.map((f) => {
       const old = prev?.fields.find((x) => fold(x.label) === fold(f.label));
-      let name = old?.name ?? slug(f.label, "_", "dato");
-      for (let n = 2; names.has(name); n++) name = `${(old?.name ?? slug(f.label, "_", "dato")).slice(0, 36)}_${n}`;
+      let name = old?.name ?? slug(f.label, "_", "field");
+      for (let n = 2; names.has(name); n++) name = `${(old?.name ?? slug(f.label, "_", "field")).slice(0, 36)}_${n}`;
       names.add(name);
       return { name, label: f.label, kind: f.kind, required: f.required };
     });
-    blocks.push({ type: "collect", id: freeId(prev?.id ?? slug(r.title, "-", "solicitud")), title: r.title, purpose: r.purpose, fields });
+    blocks.push({ type: "collect", id: freeId(prev?.id ?? slug(r.title, "-", "request")), title: r.title, purpose: r.purpose, fields });
   });
   const baseHandoff = base?.blocks.find((b) => b.type === "handoff");
   if (draft.handoff) {
@@ -301,7 +301,7 @@ export interface CreatorSession {
 
 export interface CreatorOptions {
   model: RouterConfig;
-  /** Kipora agent name. Default "kipora-creador". */
+  /** Kipora agent name. Default "kipora-creator". */
   name?: string;
   /** Finds what the owner is working on, by the run's threadId. */
   session(threadId: string | undefined): CreatorSession | undefined;
@@ -309,7 +309,7 @@ export interface CreatorOptions {
   onProposal(runId: string, proposal: CreatorProposal): void;
 }
 
-export const CREATOR_AGENT = "kipora-creador";
+export const CREATOR_AGENT = "kipora-creator";
 
 /** { anyOf: [X, { type: "null" }] } -> X and { type: [X, "null"] } -> { type: X }, everywhere in a JSON Schema. */
 function withoutNull(node: unknown): unknown {

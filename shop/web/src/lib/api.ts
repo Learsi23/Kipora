@@ -18,7 +18,7 @@ interface ApiOptions {
 }
 
 /**
- * Every call from this server to the Tiendaza API goes through here: the tenant header,
+ * Every call from this server to the Homely API goes through here: the tenant header,
  * the signed-in user's token (from the HttpOnly cookie) and the visitor's address, so
  * the API's per-address rate limits count visitors and not this server.
  */
@@ -45,7 +45,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<ApiRe
       cache: "no-store",
     });
   } catch {
-    return { ok: false, status: 503, message: "La tienda no responde ahora mismo. Inténtalo en un momento." };
+    return { ok: false, status: 503, message: "The shop is not answering right now. Try again in a moment." };
   }
 
   const text = await res.text();
@@ -59,12 +59,12 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<ApiRe
 }
 
 function messageFor(status: number, p: { title?: string; detail?: string; errors?: Record<string, string[]> }): string {
-  if (status === 401) return "Tu sesión ha caducado. Vuelve a iniciar sesión.";
-  if (status === 403) return p.detail ?? "No tienes permiso para hacer esto.";
-  if (status === 429) return "Demasiadas peticiones seguidas. Espera un minuto y vuelve a intentarlo.";
-  if (status >= 500) return "Algo ha fallado en la tienda. Inténtalo de nuevo.";
+  if (status === 401) return "Your session has expired. Please sign in again.";
+  if (status === 403) return p.detail ?? "You do not have permission to do this.";
+  if (status === 429) return "Too many requests in a row. Wait a minute and try again.";
+  if (status >= 500) return "Something failed in the shop. Please try again.";
   if (p.errors) return Object.values(p.errors).flat().join(" ");
-  return p.detail ?? p.title ?? "No se pudo completar la acción.";
+  return p.detail ?? p.title ?? "The action could not be completed.";
 }
 
 function safeParse(text: string): unknown {

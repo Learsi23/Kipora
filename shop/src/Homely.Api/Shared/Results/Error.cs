@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Results;
+namespace Homely.Api.Shared.Results;
 
 /// <summary>
 /// A machine-readable failure. <paramref name="Code"/> is stable and safe to switch on

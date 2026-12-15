@@ -1,10 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 
-using Tiendaza.Api.Modules.Orders.Domain;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Modules.Orders.Domain;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
 
-namespace Tiendaza.Api.Modules.Orders.Services;
+namespace Homely.Api.Modules.Orders.Services;
 
 /// <summary>
 /// Checkout reserves stock before the payment. Someone who abandons the payment page must

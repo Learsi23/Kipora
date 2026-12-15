@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Security;
+namespace Homely.Api.Shared.Security;
 
 /// <summary>
 /// Endpoints authorise against policies rather than role names, so that changing who

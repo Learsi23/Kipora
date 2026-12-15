@@ -1,11 +1,11 @@
 using System.Reflection;
 
-using Tiendaza.Api.Shared.Domain;
-using Tiendaza.Api.Shared.Persistence.Providers;
+using Homely.Api.Shared.Domain;
+using Homely.Api.Shared.Persistence.Providers;
 
 using Microsoft.EntityFrameworkCore;
 
-namespace Tiendaza.Api.Shared.Persistence;
+namespace Homely.Api.Shared.Persistence;
 
 /// <summary>
 /// Conventions applied to every entity in the model. They are applied by reflection on

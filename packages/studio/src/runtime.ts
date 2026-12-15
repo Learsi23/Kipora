@@ -2,7 +2,7 @@
  * Studio's engine: turns stored specs into running agents.
  *  - publish(id): checks the draft, compiles it, loads its documents and registers it in Kipora as "<id>".
  *    From then on the widget, the API and the channels can talk to it.
- *  - tryDraft(id): the same with the draft, as "<id>--prueba", so you can try changes before publishing.
+ *  - tryDraft(id): the same with the draft, as "<id>--draft", so you can try changes before publishing.
  *  - What the agents collect or pass to the team goes to the inbox.
  */
 import { createHash } from "node:crypto";
@@ -15,7 +15,7 @@ import {
 } from "@kipora/spec";
 import type { StudioStore } from "./store.ts";
 
-export const TRY_SUFFIX = "--prueba";
+export const TRY_SUFFIX = "--draft";
 
 export interface StudioRuntimeOptions {
   kipora: Kipora;
@@ -34,10 +34,10 @@ export type AssistResult =
 export type Checked = { ok: true } | { ok: false; errors: string[] };
 
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
-const reference = (key: string) => "SOL-" + createHash("sha256").update(key).digest("hex").slice(0, 6).toUpperCase();
+const reference = (key: string) => "REQ-" + createHash("sha256").update(key).digest("hex").slice(0, 6).toUpperCase();
 
 export class StudioRuntime {
-  /** Which draft (by hash) is registered as "<id>--prueba", so it is not compiled again on every message. */
+  /** Which draft (by hash) is registered as "<id>--draft", so it is not compiled again on every message. */
   private tried = new Map<string, string>();
 
   /** Creator conversations (by threadId): which agent each one is working on. */
@@ -152,7 +152,7 @@ export class StudioRuntime {
   /**
    * The creator assistant. Without `agent`: creates a new agent (as a draft) from what the owner wrote.
    * With `agent`: changes that agent's draft as asked. Nothing is published: the owner reviews, tries and publishes.
-   * The same `thread` keeps the conversation ("y que pida también el correo").
+   * The same `thread` keeps the conversation ("and have it ask for the email too").
    */
   async assist(o: { message: string; thread: string; agent?: string }): Promise<AssistResult> {
     const threadId = `studio-creator:${o.thread}`;
@@ -173,7 +173,7 @@ export class StudioRuntime {
       return { ok: false, errors: [err instanceof Error ? err.message : String(err)] };
     }
     if (this.sessions.size > 500) this.sessions.clear();
-    this.sessions.set(threadId, { id: o.agent ?? "nuevo-agente", ...(base ? { base } : {}) });
+    this.sessions.set(threadId, { id: o.agent ?? "new-agent", ...(base ? { base } : {}) });
 
     const r = await this.o.kipora.run(CREATOR_AGENT, o.message, { threadId, context });
     const proposal = this.proposals.get(r.id);
@@ -184,7 +184,7 @@ export class StudioRuntime {
     }
     let id = o.agent;
     if (!id) {
-      id = this.freeId(slug(proposal.spec.name, "-", "agente"));
+      id = this.freeId(slug(proposal.spec.name, "-", "agent"));
       this.o.store.create(id, { ...proposal.spec, id });
     } else {
       this.o.store.saveDraft(id, proposal.spec);

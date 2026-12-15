@@ -54,18 +54,18 @@ describe.skipIf(!available)("PostgresStore", () => {
   it("stores runs and events; the hash chain survives the JSONB round trip", async () => {
     const store = newStore();
     const id = newRunId();
-    await store.createRun({ id, agent: "a", status: "running", input: { mensaje: "¿Dónde está mi pedido?", n: [1, 2.5, -3] },
+    await store.createRun({ id, agent: "a", status: "running", input: { message: "Where is my order?", n: [1, 2.5, -3] },
       output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now(), updatedAt: now() });
     const ledger = new Ledger(store);
     // Keys deliberately out of order, nested values, unicode, floats, booleans, null
-    await ledger.append(id, "run.started", { zeta: 1, alpha: { b: [3, { y: 2, x: 1 }], a: "ñandú 🦙" }, ok: true, nada: null });
-    await ledger.append(id, "model.responded", { costUsd: 0.000123, latencyMs: 4412, response: { text: "hola", toolCalls: [] } });
-    await ledger.append(id, "run.completed", { output: "adiós" });
-    await store.updateRun(id, { status: "completed", output: "adiós", costUsd: 0.000123, tokensIn: 10 });
+    await ledger.append(id, "run.started", { zeta: 1, alpha: { b: [3, { y: 2, x: 1 }], a: "naïve café 🦙" }, ok: true, nothing: null });
+    await ledger.append(id, "model.responded", { costUsd: 0.000123, latencyMs: 4412, response: { text: "hello", toolCalls: [] } });
+    await ledger.append(id, "run.completed", { output: "goodbye" });
+    await store.updateRun(id, { status: "completed", output: "goodbye", costUsd: 0.000123, tokensIn: 10 });
 
     const run = await store.getRun(id);
-    expect(run).toMatchObject({ status: "completed", output: "adiós", costUsd: 0.000123, tokensIn: 10 });
-    expect(run?.input).toEqual({ mensaje: "¿Dónde está mi pedido?", n: [1, 2.5, -3] });
+    expect(run).toMatchObject({ status: "completed", output: "goodbye", costUsd: 0.000123, tokensIn: 10 });
+    expect(run?.input).toEqual({ message: "Where is my order?", n: [1, 2.5, -3] });
     expect(await new Ledger(store).verify(id)).toEqual({ ok: true, events: 3 });
   });
 
@@ -117,15 +117,15 @@ describe.skipIf(!available)("PostgresStore", () => {
     const name = `kb_${crypto.randomUUID().slice(0, 8)}`;
     const kb = knowledgeBase({ name, embedder: mockEmbedder(), store: vectors, trust: "trusted" });
     await kb.add([
-      { id: "devoluciones", text: "Aceptamos devoluciones durante 30 días con el ticket.", metadata: { idioma: "es", version: 2 } },
-      { id: "envios", text: "Los pedidos se envían con Correos en 48 horas.", metadata: { idioma: "es", version: 1 } },
+      { id: "returns", text: "We accept returns for 30 days with the receipt.", metadata: { language: "en", version: 2 } },
+      { id: "shipping", text: "Orders are shipped with PostNord in 48 hours.", metadata: { language: "en", version: 1 } },
     ]);
-    const [top] = await kb.search("plazo para devoluciones con ticket", { k: 1 });
-    expect(top).toMatchObject({ docId: "devoluciones" });
+    const [top] = await kb.search("returns deadline with receipt", { k: 1 });
+    expect(top).toMatchObject({ docId: "returns" });
     expect(top!.score).toBeGreaterThan(0.3);
-    expect((await kb.search("pedidos correos", { where: { version: 1 } })).map((h) => h.docId)).toEqual(["envios"]);
-    expect(await kb.search("pedidos correos", { where: { version: "1" } })).toEqual([]); // 1 and "1" are different
-    await kb.add([{ id: "envios", text: "Ahora enviamos con SEUR." }]);
+    expect((await kb.search("orders postnord", { where: { version: 1 } })).map((h) => h.docId)).toEqual(["shipping"]);
+    expect(await kb.search("orders postnord", { where: { version: "1" } })).toEqual([]); // 1 and "1" are different
+    await kb.add([{ id: "shipping", text: "We now ship with DHL." }]);
     expect(await kb.count()).toBe(2);
     expect(await kb.remove()).toBe(2);
     await expect(kb.search("x", { where: { "a'; DROP TABLE x; --": 1 } })).rejects.toThrow(/Invalid metadata key/);
@@ -150,52 +150,52 @@ describe.skipIf(!available)("Kipora on Postgres", () => {
     await Promise.all(stores.map((s) => s.close()));
   });
 
-  const consultas = { n: 0 };
-  const consultarPedido = tool({
-    name: "consultar_pedido",
-    description: "Estado de un pedido",
-    input: z.object({ pedidoId: z.string() }),
+  const lookups = { n: 0 };
+  const lookUpOrder = tool({
+    name: "look_up_order",
+    description: "Status of an order",
+    input: z.object({ orderId: z.string() }),
     effect: "read",
-    run: ({ pedidoId }) => {
-      consultas.n++;
-      return { pedidoId, estado: "enviado" };
+    run: ({ orderId }) => {
+      lookups.n++;
+      return { orderId, status: "shipped" };
     },
   });
-  const def = agent({ name: "soporte", instructions: "", tools: [consultarPedido], model: router({ tiers: ["m/x"] }) });
+  const def = agent({ name: "support", instructions: "", tools: [lookUpOrder], model: router({ tiers: ["m/x"] }) });
 
   it("a run that failed in one instance is finished by another one", async () => {
-    consultas.n = 0;
-    const llm1 = mockProvider({ id: "m", script: [callTool("consultar_pedido", { pedidoId: "1234" }), { throw: "down" }] });
-    const r1 = await new Kipora({ store: newStore(), providers: [llm1], agents: [def] }).run("soporte", "¿Y mi pedido?");
+    lookups.n = 0;
+    const llm1 = mockProvider({ id: "m", script: [callTool("look_up_order", { orderId: "1234" }), { throw: "down" }] });
+    const r1 = await new Kipora({ store: newStore(), providers: [llm1], agents: [def] }).run("support", "And my order?");
     expect(r1.status).toBe("failed");
 
-    const llm2 = mockProvider({ id: "m", script: [say("Está enviado")] });
+    const llm2 = mockProvider({ id: "m", script: [say("It has shipped")] });
     const k2 = new Kipora({ store: newStore(), providers: [llm2], agents: [def] });
     const r2 = await k2.resume(r1.id);
-    expect(r2).toMatchObject({ status: "completed", output: "Está enviado" });
+    expect(r2).toMatchObject({ status: "completed", output: "It has shipped" });
     expect(llm2.calls).toHaveLength(1);
-    expect(consultas.n).toBe(1);
+    expect(lookups.n).toBe(1);
     expect((await k2.verify(r1.id)).ok).toBe(true);
   });
 
   it("approval: one instance pauses, listRuns/pendingApprovals see it, another instance decides", async () => {
-    const pagos: number[] = [];
-    const reembolsar = tool({
-      name: "reembolsar", description: "Devuelve dinero", input: z.object({ monto: z.number() }), effect: "unsafe",
-      policy: { approval: true }, run: ({ monto }) => void pagos.push(monto),
+    const payments: number[] = [];
+    const refund = tool({
+      name: "refund", description: "Devuelve dinero", input: z.object({ amount: z.number() }), effect: "unsafe",
+      policy: { approval: true }, run: ({ amount }) => void payments.push(amount),
     });
     const name = `aprobador_${crypto.randomUUID().slice(0, 8)}`;
-    const def2 = agent({ name, instructions: "", tools: [reembolsar], model: router({ tiers: ["m/x"] }) });
-    const kA = new Kipora({ store: newStore(), providers: [mockProvider({ id: "m", script: [callTool("reembolsar", { monto: 30 })] })], agents: [def2] });
-    const r1 = await kA.run(name, "devuélveme 30");
+    const def2 = agent({ name, instructions: "", tools: [refund], model: router({ tiers: ["m/x"] }) });
+    const kA = new Kipora({ store: newStore(), providers: [mockProvider({ id: "m", script: [callTool("refund", { amount: 30 })] })], agents: [def2] });
+    const r1 = await kA.run(name, "give me back 30");
     expect(r1.status).toBe("paused");
 
     const storeB = newStore();
     expect((await storeB.listRuns({ status: "paused", agent: name })).map((r) => r.id)).toEqual([r1.id]);
-    const kB = new Kipora({ store: storeB, providers: [mockProvider({ id: "m", script: [say("hecho")] })], agents: [def2] });
+    const kB = new Kipora({ store: storeB, providers: [mockProvider({ id: "m", script: [say("done")] })], agents: [def2] });
     expect((await kB.pendingApprovals({ agent: name })).map((p) => p.stepKey)).toEqual(["tool:0:0"]);
-    expect(await kB.decide(r1.id, "tool:0:0", { approved: true, by: "ana" })).toMatchObject({ status: "completed", output: "hecho" });
-    expect(pagos).toEqual([30]);
+    expect(await kB.decide(r1.id, "tool:0:0", { approved: true, by: "ana" })).toMatchObject({ status: "completed", output: "done" });
+    expect(payments).toEqual([30]);
     expect((await kB.verify(r1.id)).ok).toBe(true);
   });
 
@@ -206,7 +206,7 @@ describe.skipIf(!available)("Kipora on Postgres", () => {
       name,
       run: async (ctx, input: { dni: string }) => {
         await ctx.sleep("esperar", 50);
-        return ctx.step("saludar", () => `hola ${input.dni}`);
+        return ctx.step("saludar", () => `hello ${input.dni}`);
       },
     });
     const raw1 = newStore();
@@ -220,7 +220,7 @@ describe.skipIf(!available)("Kipora on Postgres", () => {
     await new Promise((res) => setTimeout(res, 80));
     const k2 = new Kipora({ store: encryptedStore(newStore(), keys), agents: [], providers: [], workflows: [wf] });
     const woken = await k2.wakeDue();
-    expect(woken.find((x) => x.id === r.id)).toMatchObject({ status: "completed", output: "hola 12345678Z" });
+    expect(woken.find((x) => x.id === r.id)).toMatchObject({ status: "completed", output: "hello 12345678Z" });
     expect((await k2.verify(r.id)).ok).toBe(true);
     const report = await k2.costReport({ groupBy: "agent" });
     expect(report.find((row) => row.key === name)).toMatchObject({ count: 1, costUsd: 0 });
@@ -228,7 +228,7 @@ describe.skipIf(!available)("Kipora on Postgres", () => {
 
   it("two instances resuming the same run at once: one wins, the other gets RunLockedError", async () => {
     const llm0 = mockProvider({ id: "m", script: [{ throw: "down" }] });
-    const r0 = await new Kipora({ store: newStore(), providers: [llm0], agents: [def] }).run("soporte", "hola");
+    const r0 = await new Kipora({ store: newStore(), providers: [llm0], agents: [def] }).run("support", "hello");
     expect(r0.status).toBe("failed");
 
     const slow = () => mockProvider({ id: "m", script: [async () => { await new Promise((r) => setTimeout(r, 300)); return say("ok"); }] });
@@ -257,9 +257,9 @@ describe.skipIf(!available)("Postgres: tenants and GDPR erasure (Phase 4)", () =
   it("filters runs and costs by tenant", async () => {
     const tenant = `t_${crypto.randomUUID().slice(0, 8)}`;
     const k = new Kipora({ store: newStore(), providers: [mockProvider({ id: "m", script: [say("a"), say("b")] })],
-      agents: [agent({ name: "soporte", instructions: "", model: router({ tiers: ["m/x"] }) })] });
-    await k.run("soporte", "1", { tenantId: tenant });
-    await k.run("soporte", "2", { tenantId: tenant });
+      agents: [agent({ name: "support", instructions: "", model: router({ tiers: ["m/x"] }) })] });
+    await k.run("support", "1", { tenantId: tenant });
+    await k.run("support", "2", { tenantId: tenant });
     expect(await k.store.listRuns!({ tenantId: tenant })).toHaveLength(2);
     expect(await k.costReport({ groupBy: "tenant", tenantId: tenant })).toEqual([expect.objectContaining({ key: tenant, count: 2 })]);
     expect(await k.costReport({ groupBy: "model", tenantId: tenant })).toEqual([expect.objectContaining({ key: "m/x", count: 2 })]);
@@ -273,9 +273,9 @@ describe.skipIf(!available)("Postgres: tenants and GDPR erasure (Phase 4)", () =
     const master = parseEncryptionKeys(`pgtest:${Buffer.alloc(32, 7).toString("base64")}`);
     const k = new Kipora({ store: encryptedStore(raw, master, { subjects }),
       providers: [mockProvider({ id: "m", script: [say("ok")] })],
-      agents: [agent({ name: "soporte", instructions: "", model: router({ tiers: ["m/x"] }) })] });
-    const person = `cliente-${crypto.randomUUID()}`;
-    const r = await k.run("soporte", "mi DNI es 12345678Z", { resourceId: person });
+      agents: [agent({ name: "support", instructions: "", model: router({ tiers: ["m/x"] }) })] });
+    const person = `customer-${crypto.randomUUID()}`;
+    const r = await k.run("support", "my ID is 12345678Z", { resourceId: person });
     const { rows } = await raw.pool.query("SELECT input::text AS i, resource_id FROM kipora_runs WHERE id = $1", [r.id]);
     expect(rows[0].i).not.toContain("12345678Z");
     expect(rows[0].resource_id).toMatch(/^sub_/);

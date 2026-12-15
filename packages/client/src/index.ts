@@ -2,10 +2,10 @@
  * Client for Kipora's HTTP API. No dependencies: works in Node 18+, browsers, Deno and Bun (it only needs fetch).
  *
  *   const kipora = new KiporaClient({ baseUrl: "https://kipora.example.com", apiKey: process.env.KIPORA_API_KEY! });
- *   const r = await kipora.run("soporte", "¿Dónde está mi pedido 1234?", { resourceId: "cliente-42" });
+ *   const r = await kipora.run("support", "Where is my order 1234?", { resourceId: "customer-42" });
  *
  *   // The answer as it is written:
- *   const final = await kipora.runStreaming("soporte", "Hola", { onText: (t) => process.stdout.write(t) });
+ *   const final = await kipora.runStreaming("support", "Hi", { onText: (t) => process.stdout.write(t) });
  *
  * Never put a normal API key in a web page: in browsers use the chat widget (a public widget key) or your own backend.
  */

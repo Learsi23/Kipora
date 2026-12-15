@@ -2,6 +2,7 @@
   "name": "@kipora/store-postgres",
   "version": "0.1.0",
   "description": "PostgreSQL store for Kipora",
+  "license": "MIT",
   "keywords": [
     "ai",
     "agents",

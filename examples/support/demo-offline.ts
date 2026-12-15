@@ -1,70 +1,70 @@
 /**
- * Demo SIN conexión ni claves: usa modelos "de mentira" con respuestas preparadas.
- * Muestra tres cosas: un run normal, el escalado de modelo y la pausa por una tool "unsafe".
+ * Demo with NO connection and no keys: it uses fake models with prepared answers.
+ * It shows three things: a normal run, model escalation and the pause on an "unsafe" tool.
  *
  *   pnpm demo
  */
 import { Kipora } from "@kipora/core";
 import { MemoryStore, type KiporaEvent } from "@kipora/ledger";
 import { callTool, mockProvider, router, say } from "@kipora/models";
-import { crearAgenteSoporte, emailsEnviados } from "./agente.ts";
-import { mostrar } from "./mostrar.ts";
+import { createSupportAgent, sentEmails } from "./agent.ts";
+import { show } from "./show.ts";
 
-// ---------- 1. Run normal ----------
-console.log("\n=== 1. El agente consulta un pedido y responde ===");
+// ---------- 1. A normal run ----------
+console.log("\n=== 1. The agent looks up an order and answers ===");
 {
   const local = mockProvider({
     id: "local", local: true,
-    script: [callTool("consultar_pedido", { pedidoId: "1234" }), say("Tu pedido 1234 ya está enviado con Correos.")],
+    script: [callTool("look_up_order", { orderId: "1234" }), say("Your order 1234 has been shipped with PostNord.")],
   });
-  const k = new Kipora({ providers: [local], agents: [crearAgenteSoporte(router({ tiers: ["local/qwen2.5:14b"] }))] });
-  await mostrar(k, await k.run("soporte", "Hola, ¿dónde está mi pedido 1234?"));
+  const k = new Kipora({ providers: [local], agents: [createSupportAgent(router({ tiers: ["local/qwen2.5:14b"] }))] });
+  await show(k, await k.run("support", "Hi, where is my order 1234?"));
 }
 
-// ---------- 2. Escalado ----------
-console.log("\n=== 2. El modelo local está caído → Kipora sube a la nube ===");
+// ---------- 2. Escalation ----------
+console.log("\n=== 2. The local model is down → Kipora moves up to the cloud ===");
 {
   const local = mockProvider({ id: "local", local: true, script: [{ throw: "down" }] });
-  const nube = mockProvider({
+  const cloud = mockProvider({
     id: "anthropic", pricing: { default: { input: 1, output: 5 } },
-    script: [callTool("consultar_pedido", { pedidoId: "5678" }), say("Tu pedido 5678 está en preparación.")],
+    script: [callTool("look_up_order", { orderId: "5678" }), say("Your order 5678 is being prepared.")],
   });
   const k = new Kipora({
-    providers: [local, nube],
-    agents: [crearAgenteSoporte(router({ tiers: ["local/qwen2.5:14b", "anthropic/claude-haiku-5-5"] }))],
+    providers: [local, cloud],
+    agents: [createSupportAgent(router({ tiers: ["local/qwen2.5:14b", "anthropic/claude-haiku-5-5"] }))],
   });
-  await mostrar(k, await k.run("soporte", "¿Y el pedido 5678?"));
+  await show(k, await k.run("support", "And order 5678?"));
 }
 
-// ---------- 3. Caída en mitad de un email ----------
-console.log("\n=== 3. El proceso 'muere' justo al enviar un email → pausa segura ===");
+// ---------- 3. A crash in the middle of an email ----------
+console.log("\n=== 3. The process 'dies' right when sending an email → safe pause ===");
 {
-  class StoreQueSeCae extends MemoryStore {
-    caido = false;
+  class CrashingStore extends MemoryStore {
+    crashed = false;
     override async appendEvent(e: KiporaEvent) {
-      if (!this.caido && e.type === "tool.completed") {
-        this.caido = true;
-        throw new Error("💥 apagón");
+      if (!this.crashed && e.type === "tool.completed") {
+        this.crashed = true;
+        throw new Error("💥 power cut");
       }
       return super.appendEvent(e);
     }
   }
-  const store = new StoreQueSeCae();
+  const store = new CrashingStore();
   const local = mockProvider({
     id: "local", local: true,
-    script: [callTool("enviar_email", { pedidoId: "1234", asunto: "Tu pedido", cuerpo: "Ya está en camino" }), say("Te he enviado un email.")],
+    script: [callTool("send_email", { orderId: "1234", subject: "Your order", body: "It is on its way" }), say("I have sent you an email.")],
   });
-  const k = new Kipora({ store, providers: [local], agents: [crearAgenteSoporte(router({ tiers: ["local/qwen2.5:14b"] }))] });
+  const k = new Kipora({ store, providers: [local], agents: [createSupportAgent(router({ tiers: ["local/qwen2.5:14b"] }))] });
 
   try {
-    await k.run("soporte", "Mándame un email con el estado del pedido 1234");
+    await k.run("support", "Email me the status of order 1234");
   } catch (e) {
-    console.log(`  El proceso se cayó: ${(e as Error).message}. Emails enviados hasta ahora: ${emailsEnviados.length}`);
+    console.log(`  The process crashed: ${(e as Error).message}. Emails sent so far: ${sentEmails.length}`);
   }
   const id = store.runIds()[0]!;
-  const pausado = await k.resume(id);
-  console.log(`  resume() → ${pausado.status}: no sabemos si el email salió, así que Kipora NO lo reenvía solo.`);
-  console.log("  Un humano revisa y confirma que el email sí llegó → resume(id, { unsafe: 'skip' })");
-  await mostrar(k, await k.resume(id, { unsafe: "skip" }));
-  console.log(`  Emails enviados en total: ${emailsEnviados.length} (nunca duplicado)\n`);
+  const paused = await k.resume(id);
+  console.log(`  resume() → ${paused.status}: we do not know whether the email went out, so Kipora does NOT resend it on its own.`);
+  console.log("  A human checks and confirms the email did arrive → resume(id, { unsafe: 'skip' })");
+  await show(k, await k.resume(id, { unsafe: "skip" }));
+  console.log(`  Emails sent in total: ${sentEmails.length} (never duplicated)\n`);
 }

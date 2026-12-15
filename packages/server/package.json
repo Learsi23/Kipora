@@ -2,6 +2,7 @@
   "name": "@kipora/server",
   "version": "0.1.0",
   "description": "HTTP server for Kipora: runs, approvals, signals, widget, scheduler",
+  "license": "MIT",
   "keywords": [
     "ai",
     "agents",

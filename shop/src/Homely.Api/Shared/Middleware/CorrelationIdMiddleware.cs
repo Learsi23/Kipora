@@ -1,6 +1,6 @@
 using Serilog.Context;
 
-namespace Tiendaza.Api.Shared.Middleware;
+namespace Homely.Api.Shared.Middleware;
 
 /// <summary>
 /// Gives every request an id that appears on all of its log lines and in the response,

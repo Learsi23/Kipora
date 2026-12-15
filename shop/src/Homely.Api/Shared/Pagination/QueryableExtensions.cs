@@ -2,7 +2,7 @@ using System.Linq.Expressions;
 
 using Microsoft.EntityFrameworkCore;
 
-namespace Tiendaza.Api.Shared.Pagination;
+namespace Homely.Api.Shared.Pagination;
 
 public static class QueryableExtensions
 {

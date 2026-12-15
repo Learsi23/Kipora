@@ -86,7 +86,7 @@ export function initStudio(o: { dir?: string; cwd?: string; dev?: boolean } = {}
 
   // A first agent to look at (a draft: it does not answer anyone until you publish it).
   const store = new StudioStore(join(dir, "studio.db"));
-  if (!store.list().length) store.create("clinica-sonrisa", loadTemplate("clinica-sonrisa"));
+  if (!store.list().length) store.create("smile-clinic", loadTemplate("smile-clinic"));
   store.close();
 
   return { dir, ...(adminKey ? { adminKey } : {}), createdEnv };

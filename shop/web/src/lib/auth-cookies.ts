@@ -13,8 +13,8 @@ export const ACCESS_COOKIE = "tz_at";
 export const REFRESH_COOKIE = "tz_rt";
 export const USER_COOKIE = "tz_user";
 
-const API_URL = (process.env.TIENDAZA_API_URL ?? "http://localhost:5290").replace(/\/+$/, "");
-const TENANT = process.env.TIENDAZA_TENANT ?? "default";
+const API_URL = (process.env.HOMELY_API_URL ?? "http://localhost:5290").replace(/\/+$/, "");
+const TENANT = process.env.HOMELY_TENANT ?? "default";
 const SECURE = process.env.NODE_ENV === "production";
 
 export interface ApiUser {

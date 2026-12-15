@@ -1,8 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 
-using Tiendaza.Api.Shared.Domain;
+using Homely.Api.Shared.Domain;
 
-namespace Tiendaza.Api.Shared.MultiTenancy;
+namespace Homely.Api.Shared.MultiTenancy;
 
 /// <summary>
 /// A tenant is not itself tenant-scoped, so it deliberately does not implement

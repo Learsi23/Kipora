@@ -1,8 +1,8 @@
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.Persistence.Interceptors;
-using Tiendaza.Api.Shared.Persistence.Providers;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.Persistence.Interceptors;
+using Homely.Api.Shared.Persistence.Providers;
 
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 public static class PersistenceExtensions
 {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { anthropic, openaiCompatible, readSse } from "../src/index.ts";
 
-const tools = [{ name: "consultar_pedido", description: "", parameters: { type: "object" } }];
+const tools = [{ name: "look_up_order", description: "", parameters: { type: "object" } }];
 
 /** A fake streaming server: sends the SSE messages split in awkward places, like a real network does. */
 function fakeStream(messages: Array<{ event?: string; data: unknown }>) {
@@ -39,57 +39,57 @@ describe("streaming", () => {
   it("OpenAI-compatible: text arrives piece by piece and the final response is the same as without streaming", async () => {
     const fetchMock = fakeStream([
       { data: chunk({ role: "assistant", content: "" }) },
-      { data: chunk({ content: "Tu pedido " }) },
-      { data: chunk({ content: "está enviado." }, "stop") },
+      { data: chunk({ content: "Your order " }) },
+      { data: chunk({ content: "has shipped." }, "stop") },
       { data: { choices: [], usage: { prompt_tokens: 12, completion_tokens: 4 } } },
       { data: "[DONE]" },
     ]);
     const pieces: string[] = [];
     const r = await openaiCompatible({ id: "openai", baseURL: "https://api.example.com/v1", apiKey: "k" })
-      .generate({ model: "m", messages: [{ role: "user", content: "hola" }], onText: (d) => pieces.push(d) });
-    expect(pieces).toEqual(["Tu pedido ", "está enviado."]);
-    expect(r).toMatchObject({ text: "Tu pedido está enviado.", toolCalls: [], usage: { inputTokens: 12, outputTokens: 4 }, stopReason: "end" });
+      .generate({ model: "m", messages: [{ role: "user", content: "hello" }], onText: (d) => pieces.push(d) });
+    expect(pieces).toEqual(["Your order ", "has shipped."]);
+    expect(r).toMatchObject({ text: "Your order has shipped.", toolCalls: [], usage: { inputTokens: 12, outputTokens: 4 }, stopReason: "end" });
     const body = JSON.parse(String((fetchMock.mock.calls[0]![1] as RequestInit).body));
     expect(body).toMatchObject({ stream: true, stream_options: { include_usage: true } });
   });
 
   it("OpenAI-compatible: tool calls arrive in pieces and are put back together", async () => {
     fakeStream([
-      { data: chunk({ tool_calls: [{ index: 0, id: "c1", function: { name: "consultar_", arguments: '{"pedi' } }] }) },
-      { data: chunk({ tool_calls: [{ index: 0, function: { name: "pedido", arguments: 'doId":"1234"}' } }] }, "tool_calls") },
+      { data: chunk({ tool_calls: [{ index: 0, id: "c1", function: { name: "look_up_", arguments: '{"orde' } }] }) },
+      { data: chunk({ tool_calls: [{ index: 0, function: { name: "order", arguments: 'rId":"1234"}' } }] }, "tool_calls") },
       { data: "[DONE]" },
     ]);
     const r = await openaiCompatible({ id: "openai", baseURL: "https://api.example.com/v1" })
       .generate({ model: "m", messages: [{ role: "user", content: "x" }], tools, onText: () => {} });
-    expect(r.toolCalls).toEqual([{ id: "c1", name: "consultar_pedido", args: { pedidoId: "1234" } }]);
+    expect(r.toolCalls).toEqual([{ id: "c1", name: "look_up_order", args: { orderId: "1234" } }]);
     expect(r.stopReason).toBe("tool_calls");
   });
 
   it("a local model that writes its tool call as text does not show that JSON to the user", async () => {
     fakeStream([
-      { data: chunk({ content: '{"name": "consultar_pedido", ' }) },
-      { data: chunk({ content: '"arguments": {"pedidoId": "9"}}' }, "stop") },
+      { data: chunk({ content: '{"name": "look_up_order", ' }) },
+      { data: chunk({ content: '"arguments": {"orderId": "9"}}' }, "stop") },
       { data: "[DONE]" },
     ]);
     const pieces: string[] = [];
     const r = await openaiCompatible({ id: "local", baseURL: "http://localhost:11434/v1" })
       .generate({ model: "qwen", messages: [{ role: "user", content: "x" }], tools, onText: (d) => pieces.push(d) });
     expect(pieces).toEqual([]);
-    expect(r.toolCalls[0]).toMatchObject({ name: "consultar_pedido", args: { pedidoId: "9" } });
+    expect(r.toolCalls[0]).toMatchObject({ name: "look_up_order", args: { orderId: "9" } });
   });
 
   it("Anthropic: text, thinking with its signature and tool_use are rebuilt exactly", async () => {
     fakeStream([
       { event: "message_start", data: { type: "message_start", message: { usage: { input_tokens: 30, output_tokens: 1 } } } },
       { event: "content_block_start", data: { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } } },
-      { event: "content_block_delta", data: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Miro el pedido" } } },
+      { event: "content_block_delta", data: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Looking at the order" } } },
       { event: "content_block_delta", data: { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig==" } } },
       { event: "content_block_stop", data: { type: "content_block_stop", index: 0 } },
       { event: "content_block_start", data: { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } } },
       { event: "content_block_delta", data: { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Lo miro." } } },
       { event: "content_block_stop", data: { type: "content_block_stop", index: 1 } },
-      { event: "content_block_start", data: { type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "tu1", name: "consultar_pedido", input: {} } } },
-      { event: "content_block_delta", data: { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '{"pedidoId":' } } },
+      { event: "content_block_start", data: { type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "tu1", name: "look_up_order", input: {} } } },
+      { event: "content_block_delta", data: { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '{"orderId":' } } },
       { event: "content_block_delta", data: { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '"77"}' } } },
       { event: "content_block_stop", data: { type: "content_block_stop", index: 2 } },
       { event: "message_delta", data: { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 25 } } },
@@ -99,11 +99,11 @@ describe("streaming", () => {
     const r = await anthropic({ apiKey: "k" }).generate({ model: "claude-haiku-5-5", messages: [{ role: "user", content: "x" }], tools, onText: (d) => pieces.push(d) });
     expect(pieces).toEqual(["Lo miro."]);
     expect(r).toMatchObject({ text: "Lo miro.", stopReason: "tool_calls", usage: { inputTokens: 30, outputTokens: 25 } });
-    expect(r.toolCalls).toEqual([{ id: "tu1", name: "consultar_pedido", args: { pedidoId: "77" } }]);
+    expect(r.toolCalls).toEqual([{ id: "tu1", name: "look_up_order", args: { orderId: "77" } }]);
     expect(r.raw!.content).toEqual([
-      { type: "thinking", thinking: "Miro el pedido", signature: "sig==" },
+      { type: "thinking", thinking: "Looking at the order", signature: "sig==" },
       { type: "text", text: "Lo miro." },
-      { type: "tool_use", id: "tu1", name: "consultar_pedido", input: { pedidoId: "77" } },
+      { type: "tool_use", id: "tu1", name: "look_up_order", input: { orderId: "77" } },
     ]);
   });
 

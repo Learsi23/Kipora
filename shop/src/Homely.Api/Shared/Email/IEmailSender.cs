@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Email;
+namespace Homely.Api.Shared.Email;
 
 public interface IEmailSender
 {

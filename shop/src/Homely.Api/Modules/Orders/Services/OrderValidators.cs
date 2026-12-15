@@ -1,6 +1,6 @@
 using FluentValidation;
 
-namespace Tiendaza.Api.Modules.Orders.Services;
+namespace Homely.Api.Modules.Orders.Services;
 
 internal sealed class CheckoutRequestValidator : AbstractValidator<CheckoutRequest>
 {

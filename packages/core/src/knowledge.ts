@@ -2,8 +2,8 @@
  * Knowledge bases (RAG) and long-term memory (Phase 3).
  *
  *   const docs = knowledgeBase({ name: "manual", embedder, store: vectors, trust: "trusted" });
- *   await docs.add([{ id: "devoluciones", text: "Las devoluciones se aceptan 30 días..." }]);
- *   const hits = await docs.search("¿puedo devolver un producto?");
+ *   await docs.add([{ id: "returns", text: "Returns are accepted within 30 days..." }]);
+ *   const hits = await docs.search("can I return a product?");
  *
  * Give it to an agent as a tool (searchTool) or as automatic recall (agent.memory.recall).
  */
@@ -68,8 +68,8 @@ const NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const SUBSPACE = /^[A-Za-z0-9_.@:-]{1,300}$/;
 
 /**
- * The sub-namespace of a person's (or a tenant's) data. With tenants, "cliente-42" of company A and "cliente-42"
- * of company B are different people: the tenant always goes first ("acme:cliente-42", "acme:global").
+ * The sub-namespace of a person's (or a tenant's) data. With tenants, "customer-42" of company A and "customer-42"
+ * of company B are different people: the tenant always goes first ("acme:customer-42", "acme:global").
  */
 export function subjectSpace(ctx: { tenantId?: string; resourceId?: string }, scope: "resource" | "tenant" = "resource"): string {
   const own = scope === "tenant" ? "shared" : ctx.resourceId ?? "global";

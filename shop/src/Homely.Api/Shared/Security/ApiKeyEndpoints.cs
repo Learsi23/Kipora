@@ -2,11 +2,11 @@ using System.Security.Cryptography;
 
 using Microsoft.EntityFrameworkCore;
 
-using Tiendaza.Api.Shared.Errors;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.Results;
+using Homely.Api.Shared.Errors;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.Results;
 
-namespace Tiendaza.Api.Shared.Security;
+namespace Homely.Api.Shared.Security;
 
 public sealed record CreateApiKeyRequest(string Name, IReadOnlyList<string> Scopes, int? ExpiresInDays);
 

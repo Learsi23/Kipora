@@ -2,6 +2,7 @@
   "name": "kipora",
   "version": "0.1.0",
   "description": "Kipora: a server with Studio, a panel where anyone can create, try and publish safe AI agents. npx kipora",
+  "license": "MIT",
   "keywords": [
     "ai",
     "agents",

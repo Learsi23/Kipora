@@ -1,6 +1,6 @@
-using Tiendaza.Api.Modules.Orders.Domain;
+using Homely.Api.Modules.Orders.Domain;
 
-namespace Tiendaza.Api.Modules.Orders.Services;
+namespace Homely.Api.Modules.Orders.Services;
 
 public sealed record CheckoutLine(Guid ProductId, int Quantity);
 

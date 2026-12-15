@@ -1,8 +1,8 @@
 using System.Text;
 
-using Tiendaza.Api.Modules.Identity.Domain;
-using Tiendaza.Api.Modules.Identity.Services;
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Modules.Identity.Domain;
+using Homely.Api.Modules.Identity.Services;
+using Homely.Api.Shared.Persistence;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 public static class IdentityExtensions
 {
@@ -56,7 +56,7 @@ public static class IdentityExtensions
         // were already sent stop working. The keys go to a mounted volume, never into the
         // database: a database dump alone must not be enough to forge those links.
         var keysPath = configuration["DataProtection:KeysPath"];
-        var dataProtection = services.AddDataProtection().SetApplicationName("Tiendaza");
+        var dataProtection = services.AddDataProtection().SetApplicationName("Homely");
 
         if (!string.IsNullOrWhiteSpace(keysPath))
         {

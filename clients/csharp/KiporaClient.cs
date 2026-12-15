@@ -1,10 +1,10 @@
 // Kipora client for .NET 8+ (C#). One file, no NuGet packages: copy it into your project.
 //
 //   var kipora = new KiporaClient("http://127.0.0.1:4320", Environment.GetEnvironmentVariable("KIPORA_API_KEY")!);
-//   var run = await kipora.RunAsync("soporte", "¿Dónde está mi pedido 1234?", resourceId: "cliente-42");
+//   var run = await kipora.RunAsync("support", "Where is my order 1234?", resourceId: "customer-42");
 //
 //   // The answer as it is written:
-//   var final = await kipora.RunStreamingAsync("soporte", "Hola", onText: t => Console.Write(t));
+//   var final = await kipora.RunStreamingAsync("support", "Hi", onText: t => Console.Write(t));
 //
 // Keep the API key in an environment variable or a secret store, never in the code.
 

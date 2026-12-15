@@ -4,16 +4,16 @@ import { callTool, mockProvider, router, say, type ModelRequest } from "@kipora/
 import { Kipora, agent, tool, type StreamChunk } from "../src/index.ts";
 
 const email = tool({
-  name: "enviar_email", description: "Envía un email", input: z.object({ to: z.string() }), effect: "unsafe",
-  policy: { approval: true }, run: async () => "enviado",
+  name: "send_email", description: "Sends an email", input: z.object({ to: z.string() }), effect: "unsafe",
+  policy: { approval: true }, run: async () => "shipped",
 });
 
 describe("streaming a run", () => {
   it("text arrives per model call, events arrive in order, and the result is unchanged", async () => {
-    const llm = mockProvider({ id: "m", script: [say("Hola, te ayudo con eso.")] });
+    const llm = mockProvider({ id: "m", script: [say("Hi, I can help with that.")] });
     const k = new Kipora({ providers: [llm], agents: [agent({ name: "a", instructions: "", model: router({ tiers: ["m/x"] }) })] });
     const chunks: StreamChunk[] = [];
-    const r = await k.run("a", "hola", { stream: (c) => chunks.push(c) });
+    const r = await k.run("a", "hello", { stream: (c) => chunks.push(c) });
     const text = chunks.filter((c) => c.type === "text");
     expect(text.length).toBeGreaterThan(1);
     expect(text.map((c) => c.type === "text" && c.delta).join("")).toBe(r.output);
@@ -28,10 +28,10 @@ describe("streaming a run", () => {
 
   it("an approval shows up live; a broken listener never breaks the run; without listeners nothing streams", async () => {
     const seen: ModelRequest[] = [];
-    const llm = mockProvider({ id: "m", script: [(req) => { seen.push(req); return callTool("enviar_email", { to: "a@b.c" }); }, (req) => { seen.push(req); return say("hecho"); }] });
+    const llm = mockProvider({ id: "m", script: [(req) => { seen.push(req); return callTool("send_email", { to: "a@b.c" }); }, (req) => { seen.push(req); return say("done"); }] });
     const k = new Kipora({ providers: [llm], agents: [agent({ name: "a", instructions: "", tools: [email], model: router({ tiers: ["m/x"] }) })] });
     const events: string[] = [];
-    const r = await k.run("a", "manda el email", {
+    const r = await k.run("a", "send the email", {
       stream: (c) => {
         if (c.type === "event") events.push(c.event);
         throw new Error("the browser tab was closed");

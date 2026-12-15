@@ -2,16 +2,16 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 
-using Tiendaza.Api.Modules.Identity.Domain;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Modules.Identity.Domain;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.Security;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
-namespace Tiendaza.Api.Modules.Identity.Services;
+namespace Homely.Api.Modules.Identity.Services;
 
 /// <inheritdoc />
 public sealed class TokenService(

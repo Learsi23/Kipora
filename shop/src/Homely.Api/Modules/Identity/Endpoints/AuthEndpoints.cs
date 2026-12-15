@@ -1,13 +1,13 @@
 using System.Security.Claims;
 
-using Tiendaza.Api.Modules.Identity.Contracts;
-using Tiendaza.Api.Modules.Identity.Services;
-using Tiendaza.Api.Shared.Errors;
-using Tiendaza.Api.Shared.RateLimiting;
-using Tiendaza.Api.Shared.Validation;
+using Homely.Api.Modules.Identity.Contracts;
+using Homely.Api.Modules.Identity.Services;
+using Homely.Api.Shared.Errors;
+using Homely.Api.Shared.RateLimiting;
+using Homely.Api.Shared.Validation;
 
 
-namespace Tiendaza.Api.Modules.Identity.Endpoints;
+namespace Homely.Api.Modules.Identity.Endpoints;
 
 public static class AuthEndpoints
 {

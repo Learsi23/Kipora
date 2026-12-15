@@ -2,7 +2,7 @@
 # Run it once, after Seed:AdminPassword is set and the API has been restarted.
 $api = "http://localhost:5290"
 $h = @{ "X-Tenant" = "default" }
-$email = "admin@tiendaza.se"
+$email = "admin@homely.se"
 $secure = Read-Host "Admin password for $email" -AsSecureString
 $password = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
 

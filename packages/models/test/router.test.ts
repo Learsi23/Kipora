@@ -45,7 +45,7 @@ describe("ModelRouter", () => {
 
   it("rejects malformed refs and unknown providers", () => {
     const r = new ModelRouter([local]);
-    expect(() => r.parse("sin-barra")).toThrow(/provider\/model/);
-    expect(() => r.parse("otro/modelo")).toThrow(/No provider registered/);
+    expect(() => r.parse("no-slash")).toThrow(/provider\/model/);
+    expect(() => r.parse("other/modelo")).toThrow(/No provider registered/);
   });
 });

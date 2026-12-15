@@ -3,7 +3,7 @@ using System.Globalization;
 using Serilog;
 using Serilog.Events;
 
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 public static class SerilogExtensions
 {

@@ -30,7 +30,7 @@ export function TeamChat() {
       setMessages((m) => [...m, reply.error ? { role: "assistant", text: reply.error, error: true } : { role: "assistant", text: reply.answer ?? "" }]);
       if (reply.paused) router.refresh(); // the new approval appears above
     } catch {
-      setMessages((m) => [...m, { role: "assistant", text: "No se pudo contactar con el asistente.", error: true }]);
+      setMessages((m) => [...m, { role: "assistant", text: "Could not reach the assistant.", error: true }]);
     } finally {
       setBusy(false);
     }
@@ -41,7 +41,7 @@ export function TeamChat() {
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
         {messages.length === 0 && (
           <p className="text-sm text-stone-500">
-            Prueba: «¿Qué categoría vendió más en noviembre de 2026?» o «Devuelve 50 kr del pedido 140001, llegó una taza rota».
+            Try: "Which category sold the most in November 2026?" or "Refund 50 kr of order 140001, a mug arrived broken".
           </p>
         )}
         {messages.map((m, i) => (
@@ -51,7 +51,7 @@ export function TeamChat() {
             </p>
           </div>
         ))}
-        {busy && <p className="text-sm text-stone-500">El asistente está trabajando… (con un modelo local puede tardar un minuto)</p>}
+        {busy && <p className="text-sm text-stone-500">The assistant is working… (with a local model it can take a minute)</p>}
       </div>
       <form
         className="flex gap-2 border-t border-stone-200 p-3"
@@ -60,8 +60,8 @@ export function TeamChat() {
           void send();
         }}
       >
-        <input value={input} onChange={(e) => setInput(e.target.value)} maxLength={2000} disabled={busy} className="input" placeholder="Escribe al asistente del equipo" aria-label="Mensaje" />
-        <button className="btn-primary" disabled={busy || !input.trim()}>Enviar</button>
+        <input value={input} onChange={(e) => setInput(e.target.value)} maxLength={2000} disabled={busy} className="input" placeholder="Write to the team assistant" aria-label="Message" />
+        <button className="btn-primary" disabled={busy || !input.trim()}>Send</button>
       </form>
     </div>
   );

@@ -1,8 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 
-using Tiendaza.Api.Shared.Domain;
+using Homely.Api.Shared.Domain;
 
-namespace Tiendaza.Api.Shared.Security;
+namespace Homely.Api.Shared.Security;
 
 /// <summary>
 /// Credential for service-to-service callers. Stored hashed, scoped, and expiring:

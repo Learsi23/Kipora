@@ -9,7 +9,7 @@ export const PANEL_CSP =
   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export const PANEL_HTML = `<!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,58 +22,58 @@ export const PANEL_HTML = `<!DOCTYPE html>
   <header>
     <h1>Kipora</h1>
     <form id="login" class="login">
-      <label for="key">Clave de API</label>
+      <label for="key">API key</label>
       <input id="key" type="password" autocomplete="off" placeholder="kip_..." required>
-      <button type="submit">Entrar</button>
+      <button type="submit">Sign in</button>
     </form>
-    <button id="logout" class="ghost" hidden>Salir</button>
+    <button id="logout" class="ghost" hidden>Sign out</button>
   </header>
   <p id="status" class="status" role="status"></p>
 
   <main id="app" hidden>
-    <nav class="nav"><a href="#chat">Probar</a><a href="#gasto">Gasto</a><a href="#aprobaciones">Aprobaciones</a><a href="#runs-sec">Runs</a></nav>
+    <nav class="nav"><a href="#chat">Try</a><a href="#spend">Spend</a><a href="#approvals-sec">Approvals</a><a href="#runs-sec">Runs</a></nav>
 
     <section id="chat">
       <div class="row">
-        <h2>Probar un agente</h2>
+        <h2>Try an agent</h2>
         <div class="filters">
-          <label>Agente <select id="ch-agent"></select></label>
-          <label>Persona <input id="ch-resource" placeholder="resourceId (opcional)" size="16"></label>
-          <button id="ch-new" class="ghost" type="button">Nueva conversación</button>
+          <label>Agent <select id="ch-agent"></select></label>
+          <label>Person <input id="ch-resource" placeholder="resourceId (optional)" size="16"></label>
+          <button id="ch-new" class="ghost" type="button">New conversation</button>
         </div>
       </div>
-      <p class="meta">Cada mensaje es un run real (queda en el ledger y cuesta lo que cueste el modelo). La respuesta aparece mientras se escribe. Conversación <span id="ch-thread" class="mono"></span></p>
+      <p class="meta">Every message is a real run (it stays in the ledger and costs whatever the model costs). The answer appears as it is written. Conversation <span id="ch-thread" class="mono"></span></p>
       <div id="ch-log" class="chatlog" aria-live="polite"></div>
       <form id="ch-form" class="chatform">
-        <textarea id="ch-input" placeholder="Escribe como lo haría un cliente… (Enter envía, Mayús+Enter salto de línea)" maxlength="20000" required></textarea>
-        <button type="submit">Enviar</button>
+        <textarea id="ch-input" placeholder="Write as a customer would… (Enter sends, Shift+Enter for a new line)" maxlength="20000" required></textarea>
+        <button type="submit">Send</button>
       </form>
     </section>
 
-    <section id="gasto">
+    <section id="spend">
       <div class="row">
-        <h2>Gasto</h2>
+        <h2>Spend</h2>
         <div class="filters">
-          <label>Agrupar por
-            <select id="groupBy"><option value="day">Día</option><option value="agent">Agente</option><option value="model">Modelo</option><option value="tenant">Empresa</option></select>
+          <label>Group by
+            <select id="groupBy"><option value="day">Day</option><option value="agent">Agent</option><option value="model">Model</option><option value="tenant">Tenant</option></select>
           </label>
-          <label>Período
-            <select id="range"><option value="7">7 días</option><option value="30" selected>30 días</option><option value="90">90 días</option><option value="0">Todo</option></select>
+          <label>Period
+            <select id="range"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="0">All</option></select>
           </label>
         </div>
       </div>
       <div class="tiles">
-        <div class="tile"><span class="label">Gasto total</span><span id="t-cost" class="value">-</span></div>
+        <div class="tile"><span class="label">Total spend</span><span id="t-cost" class="value">-</span></div>
         <div class="tile"><span class="label" id="t-count-label">Runs</span><span id="t-count" class="value">-</span></div>
-        <div class="tile"><span class="label">Tokens entrada / salida</span><span id="t-tokens" class="value">-</span></div>
+        <div class="tile"><span class="label">Tokens in / out</span><span id="t-tokens" class="value">-</span></div>
       </div>
       <div id="chart" class="chart" aria-hidden="true"></div>
       <div id="tooltip" class="tooltip" hidden></div>
-      <table id="costs"><thead><tr><th id="c-key">Día</th><th class="num">Gasto (USD)</th><th class="num" id="c-count">Runs</th><th class="num">Tokens entrada</th><th class="num">Tokens salida</th></tr></thead><tbody></tbody></table>
+      <table id="costs"><thead><tr><th id="c-key">Day</th><th class="num">Spend (USD)</th><th class="num" id="c-count">Runs</th><th class="num">Tokens in</th><th class="num">Tokens out</th></tr></thead><tbody></tbody></table>
     </section>
 
-    <section id="aprobaciones">
-      <h2>Esperando aprobación</h2>
+    <section id="approvals-sec">
+      <h2>Waiting for approval</h2>
       <div id="approvals"></div>
     </section>
 
@@ -81,12 +81,12 @@ export const PANEL_HTML = `<!DOCTYPE html>
       <div class="row">
         <h2>Runs</h2>
         <div class="filters">
-          <label>Estado
-            <select id="runStatus"><option value="">Todos</option><option>running</option><option>paused</option><option>waiting</option><option>completed</option><option>failed</option></select>
+          <label>Status
+            <select id="runStatus"><option value="">All</option><option>running</option><option>paused</option><option>waiting</option><option>completed</option><option>failed</option></select>
           </label>
         </div>
       </div>
-      <table id="runs"><thead><tr><th>Creado</th><th>Agente / workflow</th><th>Estado</th><th class="num">Gasto (USD)</th><th>Id</th></tr></thead><tbody></tbody></table>
+      <table id="runs"><thead><tr><th>Created</th><th>Agent / workflow</th><th>Status</th><th class="num">Spend (USD)</th><th>Id</th></tr></thead><tbody></tbody></table>
     </section>
 
     <section id="inspector" hidden>
@@ -94,27 +94,27 @@ export const PANEL_HTML = `<!DOCTYPE html>
         <h2>Run <span id="i-id" class="mono"></span></h2>
         <div class="actions">
           <span id="i-verify" class="badge"></span>
-          <button id="i-export" class="ghost">Descargar export</button>
-          <button id="i-close" class="ghost">Cerrar</button>
+          <button id="i-export" class="ghost">Download export</button>
+          <button id="i-close" class="ghost">Close</button>
         </div>
       </div>
       <p id="i-meta" class="meta"></p>
-      <label class="slider">Viaje en el tiempo: paso <span id="i-pos"></span>
+      <label class="slider">Time travel: step <span id="i-pos"></span>
         <input id="i-slider" type="range" min="0" value="0">
       </label>
       <div class="split">
         <ol id="i-steps" class="steps"></ol>
         <div>
           <div id="i-step" class="step-detail"></div>
-          <h3>Conversación en este punto</h3>
+          <h3>Conversation at this point</h3>
           <div id="i-conv" class="conv"></div>
           <form id="i-fork" class="fork" hidden>
-            <h3>Bifurcar desde aquí</h3>
-            <p class="meta">Lo anterior se reutiliza del ledger (sin volver a llamar al modelo ni a las herramientas); solo se ejecuta lo nuevo.</p>
-            <label>Modelo <input id="f-model" placeholder="proveedor/modelo (vacío = el mismo)"></label>
-            <label>Etiqueta <input id="f-label" placeholder="fork" maxlength="40"></label>
-            <label class="wide">Instrucciones <textarea id="f-instr" placeholder="Vacío = las mismas" maxlength="20000"></textarea></label>
-            <button type="submit">Bifurcar</button>
+            <h3>Fork from here</h3>
+            <p class="meta">Everything before is reused from the ledger (no new model or tool calls); only what is new runs.</p>
+            <label>Model <input id="f-model" placeholder="provider/model (empty = the same)"></label>
+            <label>Label <input id="f-label" placeholder="fork" maxlength="40"></label>
+            <label class="wide">Instructions <textarea id="f-instr" placeholder="Empty = the same" maxlength="20000"></textarea></label>
+            <button type="submit">Fork</button>
           </form>
         </div>
       </div>
@@ -233,7 +233,7 @@ export const PANEL_JS = `
 const $ = (id) => document.getElementById(id);
 const KEY = "kipora.apiKey";
 const usd = (n) => n < 0.01 && n > 0 ? "$" + n.toFixed(6) : "$" + n.toFixed(2);
-const int = (n) => Math.round(n).toLocaleString("es");
+const int = (n) => Math.round(n).toLocaleString();
 
 function el(tag, props = {}, ...children) {
   const e = document.createElement(tag);
@@ -250,16 +250,16 @@ function status(msg, error = false) {
 async function api(path, init = {}) {
   const res = await fetch(path, { ...init, headers: { authorization: "Bearer " + sessionStorage.getItem(KEY), "content-type": "application/json" } });
   const body = await res.json().catch(() => ({}));
-  if (res.status === 401) { logout(); throw new Error("Clave no válida"); }
+  if (res.status === 401) { logout(); throw new Error("Invalid key"); }
   if (!res.ok) throw new Error(body.message || "Error " + res.status);
   return body;
 }
 
 // ---------- costs ----------
-const LABELS = { day: ["Día", "Runs"], agent: ["Agente", "Runs"], model: ["Modelo", "Llamadas"], tenant: ["Empresa", "Runs"] };
+const LABELS = { day: ["Day", "Runs"], agent: ["Agent", "Runs"], model: ["Model", "Calls"], tenant: ["Tenant", "Runs"] };
 
 // Runs without a tenant are grouped under an empty key.
-const label = (key, groupBy) => (groupBy === "tenant" && !key ? "(sin empresa)" : key);
+const label = (key, groupBy) => (groupBy === "tenant" && !key ? "(no tenant)" : key);
 
 async function loadCosts() {
   const groupBy = $("groupBy").value;
@@ -288,7 +288,7 @@ function drawChart(rows, groupBy) {
   const max = Math.max(0, ...rows.map((r) => r.costUsd));
   if (!rows.length || max === 0) {
     chart.className = "chart horizontal";
-    chart.append(el("div", { class: "empty" }, rows.length ? "Sin gasto en este período (solo modelos locales)." : "Sin datos en este período."));
+    chart.append(el("div", { class: "empty" }, rows.length ? "No spend in this period (local models only)." : "No data in this period."));
     return;
   }
   const tip = (r) => label(r.key, groupBy) + "\\n" + usd(r.costUsd) + " · " + int(r.count) + " " + LABELS[groupBy][1].toLowerCase();
@@ -318,25 +318,25 @@ function hover(node, text) {
 async function loadApprovals() {
   const list = await api("/approvals");
   const box = $("approvals");
-  if (!list.length) { box.replaceChildren(el("div", { class: "empty" }, "Nada pendiente.")); return; }
+  if (!list.length) { box.replaceChildren(el("div", { class: "empty" }, "Nothing pending.")); return; }
   box.replaceChildren(...list.map((a) => {
-    const note = el("textarea", { placeholder: "Nota (opcional, la verá el modelo si rechazas)", maxLength: 2000 });
+    const note = el("textarea", { placeholder: "Note (optional; the model sees it if you deny)", maxLength: 2000 });
     const decide = async (approved, btns) => {
       btns.forEach((b) => (b.disabled = true));
       try {
         await api("/runs/" + encodeURIComponent(a.runId) + "/approvals/" + encodeURIComponent(a.stepKey),
           { method: "POST", body: JSON.stringify({ approved, ...(note.value.trim() ? { note: note.value.trim() } : {}) }) });
-        status(approved ? "Aprobado." : "Rechazado.");
+        status(approved ? "Approved." : "Denied.");
         await refresh();
       } catch (err) { status(err.message, true); btns.forEach((b) => (b.disabled = false)); }
     };
-    const yes = el("button", {}, "Aprobar");
-    const no = el("button", { class: "ghost" }, "Rechazar");
+    const yes = el("button", {}, "Approve");
+    const no = el("button", { class: "ghost" }, "Deny");
     yes.onclick = () => decide(true, [yes, no]);
     no.onclick = () => decide(false, [yes, no]);
     return el("div", { class: "approval" },
-      el("div", {}, el("b", {}, a.tool), " · agente ", el("span", { class: "mono" }, a.agent), " · ", new Date(a.requestedAt).toLocaleString("es")),
-      ...(a.taintedBy ? [el("div", { class: "warn" }, "⚠ El agente leyó contenido no confiable de «" + a.taintedBy + "» antes de pedir esto.")] : []),
+      el("div", {}, el("b", {}, a.tool), " · agent ", el("span", { class: "mono" }, a.agent), " · ", new Date(a.requestedAt).toLocaleString()),
+      ...(a.taintedBy ? [el("div", { class: "warn" }, "⚠ The agent read untrusted content from '" + a.taintedBy + "' before asking for this.")] : []),
       el("pre", {}, JSON.stringify(a.args, null, 2)),
       el("div", { class: "actions" }, note, yes, no));
   }));
@@ -347,10 +347,10 @@ async function loadRuns() {
   const s = $("runStatus").value;
   const runs = await api("/runs?limit=50" + (s ? "&status=" + s : ""));
   $("runs").tBodies[0].replaceChildren(...runs.map((r) => {
-    const open = el("button", { class: "linklike mono", title: "Abrir en el inspector" }, r.id);
+    const open = el("button", { class: "linklike mono", title: "Open in the inspector" }, r.id);
     open.onclick = () => inspect(r.id).catch((e) => status(e.message, true));
     return el("tr", {},
-      el("td", {}, new Date(r.createdAt).toLocaleString("es")), el("td", {}, r.agent),
+      el("td", {}, new Date(r.createdAt).toLocaleString()), el("td", {}, r.agent),
       el("td", {}, el("span", { class: "badge " + r.status }, r.status)),
       el("td", { class: "num" }, r.costUsd.toFixed(6)), el("td", {}, open));
   }));
@@ -368,10 +368,10 @@ async function inspect(id) {
   const v = $("i-verify");
   const sig = check.signatures;
   v.className = "badge " + (check.ok ? "ok" : "bad");
-  v.textContent = !check.ok ? "Ledger NO íntegro: " + (check.reason || "") :
-    sig.count ? "Íntegro · firmado hasta el evento " + sig.lastSignedSeq : "Íntegro (cadena de hashes) · sin firma";
+  v.textContent = !check.ok ? "Ledger NOT intact: " + (check.reason || "") :
+    sig.count ? "Intact · signed up to event " + sig.lastSignedSeq : "Intact (hash chain) · not signed";
   $("i-meta").textContent = run.status + " · " + usd(run.costUsd) + " · " + int(run.tokensIn) + " / " + int(run.tokensOut) + " tokens" +
-    (timeline.forkedFrom ? " · bifurcado de " + timeline.forkedFrom.runId + " (evento " + timeline.forkedFrom.seq + ")" : "");
+    (timeline.forkedFrom ? " · forked from " + timeline.forkedFrom.runId + " (event " + timeline.forkedFrom.seq + ")" : "");
   const slider = $("i-slider");
   slider.max = String(Math.max(0, current.steps.length - 1));
   $("i-steps").replaceChildren(...current.steps.map((s, i) => {
@@ -387,20 +387,20 @@ async function inspect(id) {
 function showStep(i) {
   const s = current.steps[i];
   if (!s) return;
-  $("i-pos").textContent = (i + 1) + " de " + current.steps.length;
+  $("i-pos").textContent = (i + 1) + " of " + current.steps.length;
   [...$("i-steps").children].forEach((li, j) => { li.className = j === i ? "current" : j > i ? "future" : ""; });
   $("i-steps").children[i].scrollIntoView({ block: "nearest" });
   $("i-step").replaceChildren(
     el("div", {}, el("b", {}, s.title)),
-    el("div", { class: "meta" }, "Evento " + s.seq + " · " + s.type + " · " + new Date(s.at).toLocaleString("es") +
-      " · acumulado " + usd(s.costUsd) + " · " + int(s.tokensIn) + " / " + int(s.tokensOut) + " tokens"),
+    el("div", { class: "meta" }, "Event " + s.seq + " · " + s.type + " · " + new Date(s.at).toLocaleString() +
+      " · total so far " + usd(s.costUsd) + " · " + int(s.tokensIn) + " / " + int(s.tokensOut) + " tokens"),
     ...(s.detail ? [el("pre", {}, s.detail)] : []));
   const conv = current.steps.slice(0, i + 1).filter((x) => x.message).map((x) => x.message);
   $("i-conv").replaceChildren(...(conv.length ? conv.map((m) => el("div", { class: "msg " + m.role },
-    el("div", { class: "who" }, m.role === "user" ? "Usuario" : m.role === "assistant" ? "Modelo" : "Herramienta " + (m.name || "")),
+    el("div", { class: "who" }, m.role === "user" ? "User" : m.role === "assistant" ? "Model" : "Tool " + (m.name || "")),
     ...(m.content ? [el("pre", {}, m.content)] : []),
     ...(m.toolCalls ? m.toolCalls.map((c) => el("pre", {}, "→ " + c.name + " " + JSON.stringify(c.args))) : []))) :
-    [el("div", { class: "empty" }, "Todavía nada.")]));
+    [el("div", { class: "empty" }, "Nothing yet.")]));
   $("i-fork").hidden = !s.forkable;
   $("i-fork").dataset.seq = String(s.seq);
 }
@@ -413,7 +413,7 @@ $("i-export").onclick = async () => {
     const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" })), download: current.id + ".json" });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    status("Export descargado. Compruébalo sin servidor: pnpm ledger:verify " + current.id + ".json");
+    status("Export downloaded. Check it without a server: pnpm ledger:verify " + current.id + ".json");
   } catch (err) { status(err.message, true); }
 };
 $("i-fork").addEventListener("submit", async (e) => {
@@ -425,10 +425,10 @@ $("i-fork").addEventListener("submit", async (e) => {
   if (model) body.model = model;
   if (label) body.label = label;
   if (instr) body.instructions = instr;
-  status("Bifurcando…");
+  status("Forking…");
   try {
     const r = await api("/runs/" + encodeURIComponent(current.id) + "/fork", { method: "POST", body: JSON.stringify(body) });
-    status("Nueva rama " + r.id + ": " + r.status);
+    status("New branch " + r.id + ": " + r.status);
     await refresh();
     await inspect(r.id);
   } catch (err) { status(err.message, true); } finally { btn.disabled = false; }
@@ -478,9 +478,9 @@ function activityText(e) {
     case "tool.called": return "→ " + d.tool + " " + short(d.args);
     case "tool.completed": return "← " + d.tool + ": " + short(d.content);
     case "tool.failed": case "tool.blocked": return "✗ " + d.tool + ": " + short(d.content);
-    case "approval.requested": return "⏸ " + d.tool + " espera aprobación (sección Aprobaciones)";
-    case "model.escalated": return "↑ escala de " + d.from + " a " + d.to + " (" + d.reason + ")";
-    case "model.failed": return "⚠ " + d.model + " falló (" + d.reason + "), se reintenta";
+    case "approval.requested": return "⏸ " + d.tool + " is waiting for approval (Approvals section)";
+    case "model.escalated": return "↑ escalated from " + d.from + " to " + d.to + " (" + d.reason + ")";
+    case "model.failed": return "⚠ " + d.model + " failed (" + d.reason + "), retrying";
     default: return null;
   }
 }
@@ -507,7 +507,7 @@ $("ch-form").addEventListener("submit", async (e) => {
   try {
     const res = await fetch("/runs/stream", { method: "POST", body: JSON.stringify(body),
       headers: { authorization: "Bearer " + sessionStorage.getItem(KEY), "content-type": "application/json" } });
-    if (res.status === 401) { logout(); throw new Error("Clave no válida"); }
+    if (res.status === 401) { logout(); throw new Error("Invalid key"); }
     if (!res.ok || !res.body) { const err = await res.json().catch(() => ({})); throw new Error(err.message || "Error " + res.status); }
     for await (const m of sse(res.body)) {
       if (m.event === "text") {
@@ -526,7 +526,7 @@ $("ch-form").addEventListener("submit", async (e) => {
           if (!bubble) bubble = add(el("div", { class: "bubble agent" }));
           bubble.textContent = out;
         }
-        const open = el("button", { class: "linklike mono", type: "button" }, "inspeccionar");
+        const open = el("button", { class: "linklike mono", type: "button" }, "inspect");
         open.onclick = () => inspect(r.id).catch((err) => status(err.message, true));
         add(el("div", { class: "runline" }, el("span", { class: "badge " + r.status }, r.status),
           usd(r.costUsd) + " · " + int(r.tokensIn) + " / " + int(r.tokensOut) + " tokens" + (r.error ? " · " + r.error : ""), open));
@@ -545,7 +545,7 @@ $("ch-form").addEventListener("submit", async (e) => {
 async function refresh() {
   try {
     await Promise.all([loadCosts(), loadApprovals(), loadRuns()]);
-    status("Actualizado " + new Date().toLocaleTimeString("es"));
+    status("Updated " + new Date().toLocaleTimeString());
   } catch (err) { status(err.message, true); }
 }
 

@@ -4,22 +4,22 @@ import { resetPassword } from "@/app/actions/auth";
 import { AuthForm, Input } from "@/components/auth-form";
 import { Notice } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Nueva contraseña", robots: { index: false } };
+export const metadata: Metadata = { title: "New password", robots: { index: false } };
 
 /** From the email: /reset-password?email=…&token=… */
 export default async function ResetPasswordPage({ searchParams }: PageProps<"/reset-password">) {
   const { email, token } = await searchParams;
   if (typeof email !== "string" || typeof token !== "string") {
-    return <Notice kind="error">El enlace está incompleto. Ábrelo desde el correo.</Notice>;
+    return <Notice kind="error">The link is incomplete. Open it from the email.</Notice>;
   }
   return (
     <div className="mx-auto max-w-sm">
-      <h1 className="mb-6 text-2xl font-bold">Nueva contraseña</h1>
-      <AuthForm action={resetPassword} submit="Guardar" footer={<Link href="/login" className="text-sm text-brand-700 hover:underline">Ir a entrar</Link>}>
+      <h1 className="mb-6 text-2xl font-bold">New password</h1>
+      <AuthForm action={resetPassword} submit="Save" footer={<Link href="/login" className="text-sm text-brand-700 hover:underline">Go to sign in</Link>}>
         <input type="hidden" name="email" value={email} />
         <input type="hidden" name="token" value={token} />
-        <Input name="password" label="Nueva contraseña (mínimo 10 caracteres, con mayúscula, minúscula y número)" type="password" autoComplete="new-password" minLength={10} />
-        <Input name="confirm" label="Repítela" type="password" autoComplete="new-password" minLength={10} />
+        <Input name="password" label="New password (at least 10 characters, with an upper-case letter, a lower-case letter and a number)" type="password" autoComplete="new-password" minLength={10} />
+        <Input name="confirm" label="Repeat it" type="password" autoComplete="new-password" minLength={10} />
       </AuthForm>
     </div>
   );

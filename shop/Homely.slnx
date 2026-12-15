@@ -1,5 +1,5 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Tiendaza.Api/Tiendaza.Api.csproj" />
+    <Project Path="src/Homely.Api/Homely.Api.csproj" />
   </Folder>
 </Solution>

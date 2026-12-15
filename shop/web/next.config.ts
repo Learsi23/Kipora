@@ -23,7 +23,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // @kipora/client comes from this repository as TypeScript source (packages/client).
   transpilePackages: ["@kipora/client"],
-  // Panel → Documentos uploads PDFs of up to 10 MB through a Server Action (the default limit is 1 MB).
+  // Panel → Documents uploads PDFs of up to 10 MB through a Server Action (the default limit is 1 MB).
   experimental: { serverActions: { bodySizeLimit: "11mb" } },
   turbopack: {
     rules: {

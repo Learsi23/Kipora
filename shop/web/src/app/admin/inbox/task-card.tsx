@@ -22,14 +22,14 @@ export interface Task {
 }
 
 export const KINDS: Record<string, string> = {
-  Handoff: "Quiere hablar con una persona",
-  Return: "Devolución",
-  Restock: "Reponer",
-  ProductText: "Texto de producto",
-  ReviewReply: "Respuesta a reseña",
-  Risk: "Pedido para revisar",
-  CatalogIssue: "Catálogo",
-  Briefing: "Resumen del día",
+  Handoff: "Wants to talk to a person",
+  Return: "Refund",
+  Restock: "Restock",
+  ProductText: "Product text",
+  ReviewReply: "Review reply",
+  Risk: "Order to check",
+  CatalogIssue: "Catalogue",
+  Briefing: "Daily briefing",
 };
 
 export function TaskCard({ task, createdAt }: { task: Task; createdAt: string }) {
@@ -46,7 +46,7 @@ export function TaskCard({ task, createdAt }: { task: Task; createdAt: string })
       {(task.orderNumber || task.customerEmail) && (
         <p className="mt-2 text-sm text-stone-600">
           {task.orderNumber && (
-            <a className="underline" href={`/admin/orders/${task.orderNumber}`}>Pedido {task.orderNumber}</a>
+            <a className="underline" href={`/admin/orders/${task.orderNumber}`}>Order {task.orderNumber}</a>
           )}
           {task.orderNumber && task.customerEmail && " · "}
           {task.customerEmail && <a className="underline" href={`mailto:${task.customerEmail}`}>{task.customerEmail}</a>}
@@ -54,7 +54,7 @@ export function TaskCard({ task, createdAt }: { task: Task; createdAt: string })
       )}
       {task.proposedText && (
         <div className="mt-3">
-          <p className="text-xs uppercase tracking-wide text-stone-500">Propuesta</p>
+          <p className="text-xs uppercase tracking-wide text-stone-500">Proposal</p>
           <p className="whitespace-pre-wrap rounded-md bg-stone-50 p-2 text-sm">{task.proposedText}</p>
         </div>
       )}
@@ -67,10 +67,10 @@ export function TaskCard({ task, createdAt }: { task: Task; createdAt: string })
           {state.error && <Notice kind="error">{state.error}</Notice>}
           <div className="flex flex-wrap gap-2">
             {task.kind === "ProductText" && task.proposedText && (
-              <SubmitButton name="decision" value="apply" pending="Aplicando…">Aplicar en la tienda</SubmitButton>
+              <SubmitButton name="decision" value="apply" pending="Applying…">Apply in the shop</SubmitButton>
             )}
-            <SubmitButton name="decision" value="done" className="btn-secondary">Hecho</SubmitButton>
-            <SubmitButton name="decision" value="dismiss" className="btn-secondary">Descartar</SubmitButton>
+            <SubmitButton name="decision" value="done" className="btn-secondary">Done</SubmitButton>
+            <SubmitButton name="decision" value="dismiss" className="btn-secondary">Dismiss</SubmitButton>
           </div>
         </form>
       )}

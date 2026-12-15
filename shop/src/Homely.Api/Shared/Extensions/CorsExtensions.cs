@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 public static class CorsExtensions
 {

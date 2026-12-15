@@ -1,8 +1,8 @@
-using Tiendaza.Api.Shared.Persistence.Providers;
+using Homely.Api.Shared.Persistence.Providers;
 
 using Microsoft.EntityFrameworkCore;
 
-namespace Tiendaza.Api.Shared.Persistence;
+namespace Homely.Api.Shared.Persistence;
 
 /// <summary>
 /// The companion to <see cref="IEntityTypeConfiguration{TEntity}"/> for the rare mapping

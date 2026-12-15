@@ -1,6 +1,6 @@
 using System.Linq.Expressions;
 
-namespace Tiendaza.Api.Shared.Pagination;
+namespace Homely.Api.Shared.Pagination;
 
 /// <summary>
 /// Case-insensitive "contains" that every provider can translate.

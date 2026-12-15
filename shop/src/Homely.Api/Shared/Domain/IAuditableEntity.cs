@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Domain;
+namespace Homely.Api.Shared.Domain;
 
 /// <summary>
 /// Stamped automatically by <see cref="Persistence.Interceptors.AuditingInterceptor"/>.

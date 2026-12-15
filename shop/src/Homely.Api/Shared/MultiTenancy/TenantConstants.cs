@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.MultiTenancy;
+namespace Homely.Api.Shared.MultiTenancy;
 
 public static class TenantConstants
 {

@@ -1,7 +1,7 @@
 /** Starting points for a new agent: an empty spec, or a full example to copy and change. */
 import { readFileSync } from "node:fs";
 
-export const TEMPLATES = ["blank", "clinica-sonrisa"] as const;
+export const TEMPLATES = ["blank", "smile-clinic"] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 const DIR = new URL("../templates/", import.meta.url);

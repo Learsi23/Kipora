@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore.Migrations;
 
-namespace Tiendaza.Api.Shared.Persistence;
+namespace Homely.Api.Shared.Persistence;
 
 /// <summary>
 /// SQL for Row-Level Security, used from migrations. Kept in one place so every tenant
@@ -9,7 +9,7 @@ namespace Tiendaza.Api.Shared.Persistence;
 public static class RowLevelSecurity
 {
     /// <summary>The login role the API runs as. It must not own the tables and must not have BYPASSRLS.</summary>
-    public const string AppRole = "tiendaza_app";
+    public const string AppRole = "homely_app";
 
     private const string CurrentTenant = "NULLIF(current_setting('app.tenant_id', true), '')::uuid";
 

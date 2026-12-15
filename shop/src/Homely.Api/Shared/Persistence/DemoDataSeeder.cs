@@ -2,9 +2,9 @@ using Microsoft.EntityFrameworkCore;
 
 using Npgsql;
 
-using Tiendaza.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.MultiTenancy;
 
-namespace Tiendaza.Api.Shared.Persistence;
+namespace Homely.Api.Shared.Persistence;
 
 /// <summary>
 /// Fills an empty shop with a year of realistic data: 12 categories, 25 brands, 5,000
@@ -86,7 +86,7 @@ public sealed class DemoDataSeeder(AppDbContext db, ITenantContext tenant, ILogg
 
         INSERT INTO products (id, tenant_id, sku, name, slug, description, price, stock, is_active, category_id, brand_id, created_at)
         SELECT uuidv7(), @tenant,
-               'TZ-' || lpad(n::text, 5, '0'),
+               'HM-' || lpad(n::text, 5, '0'),
                name,
                lower(replace(name, ' ', '-')),
                'A ' || lower(style) || ' ' || lower(noun) || ' in ' || lower(finish) || '. Designed in Sweden, made to last.',

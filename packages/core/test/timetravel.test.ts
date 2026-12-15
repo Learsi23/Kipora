@@ -5,18 +5,18 @@ import { callTool, mockProvider, router, say } from "@kipora/models";
 import { Kipora, agent, conversationAt, tool } from "../src/index.ts";
 
 let lookups = 0;
-const consultar = tool({
-  name: "consultar_pedido", description: "Estado de un pedido", input: z.object({ pedidoId: z.string() }), effect: "read",
-  run: ({ pedidoId }) => { lookups++; return { pedidoId, estado: "enviado" }; },
+const look_up = tool({
+  name: "look_up_order", description: "Status of an order", input: z.object({ orderId: z.string() }), effect: "read",
+  run: ({ orderId }) => { lookups++; return { orderId, status: "shipped" }; },
 });
 
 function setup(extra: Partial<ConstructorParameters<typeof Kipora>[0]> = {}) {
-  const a = mockProvider({ id: "a", script: [callTool("consultar_pedido", { pedidoId: "1234" }), say("Mal: no sé nada.")] });
-  const b = mockProvider({ id: "b", script: [say("Tu pedido 1234 está enviado.")] });
+  const a = mockProvider({ id: "a", script: [callTool("look_up_order", { orderId: "1234" }), say("Wrong: I know nothing.")] });
+  const b = mockProvider({ id: "b", script: [say("Your order 1234 has shipped.")] });
   const store = new MemoryStore();
   const k = new Kipora({
     store, providers: [a, b], ...extra,
-    agents: [agent({ name: "soporte", instructions: "Eres soporte.", tools: [consultar], model: router({ tiers: ["a/m"] }) })],
+    agents: [agent({ name: "support", instructions: "You are support.", tools: [look_up], model: router({ tiers: ["a/m"] }) })],
   });
   return { k, a, b, store };
 }
@@ -24,10 +24,10 @@ function setup(extra: Partial<ConstructorParameters<typeof Kipora>[0]> = {}) {
 describe("timeline", () => {
   it("turns the ledger into steps with the conversation at each point", async () => {
     const { k } = setup();
-    const r = await k.run("soporte", "¿Dónde está mi pedido 1234?");
+    const r = await k.run("support", "Where is my order 1234?");
     const t = await k.timeline(r.id);
     expect(t.steps.map((s) => s.kind)).toEqual(["start", "model", "model", "tool", "tool", "model", "model", "status"]);
-    expect(t.steps[2]!.title).toBe("a/m asks for consultar_pedido");
+    expect(t.steps[2]!.title).toBe("a/m asks for look_up_order");
     const toolDone = t.steps.find((s) => s.type === "tool.completed")!;
     expect(toolDone.forkable).toBe(true);
     expect(conversationAt(t, toolDone.seq).map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
@@ -38,18 +38,18 @@ describe("timeline", () => {
 describe("fork", () => {
   it("replays the prefix from the ledger and goes on with another model", async () => {
     const { k, a, b } = setup();
-    const r = await k.run("soporte", "¿Dónde está mi pedido 1234?");
+    const r = await k.run("support", "Where is my order 1234?");
     const toolDone = (await k.timeline(r.id)).steps.find((s) => s.type === "tool.completed")!;
     lookups = 0;
     const callsA = a.calls.length;
 
     const f = await k.fork(r.id, { atSeq: toolDone.seq, model: "b/m", label: "llama" });
     expect(f.status).toBe("completed");
-    expect(f.output).toBe("Tu pedido 1234 está enviado.");
+    expect(f.output).toBe("Your order 1234 has shipped.");
     expect(lookups).toBe(0); // the tool was not run again
     expect(a.calls.length).toBe(callsA); // nor was the first model
     expect(b.calls.length).toBe(1);
-    expect((await k.store.getRun(f.id))!.agent).toBe("soporte~llama");
+    expect((await k.store.getRun(f.id))!.agent).toBe("support~llama");
     const t = await k.timeline(f.id);
     expect(t.forkedFrom).toEqual({ runId: r.id, seq: toolDone.seq });
     // The copied step was paid for by the original run.
@@ -59,7 +59,7 @@ describe("fork", () => {
 
   it("refuses points that are not forkable and workflows", async () => {
     const { k } = setup();
-    const r = await k.run("soporte", "hola");
+    const r = await k.run("support", "hello");
     const requested = (await k.timeline(r.id)).steps.find((s) => s.type === "model.requested")!;
     await expect(k.fork(r.id, { atSeq: requested.seq })).rejects.toThrow(/not a point/);
     await expect(k.fork("run_nope")).rejects.toThrow(/does not exist/);
@@ -70,7 +70,7 @@ describe("signing", () => {
   it("signs every stop, verifies with the public key and detects a rewritten chain", async () => {
     const keys = generateSigningKeys("t1");
     const { k, store } = setup({ signer: parseSigningKey(keys.privateKey) });
-    const r = await k.run("soporte", "¿Dónde está mi pedido 1234?");
+    const r = await k.run("support", "Where is my order 1234?");
     const events = await k.events(r.id);
     expect(events.at(-1)!.type).toBe("run.signed");
     const v = await k.verify(r.id);

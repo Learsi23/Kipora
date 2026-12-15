@@ -1,6 +1,6 @@
-using Tiendaza.Api.Modules.Identity.Domain;
+using Homely.Api.Modules.Identity.Domain;
 
-namespace Tiendaza.Api.Modules.Identity.Services;
+namespace Homely.Api.Modules.Identity.Services;
 
 public interface ITokenService
 {

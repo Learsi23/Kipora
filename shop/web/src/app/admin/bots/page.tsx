@@ -17,7 +17,7 @@ export default async function BotsPage() {
       <div>
         <h1 className="text-2xl font-bold">Bots</h1>
         <p className="text-stone-500">
-          Chatbots para esta tienda u otras webs. Cada uno con su aspecto, su saludo y sus instrucciones; responden con datos reales.
+          Chatbots for this shop or other websites. Each with its own look, greeting and instructions; they answer with real data.
         </p>
       </div>
 
@@ -34,7 +34,7 @@ export default async function BotsPage() {
                 </span>
               </span>
               <span className="text-xs text-stone-500">
-                {SHAPES[b.shape]} · {b.isActive ? "activo" : "apagado"}
+                {SHAPES[b.shape]} · {b.isActive ? "active" : "off"}
               </span>
             </Link>
           ))}
@@ -42,7 +42,7 @@ export default async function BotsPage() {
       )}
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Nuevo bot</h2>
+        <h2 className="text-lg font-semibold">New bot</h2>
         <BotForm bot={NEW_BOT} />
       </section>
     </div>

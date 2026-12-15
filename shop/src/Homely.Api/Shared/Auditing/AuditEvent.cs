@@ -1,14 +1,14 @@
 using System.ComponentModel.DataAnnotations;
 
-using Tiendaza.Api.Shared.Domain;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Shared.Domain;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.Security;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Tiendaza.Api.Shared.Auditing;
+namespace Homely.Api.Shared.Auditing;
 
 /// <summary>
 /// Append-only log of actions that matter in an audit: exports and anonymisation of

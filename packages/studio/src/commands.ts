@@ -115,7 +115,7 @@ ${err.message}
   console.log("Restart Kipora so it reads the new key. In production, use your server's https address in src.\n");
 } else if (command === "key" && positionals[1] === "server") {
   if (!values.name || !/^[a-z0-9][a-z0-9-]{1,39}$/.test(values.name)) {
-    console.error("Usage: npx kipora key server --name my-app [--agent clinica-sonrisa]   (name: lowercase letters, digits, -)");
+    console.error("Usage: npx kipora key server --name my-app [--agent smile-clinic]   (name: lowercase letters, digits, -)");
     process.exit(1);
   }
   const { key, entry } = generateApiKey(`server-${values.name}`, ["runs:read", "runs:write"], values.agent ? { agents: [values.agent] } : {});

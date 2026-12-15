@@ -1,9 +1,9 @@
-using Tiendaza.Api.Modules.Identity.Domain;
+using Homely.Api.Modules.Identity.Domain;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Tiendaza.Api.Modules.Identity.Persistence;
+namespace Homely.Api.Modules.Identity.Persistence;
 
 public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
 {

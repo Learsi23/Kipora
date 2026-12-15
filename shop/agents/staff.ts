@@ -1,5 +1,5 @@
 /**
- * The staff agents behind the buttons in Panel → Equipo IA. They read signals the shop computes in
+ * The staff agents behind the buttons in Panel → AI team. They read signals the shop computes in
  * code (low stock, catalogue problems, risky orders, reviews), and leave proposals in the AI inbox.
  * None of them changes an order, a price or a product: a person decides in the inbox.
  *
@@ -45,7 +45,7 @@ export function unknownNumber(text: string, known: Iterable<string>): string | u
   return undefined;
 }
 
-const PLAIN = "Write in Spanish, plain text, no Markdown. Be brief: the staff reads this between other things.";
+const PLAIN = "Write in English, plain text, no Markdown. Be brief: the staff reads this between other things.";
 const today = () => new Date().toISOString().slice(0, 10);
 
 async function addTask(api: ShopApi, body: Record<string, unknown>) {
@@ -76,14 +76,14 @@ function briefing(api: ShopApi, model: RouterConfig): AgentDef {
       ]);
       if (d?.error) return { error: d.error };
       // The shop sends at most N of each list: a full list means "N or more", not exactly N.
-      const count = (x: unknown, cap: number) => (!Array.isArray(x) ? "sin datos" : x.length >= cap ? `${cap} o más` : String(x.length));
+      const count = (x: unknown, cap: number) => (!Array.isArray(x) ? "no data" : x.length >= cap ? `${cap} or more` : String(x.length));
       const lines = [
-        `Hoy: ${d.ordersToday} pedidos, ${kr(d.revenueToday)}.`,
-        `Últimos 7 días: ${kr(d.revenue7Days)}. Últimos 30 días: ${kr(d.revenue30Days)} (devuelto: ${kr(d.refunded30Days)}).`,
-        `Pedidos esperando envío: ${d.awaitingShipment}. Pendientes de pago: ${d.pendingPayment}.`,
-        `Productos con poco stock: ${d.lowStockProducts}. Se acaban en menos de 2 semanas: ${count(low, 30)}.`,
-        `Problemas en el catálogo: ${count(issues, 100)}. Pedidos para revisar: ${count(risky, 20)}.`,
-        `Valoración media (30 días): ${d.averageRating30Days}. Reseñas de 1-2 estrellas esta semana: ${count(bad, 30)}.`,
+        `Today: ${d.ordersToday} orders, ${kr(d.revenueToday)}.`,
+        `Last 7 days: ${kr(d.revenue7Days)}. Last 30 days: ${kr(d.revenue30Days)} (refunded: ${kr(d.refunded30Days)}).`,
+        `Orders waiting to ship: ${d.awaitingShipment}. Awaiting payment: ${d.pendingPayment}.`,
+        `Products low on stock: ${d.lowStockProducts}. Running out within 2 weeks: ${count(low, 30)}.`,
+        `Catalogue problems: ${count(issues, 100)}. Orders to check: ${count(risky, 20)}.`,
+        `Average rating (30 days): ${d.averageRating30Days}. 1-2 star reviews this week: ${count(bad, 30)}.`,
       ].join("\n");
       if (facts.size > 1000) facts.clear();
       facts.set(ctx.runId, lines);
@@ -94,7 +94,7 @@ function briefing(api: ShopApi, model: RouterConfig): AgentDef {
   const saveBriefing = tool({
     name: "save_briefing",
     description: "Saves today's briefing in the AI inbox: the figures (added by the shop) plus your advice. Call it once, at the end.",
-    input: z.object({ advice: z.string().min(20).max(1500).describe("2-4 short lines, in Spanish: what the team should look at first today, and why") }),
+    input: z.object({ advice: z.string().min(20).max(1500).describe("2-4 short lines, in English: what the team should look at first today, and why") }),
     effect: "idempotent",
     policy: { maxPerRun: 3, alone: true },
     run: async ({ advice }, ctx) => {
@@ -103,8 +103,8 @@ function briefing(api: ShopApi, model: RouterConfig): AgentDef {
       // A figure no tool gave is made up.
       const made = unknownNumber(advice, seen.get(`${ctx.runId}:number`) ?? []);
       if (made) return { error: `"${made}" is not one of today's figures. Use only those, or no figures at all, and call save_briefing again.` };
-      const text = `${figures}\n\nQué mirar hoy:\n${advice.trim()}`;
-      const r = await addTask(api, { kind: "Briefing", title: `Resumen del día ${today()}`, body: text, agent: "briefing", dedupKey: `briefing:${today()}` });
+      const text = `${figures}\n\nWhat to look at today:\n${advice.trim()}`;
+      const r = await addTask(api, { kind: "Briefing", title: `Daily briefing ${today()}`, body: text, agent: "briefing", dedupKey: `briefing:${today()}` });
       return "error" in r ? r : { ok: true, saved: text };
     },
   });
@@ -112,7 +112,7 @@ function briefing(api: ShopApi, model: RouterConfig): AgentDef {
     name: "briefing",
     instructions: [
       "You write the team's daily briefing for an online shop.",
-      "First call todays_figures. Then decide what the team should look at first today (2-4 short lines, in Spanish) and call save_briefing with that advice.",
+      "First call todays_figures. Then decide what the team should look at first today (2-4 short lines, in English) and call save_briefing with that advice.",
       "Never calculate totals or percentages yourself. The figures are today's only: never talk about increases, drops or trends.",
       "If a figure is 0, there is nothing to do about it. Finish by answering with the text save_briefing returned in \"saved\", exactly.",
       PLAIN,
@@ -127,7 +127,7 @@ function briefing(api: ShopApi, model: RouterConfig): AgentDef {
         const flat = (t: string) => t.replace(/\s+/g, " ").trim();
         return saved && flat(answer) !== flat(saved) ? 'answer with the text save_briefing returned in "saved", exactly, without changing anything.' : undefined;
       },
-      fallback: "Resumen del día guardado en la Bandeja IA.",
+      fallback: "Daily briefing saved in the AI inbox.",
     },
     model,
   });
@@ -162,8 +162,8 @@ function restock(api: ShopApi, model: RouterConfig): AgentDef {
       if (!wasSeen(ctx, "restock", sku)) return { error: `${sku} is not in the low_stock list of this run. Only propose products low_stock returned.` };
       const quantity = Math.max(1, soldLast30Days - stock);
       return addTask(api, {
-        kind: "Restock", title: `Reponer ${sku}: ${quantity} uds.`, agent: "restock", dedupKey: `restock:${sku}:${today()}`,
-        body: `${reason}\nStock: ${stock}. Vendidas en 30 días: ${soldLast30Days}. Propuesta (un mes de ventas): ${quantity} unidades.`,
+        kind: "Restock", title: `Restock ${sku}: ${quantity} units`, agent: "restock", dedupKey: `restock:${sku}:${today()}`,
+        body: `${reason}\nStock: ${stock}. Sold in 30 days: ${soldLast30Days}. Proposal (a month of sales): ${quantity} units.`,
       });
     },
   });
@@ -217,7 +217,7 @@ function content(api: ShopApi, model: RouterConfig): AgentDef {
       if (!wasSeen(ctx, "content-id", `${sku}=${productId}`)) return { error: "Call get_product for this SKU first and copy its id exactly." };
       if (/[*#<>]/.test(text)) return { error: "Plain text only: no Markdown and no HTML." };
       return addTask(api, {
-        kind: "ProductText", title: `Nueva descripción para ${sku}`, body: "Texto propuesto (revísalo antes de aplicarlo).",
+        kind: "ProductText", title: `New description for ${sku}`, body: "Proposed text (review it before applying it).",
         agent: "content", productId, proposedText: text, dedupKey: `content:${sku}:${today()}`,
       });
     },
@@ -226,7 +226,7 @@ function content(api: ShopApi, model: RouterConfig): AgentDef {
     name: "content",
     instructions: [
       "You write product descriptions for a Swedish home-goods shop. Call weak_descriptions, then for up to 5 of them: get_product, then propose_text.",
-      "A description: 2-4 sentences in Spanish, concrete and honest. Use only facts from get_product (name, category, brand, material or colour in the name). Never invent sizes, materials, certifications or awards.",
+      "A description: 2-4 sentences in English, concrete and honest. Use only facts from get_product (name, category, brand, material or colour in the name). Never invent sizes, materials, certifications or awards.",
       "Then answer with the list of products you wrote for.",
       PLAIN,
     ].join("\n"),
@@ -259,7 +259,7 @@ function reviews(api: ShopApi, model: RouterConfig): AgentDef {
     run: ({ orderNumber, rating, reply }, ctx) => {
       if (!wasSeen(ctx, "reviews", String(orderNumber))) return { error: "That order is not in recent_reviews. Only reply to reviews it returned." };
       return addTask(api, {
-        kind: "ReviewReply", title: `Respuesta a la reseña del pedido ${orderNumber} (${rating}/5)`, body: reply,
+        kind: "ReviewReply", title: `Reply to the review of order ${orderNumber} (${rating}/5)`, body: reply,
         agent: "reviews", orderNumber, dedupKey: `review:${orderNumber}`,
       });
     },
@@ -268,7 +268,7 @@ function reviews(api: ShopApi, model: RouterConfig): AgentDef {
     name: "reviews",
     instructions: [
       "You help an online shop answer its reviews. Call recent_reviews and propose a reply for every review of 3 stars or less, and for good ones that ask something (at most 8).",
-      "A reply: in the language of the review, warm, specific to what the customer wrote, 2-4 sentences. Apologise when something went wrong and invite them to write to hej@tiendaza.se. Never promise refunds, discounts or gifts.",
+      "A reply: in the language of the review, warm, specific to what the customer wrote, 2-4 sentences. Apologise when something went wrong and invite them to write to hello@homely.se. Never promise refunds, discounts or gifts.",
       "Then answer with how many replies you proposed.",
       PLAIN,
     ].join("\n"),
@@ -300,7 +300,7 @@ function risk(api: ShopApi, model: RouterConfig): AgentDef {
     policy: { maxPerRun: 10 },
     run: ({ orderNumber, explanation }, ctx) => {
       if (!wasSeen(ctx, "risk", String(orderNumber))) return { error: "That order is not in risky_orders. Only flag orders it returned." };
-      return addTask(api, { kind: "Risk", title: `Revisar el pedido ${orderNumber} antes de enviarlo`, body: explanation, agent: "risk", orderNumber, dedupKey: `risk:${orderNumber}` });
+      return addTask(api, { kind: "Risk", title: `Check order ${orderNumber} before shipping it`, body: explanation, agent: "risk", orderNumber, dedupKey: `risk:${orderNumber}` });
     },
   });
   return agent({
@@ -341,8 +341,8 @@ function catalog(api: ShopApi, model: RouterConfig): AgentDef {
       const unknown = skus.filter((s) => !wasSeen(ctx, "catalog", s));
       if (unknown.length) return { error: `Not in catalog_issues: ${unknown.join(", ")}. Use only SKUs it returned.` };
       return addTask(api, {
-        kind: "CatalogIssue", title: `Revisión del catálogo ${today()}`, agent: "catalog", dedupKey: `catalog:${today()}`,
-        body: `${summary}\n\nPrimero: ${skus.join(", ")}`,
+        kind: "CatalogIssue", title: `Catalogue review ${today()}`, agent: "catalog", dedupKey: `catalog:${today()}`,
+        body: `${summary}\n\nFirst: ${skus.join(", ")}`,
       });
     },
   });

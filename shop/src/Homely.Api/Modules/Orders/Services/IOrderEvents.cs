@@ -1,6 +1,6 @@
-using Tiendaza.Api.Modules.Orders.Domain;
+using Homely.Api.Modules.Orders.Domain;
 
-namespace Tiendaza.Api.Modules.Orders.Services;
+namespace Homely.Api.Modules.Orders.Services;
 
 /// <summary>
 /// Moments other parts of the system care about. The orders module only announces them;

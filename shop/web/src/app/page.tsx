@@ -12,23 +12,23 @@ export default async function Home() {
   return (
     <div className="space-y-12">
       <section className="rounded-2xl bg-brand-900 px-8 py-12 text-white">
-        <h1 className="text-4xl font-bold tracking-tight">Cosas bonitas para casa</h1>
+        <h1 className="text-4xl font-bold tracking-tight">Nice things for the home</h1>
         <p className="mt-3 max-w-xl text-brand-100">
-          Tazas, lámparas, textiles y mucho más. Envío en 2-4 días con PostNord, gratis desde 499 kr.
+          Mugs, lamps, textiles and much more. Delivered in 2-4 days with PostNord, free from 499 kr.
         </p>
-        <Link href="/products" className="btn mt-6 bg-white text-brand-900 hover:bg-brand-50">Ver todo el catálogo</Link>
+        <Link href="/products" className="btn mt-6 bg-white text-brand-900 hover:bg-brand-50">See the whole catalogue</Link>
       </section>
 
       {!categories.ok && <Notice kind="error">{categories.message}</Notice>}
 
       {categories.ok && (
         <section>
-          <h2 className="mb-4 text-xl font-semibold">Categorías</h2>
+          <h2 className="mb-4 text-xl font-semibold">Categories</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {categories.data.map((c) => (
               <Link key={c.slug} href={`/products?category=${c.slug}`} className="card p-4 transition hover:border-brand-600">
                 <p className="font-medium">{c.name}</p>
-                <p className="text-sm text-stone-500">{c.products} productos</p>
+                <p className="text-sm text-stone-500">{c.products} products</p>
               </Link>
             ))}
           </div>

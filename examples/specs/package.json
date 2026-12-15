@@ -1,10 +1,10 @@
 {
-  "name": "fichas",
+  "name": "specs-example",
   "private": true,
   "type": "module",
   "scripts": {
     "chat": "tsx --env-file-if-exists=../../.env chat.ts",
-    "examen": "tsx --env-file-if-exists=../../.env examen.ts"
+    "exam": "tsx --env-file-if-exists=../../.env exam.ts"
   },
   "dependencies": {
     "@kipora/core": "workspace:*",

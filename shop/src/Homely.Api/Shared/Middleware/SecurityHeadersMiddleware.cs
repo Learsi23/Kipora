@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Middleware;
+namespace Homely.Api.Shared.Middleware;
 
 /// <summary>
 /// Response hardening headers. They cost nothing and close off whole classes of attack

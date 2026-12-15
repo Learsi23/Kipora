@@ -8,6 +8,7 @@ dist/
 .kipora/
 tenants.json
 .claves.json
+.keys.json
 *.db-wal
 *.db-shm
 Prueba_Tienda_Kipora.pdf

@@ -3,7 +3,7 @@ import { api } from "@/lib/api";
 import { plain, when } from "@/lib/format";
 import { Notice } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Conversaciones" };
+export const metadata: Metadata = { title: "Conversations" };
 
 interface Conversation {
   thread: string;
@@ -18,18 +18,18 @@ export default async function ConversationsPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-2xl font-bold">Conversaciones</h1>
-        <p className="text-stone-500">Las últimas 50 conversaciones de los bots. Si algo está mal, cambia las instrucciones o sube un documento.</p>
+        <h1 className="text-2xl font-bold">Conversations</h1>
+        <p className="text-stone-500">The bots' last 50 conversations. If something is wrong, change the instructions or upload a document.</p>
       </div>
       {!conversations.ok && <Notice kind="error">{conversations.message}</Notice>}
-      {conversations.ok && conversations.data.length === 0 && <Notice>Todavía nadie ha hablado con los bots.</Notice>}
+      {conversations.ok && conversations.data.length === 0 && <Notice>Nobody has talked to the bots yet.</Notice>}
       {conversations.ok &&
         conversations.data.map((c) => (
           <details key={c.thread} className="card p-4">
             <summary className="cursor-pointer text-sm">
               <span className="font-medium">{c.thread.split(":")[1] ?? "bot"}</span>{" "}
               <span className="text-stone-500">
-                · {c.messages.length} mensajes · {when(c.last)} · <span className="font-mono">{c.agent}</span>
+                · {c.messages.length} messages · {when(c.last)} · <span className="font-mono">{c.agent}</span>
               </span>
               <p className="mt-1 truncate text-stone-600">{c.messages[0]?.question}</p>
             </summary>

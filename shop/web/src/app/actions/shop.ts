@@ -18,14 +18,14 @@ export async function checkout(_: CheckoutState, form: FormData): Promise<Checko
       quantity: Number(l.quantity),
     }));
   } catch {
-    return { error: "El carrito no es válido." };
+    return { error: "The cart is not valid." };
   }
-  if (lines.length === 0) return { error: "El carrito está vacío." };
+  if (lines.length === 0) return { error: "The cart is empty." };
 
   const email = String(form.get("email") ?? "").trim();
   const result = await api<CheckoutResponse>("/api/orders/checkout", {
     method: "POST",
-    // Generated when the checkout page loaded: pressing "Pagar" twice creates one order.
+    // Generated when the checkout page loaded: pressing "Pay" twice creates one order.
     idempotencyKey: String(form.get("idempotencyKey") ?? ""),
     body: {
       email,
@@ -66,7 +66,7 @@ export type LookupState = { error?: string; order?: OrderView };
 export async function lookupOrder(_: LookupState, form: FormData): Promise<LookupState> {
   const number = Number(String(form.get("number") ?? "").replace(/\D/g, ""));
   const email = String(form.get("email") ?? "").trim();
-  if (!number || !email) return { error: "Escribe el número de pedido y el email de la compra." };
+  if (!number || !email) return { error: "Write the order number and the email of the purchase." };
   return findOrder(number, email);
 }
 
@@ -84,14 +84,14 @@ export async function lastOrder(): Promise<LookupState | null> {
 async function findOrder(number: number, email: string): Promise<LookupState> {
   const params = new URLSearchParams({ number: String(number), email });
   const result = await api<OrderView>(`/api/orders/lookup?${params}`, { auth: false });
-  return result.ok ? { order: result.data } : { error: result.status === 404 ? "No hay ningún pedido con ese número y ese email." : result.message };
+  return result.ok ? { order: result.data } : { error: result.status === 404 ? "There is no order with that number and that email." : result.message };
 }
 
 export type ReviewState = { error?: string; done?: boolean };
 
 export async function submitReview(_: ReviewState, form: FormData): Promise<ReviewState> {
   const rating = Number(form.get("rating"));
-  if (!(rating >= 1 && rating <= 5)) return { error: "Elige de 1 a 5 estrellas." };
+  if (!(rating >= 1 && rating <= 5)) return { error: "Choose 1 to 5 stars." };
   const result = await api("/api/orders/reviews", {
     method: "POST",
     auth: false,
@@ -103,7 +103,7 @@ export async function submitReview(_: ReviewState, form: FormData): Promise<Revi
     },
   });
   if (result.ok) return { done: true };
-  if (result.status === 403) return { error: "El enlace no es válido para este pedido." };
-  if (result.status === 409) return { error: "Este pedido ya tiene una valoración. ¡Gracias!" };
+  if (result.status === 403) return { error: "The link is not valid for this order." };
+  if (result.status === 409) return { error: "This order already has a rating. Thank you!" };
   return { error: result.message };
 }

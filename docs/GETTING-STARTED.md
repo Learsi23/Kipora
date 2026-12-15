@@ -164,7 +164,7 @@ Port 4400 already in use? Start it with `npx kipora --port 4401`.
 In **Projects**, create a project and describe what you need, the way you would tell a person. For example:
 
 ```text
-An online shop called Tiendaza that sells clothes.
+An online shop called FjordWear that sells clothes.
 Products have a name, a description, a price in euros, the stock we have and whether they are visible in the shop.
 Products belong to a category (a category has a name).
 Customers have a name, email and phone number.
@@ -205,12 +205,12 @@ npx kipora forge check shop.forge.json
 In **Projects**, press **Generate**. Or from the console:
 
 ```powershell
-npx kipora forge generate shop.forge.json --out projects/tiendaza --verify
+npx kipora forge generate shop.forge.json --out projects/my-shop-api --verify
 ```
 
 Forge:
 
-- copies the boilerplate into `projects/tiendaza` the first time (with its own names, port and secrets id);
+- copies the boilerplate into `projects/my-shop-api` the first time (with its own names, port and secrets id);
 - adds each entity: database table, validation, service, endpoints, and **tests**;
 - writes a database migration with **row-level security** (each tenant only ever sees its own rows);
 - protects every endpoint: nothing is public unless the design says so;
@@ -232,7 +232,7 @@ it tells you which ones it left alone.
 In a **new** PowerShell window (keep Kipora running in the other one):
 
 ```powershell
-cd C:\Work\my-shop\projects\tiendaza
+cd C:\Work\my-shop\projects\my-shop-api
 ```
 
 Start its database (Docker Desktop must be open):
@@ -247,7 +247,7 @@ a strong password (10 characters or more, with upper and lower case and a digit;
 and a long random signing key:
 
 ```powershell
-cd src\Tiendaza.Api
+cd src\FjordWear.Api
 ```
 
 ```powershell

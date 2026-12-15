@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Tiendaza.Api.Shared.Domain;
+namespace Homely.Api.Shared.Domain;
 
 public static partial class Slug
 {

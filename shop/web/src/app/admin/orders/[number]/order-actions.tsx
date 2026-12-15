@@ -26,44 +26,44 @@ export function OrderActions({ number, status, refundable, refundKey }: Props) {
   return (
     <aside className="space-y-4">
       {status === "Paid" && (
-        <Box title="Enviar" action={shipOrder} number={number}>
-          <label className="label" htmlFor="trackingNumber">Número de seguimiento</label>
+        <Box title="Ship" action={shipOrder} number={number}>
+          <label className="label" htmlFor="trackingNumber">Tracking number</label>
           <input id="trackingNumber" name="trackingNumber" required placeholder="PN123456789SE" className="input" />
-          <SubmitButton className="btn-primary mt-3 w-full">Marcar como enviado</SubmitButton>
+          <SubmitButton className="btn-primary mt-3 w-full">Mark as shipped</SubmitButton>
         </Box>
       )}
 
       {status === "Shipped" && (
-        <Box title="Entregar" action={deliverOrder} number={number}>
-          <p className="text-sm text-stone-600">Al marcarlo como entregado empieza el seguimiento automático: un correo y la petición de valoración.</p>
-          <SubmitButton className="btn-primary mt-3 w-full">Marcar como entregado</SubmitButton>
+        <Box title="Deliver" action={deliverOrder} number={number}>
+          <p className="text-sm text-stone-600">Marking it as delivered starts the automatic follow-up: an email and the request for a rating.</p>
+          <SubmitButton className="btn-primary mt-3 w-full">Mark as delivered</SubmitButton>
         </Box>
       )}
 
       {refundable > 0 && (
-        <Box title="Devolver dinero" action={refundOrder} number={number}>
+        <Box title="Refund money" action={refundOrder} number={number}>
           <input type="hidden" name="idempotencyKey" value={refundKey} />
-          <label className="label" htmlFor="amount">Importe (vacío = todo, {money(refundable)})</label>
+          <label className="label" htmlFor="amount">Amount (empty = everything, {money(refundable)})</label>
           <input id="amount" name="amount" inputMode="decimal" className="input" placeholder={String(refundable)} />
-          <label className="label mt-3" htmlFor="reason">Motivo</label>
-          <input id="reason" name="reason" required className="input" placeholder="Llegó roto" />
-          <SubmitButton className="btn-primary mt-3 w-full">Devolver</SubmitButton>
+          <label className="label mt-3" htmlFor="reason">Reason</label>
+          <input id="reason" name="reason" required className="input" placeholder="Arrived broken" />
+          <SubmitButton className="btn-primary mt-3 w-full">Refund</SubmitButton>
         </Box>
       )}
 
       {(status === "Pending" || status === "Paid") && (
-        <Box title="Cancelar" action={cancelOrder} number={number}>
-          <p className="text-sm text-stone-600">El stock vuelve a la tienda y, si estaba pagado, se devuelve todo lo pagado.</p>
-          <SubmitButton className="btn-danger mt-3 w-full">Cancelar pedido</SubmitButton>
+        <Box title="Cancel" action={cancelOrder} number={number}>
+          <p className="text-sm text-stone-600">The stock goes back to the shop and, if it was paid, everything paid is refunded.</p>
+          <SubmitButton className="btn-danger mt-3 w-full">Cancel order</SubmitButton>
         </Box>
       )}
 
-      <Box title="Escribir al cliente" action={emailCustomer} number={number}>
-        <label className="label" htmlFor="subject">Asunto</label>
+      <Box title="Write to the customer" action={emailCustomer} number={number}>
+        <label className="label" htmlFor="subject">Subject</label>
         <input id="subject" name="subject" required maxLength={200} className="input" />
-        <label className="label mt-3" htmlFor="body">Mensaje</label>
+        <label className="label mt-3" htmlFor="body">Message</label>
         <textarea id="body" name="body" required rows={4} maxLength={5000} className="input" />
-        <SubmitButton className="btn-secondary mt-3 w-full">Enviar correo</SubmitButton>
+        <SubmitButton className="btn-secondary mt-3 w-full">Send email</SubmitButton>
       </Box>
     </aside>
   );

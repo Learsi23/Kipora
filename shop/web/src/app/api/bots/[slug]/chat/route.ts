@@ -40,25 +40,25 @@ export async function OPTIONS(request: Request, ctx: RouteContext<"/api/bots/[sl
 export async function POST(request: Request, ctx: RouteContext<"/api/bots/[slug]/chat">) {
   const { slug } = await ctx.params;
   const bot = await loadBot(slug);
-  if (!bot || !bot.isActive) return Response.json({ error: "No existe ese asistente." }, { status: 404 });
+  if (!bot || !bot.isActive) return Response.json({ error: "That assistant does not exist." }, { status: 404 });
 
   const origin = originAllowed(bot, request);
   const cors = corsHeaders(origin);
-  if (!origin) return Response.json({ error: "Este sitio no puede usar este asistente." }, { status: 403, headers: cors });
+  if (!origin) return Response.json({ error: "This site cannot use this assistant." }, { status: 403, headers: cors });
   if (!config.kiporaSupportKey) {
-    return Response.json({ error: "El chat no está configurado (falta KIPORA_SUPPORT_KEY)." }, { status: 503, headers: cors });
+    return Response.json({ error: "The chat is not configured (KIPORA_SUPPORT_KEY is missing)." }, { status: 503, headers: cors });
   }
 
   const body = (await request.json().catch(() => null)) as { message?: unknown; thread?: unknown } | null;
   const message = typeof body?.message === "string" ? body.message.trim() : "";
   const thread = typeof body?.thread === "string" && THREAD.test(body.thread) ? body.thread : null;
   if (!message || message.length > MAX_MESSAGE || !thread) {
-    return Response.json({ error: `Escribe un mensaje (máximo ${MAX_MESSAGE} caracteres).` }, { status: 400, headers: cors });
+    return Response.json({ error: `Write a message (${MAX_MESSAGE} characters at most).` }, { status: 400, headers: cors });
   }
 
   const address = request.headers.get("x-forwarded-for")?.split(",").pop()?.trim() ?? "local";
   if (tooMany(`t:${thread}`, PER_THREAD) || tooMany(`a:${address}`, PER_ADDRESS)) {
-    return Response.json({ error: "Has enviado muchos mensajes seguidos. Espera unos minutos." }, { status: 429, headers: cors });
+    return Response.json({ error: "You have sent many messages in a row. Wait a few minutes." }, { status: 429, headers: cors });
   }
 
   // The model has no clock: it gets the shop's date and time with every message.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { connectorFromEnv, shopify, tiendaza, woocommerce } from "../connectors.ts";
+import { connectorFromEnv, shopify, homely, woocommerce } from "../connectors.ts";
 
 // No real shop is called: fetch is a fake that records what was asked and answers like the real API would.
 function fakeFetch(answer: (url: string, init: RequestInit) => { status?: number; body: unknown }) {
@@ -12,21 +12,21 @@ function fakeFetch(answer: (url: string, init: RequestInit) => { status?: number
   return { doFetch, calls };
 }
 
-describe("Tiendaza connector", () => {
+describe("Homely connector", () => {
   it("searches as a customer (no key) and maps the catalogue", async () => {
     const asked: Array<[string, unknown]> = [];
     const api = async (path: string, init?: unknown) => {
       asked.push([path, init]);
       return { items: [{ name: "Mug", slug: "mug", price: 99, inStock: true }] };
     };
-    const shop = tiendaza(api);
+    const shop = homely(api);
     expect(await shop.searchProducts("mug", 200)).toEqual([{ name: "Mug", slug: "mug", price: 99, currency: "SEK", inStock: true }]);
     expect(asked[0]![0]).toContain("maxPrice=200");
     expect(asked[0]![1]).toMatchObject({ asCustomer: true });
   });
 
   it("never looks up a malformed order number", async () => {
-    const shop = tiendaza(async () => {
+    const shop = homely(async () => {
       throw new Error("should not be called");
     });
     expect(await shop.findOrder("12; drop", "a@b.c")).toBeNull();
@@ -100,7 +100,7 @@ describe("Shopify connector", () => {
 describe("connectorFromEnv", () => {
   it("chooses by SHOP_CONNECTOR and says which setting is missing", () => {
     const api = async () => ({});
-    expect(connectorFromEnv({}, api).name).toBe("tiendaza");
+    expect(connectorFromEnv({}, api).name).toBe("homely");
     expect(() => connectorFromEnv({ SHOP_CONNECTOR: "woocommerce", WOO_URL: "https://x.example" }, api)).toThrow(/WOO_KEY/);
     expect(() => connectorFromEnv({ SHOP_CONNECTOR: "magento" }, api)).toThrow(/Unknown/);
   });

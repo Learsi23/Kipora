@@ -45,7 +45,7 @@ export class MemorySubjectKeyStore implements SubjectKeyStore {
 }
 
 /**
- * The key that identifies a person inside a tenant: "acme/cliente-42". Two tenants can use the same customer id
+ * The key that identifies a person inside a tenant: "acme/customer-42". Two tenants can use the same customer id
  * without sharing a key (tenant ids cannot contain "/").
  */
 export function subjectKey(resourceId: string, tenantId?: string | null): string {

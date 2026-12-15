@@ -3,16 +3,16 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.EntityFrameworkCore;
 
-using Tiendaza.Api.Modules.Assistants.Domain;
-using Tiendaza.Api.Modules.Assistants.Services;
-using Tiendaza.Api.Modules.Catalog.Endpoints;
-using Tiendaza.Api.Shared.Errors;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.RateLimiting;
-using Tiendaza.Api.Shared.Results;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Modules.Assistants.Domain;
+using Homely.Api.Modules.Assistants.Services;
+using Homely.Api.Modules.Catalog.Endpoints;
+using Homely.Api.Shared.Errors;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.RateLimiting;
+using Homely.Api.Shared.Results;
+using Homely.Api.Shared.Security;
 
-namespace Tiendaza.Api.Modules.Assistants.Endpoints;
+namespace Homely.Api.Modules.Assistants.Endpoints;
 
 public sealed record BotRequest(
     string Slug, string Name, BotShape Shape, string Color, string Position, string Greeting, string Instructions,

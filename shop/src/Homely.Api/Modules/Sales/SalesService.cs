@@ -2,13 +2,13 @@ using Microsoft.EntityFrameworkCore;
 
 using Npgsql;
 
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.Results;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.Results;
 
-using Tiendaza.Api.Shared.Time;
+using Homely.Api.Shared.Time;
 
-namespace Tiendaza.Api.Modules.Sales;
+namespace Homely.Api.Modules.Sales;
 
 public sealed record SalesRow(string Key, int Orders, int Units, decimal Revenue);
 

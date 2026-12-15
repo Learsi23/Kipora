@@ -31,7 +31,7 @@ describe("names", () => {
     expect(pascal("org number")).toBe("OrgNumber");
     expect(pascal("VAT number")).toBe("VatNumber");
     expect(pascal("ProductVariant")).toBe("ProductVariant");
-    expect(pascal("Teléfono móvil")).toBe("TelefonoMovil");
+    expect(pascal("Crème brûlée")).toBe("CremeBrulee");
     expect(pascal("first_name")).toBe("FirstName");
   });
 

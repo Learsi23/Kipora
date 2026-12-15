@@ -29,7 +29,7 @@ if (!tiers.length) throw new Error("No usable model in KIPORA_MODELS");
 const model = router({ tiers, timeoutMs: 120_000 });
 
 const api = shopApi(env.SHOP_API_URL ?? "http://localhost:5290", env.SHOP_API_KEY!);
-// The customer bots talk to the shop through a connector (Tiendaza, WooCommerce or Shopify: SHOP_CONNECTOR).
+// The customer bots talk to the shop through a connector (Homely, WooCommerce or Shopify: SHOP_CONNECTOR).
 const shop = connectorFromEnv(env, api);
 const agents = [...createBotAgents(shop, api, model), ...createStaffAgents(api, model), createSupport(api, model), createAnalyst(api, model, async (runId) => (await kipora.events(runId)).find((e) => e.type === "run.started")?.payload?.input), createBackoffice(api, model), createWriter(model), createCare(api, model)];
 const workflows = [createFollowUp(api, { delay: env.FOLLOW_UP_DELAY ?? "3d", reviewWait: env.FOLLOW_UP_REVIEW_WAIT ?? "7d" })];

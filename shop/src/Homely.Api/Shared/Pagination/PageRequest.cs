@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Pagination;
+namespace Homely.Api.Shared.Pagination;
 
 /// <summary>
 /// Paging input with the page size clamped server-side. Trusting the client's page size

@@ -1,6 +1,6 @@
 using Microsoft.OpenApi;
 
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 public static class OpenApiExtensions
 {
@@ -13,7 +13,7 @@ public static class OpenApiExtensions
         {
             document.Info = new OpenApiInfo
             {
-                Title = "Tiendaza API",
+                Title = "Homely API",
                 Version = "v1",
                 Description = "Multi-tenant API boilerplate: Identity, JWT with refresh rotation, and a product catalogue."
             };

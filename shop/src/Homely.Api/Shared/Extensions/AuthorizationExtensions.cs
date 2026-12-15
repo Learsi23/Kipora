@@ -1,8 +1,8 @@
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Shared.Security;
 
 using Microsoft.AspNetCore.Authorization;
 
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 public static class AuthorizationExtensions
 {

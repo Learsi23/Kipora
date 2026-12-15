@@ -481,7 +481,7 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# Tiendaza
+# Homely
 *.user
 .env
 src/**/wwwroot/uploads/

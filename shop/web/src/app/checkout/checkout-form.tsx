@@ -24,8 +24,8 @@ export function CheckoutForm({ idempotencyKey, email }: { idempotencyKey: string
   if (lines.length === 0 && !state.paymentPath) {
     return (
       <div className="py-16 text-center">
-        <h1 className="text-2xl font-bold">No hay nada que pagar</h1>
-        <Link href="/products" className="btn-primary mt-6">Ver el catálogo</Link>
+        <h1 className="text-2xl font-bold">There is nothing to pay</h1>
+        <Link href="/products" className="btn-primary mt-6">See the catalogue</Link>
       </div>
     );
   }
@@ -35,25 +35,25 @@ export function CheckoutForm({ idempotencyKey, email }: { idempotencyKey: string
   return (
     <form action={action} className="grid gap-8 lg:grid-cols-[1fr_20rem]">
       <section className="space-y-4">
-        <h1 className="text-2xl font-bold">Caja</h1>
+        <h1 className="text-2xl font-bold">Checkout</h1>
         {state.error && <Notice kind="error">{state.error}</Notice>}
         <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
         <input type="hidden" name="lines" value={JSON.stringify(lines.map((l) => ({ productId: l.productId, quantity: l.quantity })))} />
 
         <div className="card grid gap-4 p-5 sm:grid-cols-2">
           <Field name="email" label="Email" type="email" defaultValue={email} error={field("email")} autoComplete="email" wide />
-          <Field name="name" label="Nombre y apellidos" error={field("name")} autoComplete="name" wide />
-          <Field name="line1" label="Dirección" error={field("line1")} autoComplete="street-address" wide />
-          <Field name="postalCode" label="Código postal" error={field("postalCode")} autoComplete="postal-code" />
-          <Field name="city" label="Ciudad" error={field("city")} autoComplete="address-level2" />
+          <Field name="name" label="Full name" error={field("name")} autoComplete="name" wide />
+          <Field name="line1" label="Address" error={field("line1")} autoComplete="street-address" wide />
+          <Field name="postalCode" label="Postcode" error={field("postalCode")} autoComplete="postal-code" />
+          <Field name="city" label="City" error={field("city")} autoComplete="address-level2" />
         </div>
         <p className="text-sm text-stone-500">
-          Con el número de pedido y este email podrás consultar tu pedido y hablar con el asistente.
+          With the order number and this email you can look up your order and talk to the assistant.
         </p>
       </section>
 
       <aside className="card h-fit space-y-2 p-5 text-sm">
-        <h2 className="mb-2 font-semibold">Tu pedido</h2>
+        <h2 className="mb-2 font-semibold">Your order</h2>
         {lines.map((l) => (
           <div key={l.productId} className="flex justify-between gap-2">
             <span>{l.quantity} × {l.name}</span>
@@ -63,8 +63,8 @@ export function CheckoutForm({ idempotencyKey, email }: { idempotencyKey: string
         <div className="flex justify-between border-t border-stone-200 pt-2 font-semibold">
           <span>Subtotal</span><span>{money(subtotal)}</span>
         </div>
-        <p className="text-xs text-stone-500">El envío y el total definitivo los calcula la tienda.</p>
-        <SubmitButton className="btn-primary mt-2 w-full" pending="Reservando…">Confirmar y pagar</SubmitButton>
+        <p className="text-xs text-stone-500">The shop calculates shipping and the final total.</p>
+        <SubmitButton className="btn-primary mt-2 w-full" pending="Reserving…">Confirm and pay</SubmitButton>
       </aside>
     </form>
   );

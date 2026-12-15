@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Domain;
+namespace Homely.Api.Shared.Domain;
 
 /// <summary>
 /// Base for every persisted entity. Ids are UUID v7 (time-ordered) so that

@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Email;
+namespace Homely.Api.Shared.Email;
 
 /// <summary>
 /// Development sender: writes the message to the log instead of sending it. It exists so

@@ -20,7 +20,7 @@ export function SubmitButton({
   const status = useFormStatus();
   return (
     <button type="submit" className={className} disabled={status.pending} name={name} value={value}>
-      {status.pending ? (pending ?? "Un momento…") : children}
+      {status.pending ? (pending ?? "One moment…") : children}
     </button>
   );
 }

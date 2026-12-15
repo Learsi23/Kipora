@@ -1,10 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-using Tiendaza.Api.Modules.Assistants.Domain;
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Modules.Assistants.Domain;
+using Homely.Api.Shared.Persistence;
 
-namespace Tiendaza.Api.Modules.Assistants.Persistence;
+namespace Homely.Api.Modules.Assistants.Persistence;
 
 public sealed class BotConfiguration : IEntityTypeConfiguration<Bot>
 {

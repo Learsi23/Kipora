@@ -1,6 +1,6 @@
 using System.Security.Claims;
 
-namespace Tiendaza.Api.Shared.Security;
+namespace Homely.Api.Shared.Security;
 
 /// <inheritdoc />
 public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser

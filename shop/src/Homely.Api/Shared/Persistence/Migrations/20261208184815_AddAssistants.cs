@@ -4,7 +4,7 @@ using NpgsqlTypes;
 
 #nullable disable
 
-namespace Tiendaza.Api.Shared.Persistence.Migrations
+namespace Homely.Api.Shared.Persistence.Migrations
 {
     /// <inheritdoc />
     public partial class AddAssistants : Migration

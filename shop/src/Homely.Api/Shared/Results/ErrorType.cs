@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Results;
+namespace Homely.Api.Shared.Results;
 
 /// <summary>
 /// Maps a domain failure onto an HTTP status without the domain knowing about HTTP.

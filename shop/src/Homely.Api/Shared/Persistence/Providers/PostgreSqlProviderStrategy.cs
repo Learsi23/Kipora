@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Tiendaza.Api.Shared.Persistence.Providers;
+namespace Homely.Api.Shared.Persistence.Providers;
 
 public sealed class PostgreSqlProviderStrategy : IDatabaseProviderStrategy
 {

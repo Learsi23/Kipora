@@ -1,8 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 
-using Tiendaza.Api.Shared.Domain;
+using Homely.Api.Shared.Domain;
 
-namespace Tiendaza.Api.Shared.MultiTenancy;
+namespace Homely.Api.Shared.MultiTenancy;
 
 /// <summary>Per-shop configuration that has to be data rather than appsettings.</summary>
 public sealed class TenantSettings : AuditableEntity

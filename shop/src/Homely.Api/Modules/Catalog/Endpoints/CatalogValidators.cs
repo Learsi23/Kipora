@@ -1,6 +1,6 @@
 using FluentValidation;
 
-namespace Tiendaza.Api.Modules.Catalog.Endpoints;
+namespace Homely.Api.Modules.Catalog.Endpoints;
 
 internal sealed class UpdateProductRequestValidator : AbstractValidator<UpdateProductRequest>
 {

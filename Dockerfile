@@ -1,4 +1,4 @@
-# Kipora API (the soporte-basico example) in a container.
+# Kipora API (the support example) in a container.
 #   docker build -t kipora .
 #   docker compose -f docker-compose.prod.yml up -d      (Postgres + Kipora + Caddy with HTTPS)
 # Secrets (API keys, encryption and signing keys, provider keys) come from the environment, never from the image.
@@ -16,11 +16,11 @@ COPY packages ./packages
 COPY examples ./examples
 COPY tsconfig.json tsconfig.build.json ./
 RUN pnpm install --frozen-lockfile \
- && mkdir -p /app/data /app/examples/soporte-basico/.kipora \
- && chown -R node:node /app/data /app/examples/soporte-basico
+ && mkdir -p /app/data /app/examples/support/.kipora \
+ && chown -R node:node /app/data /app/examples/support
 
 USER node
-WORKDIR /app/examples/soporte-basico
+WORKDIR /app/examples/support
 # After the install: with NODE_ENV=production pnpm would skip tsx (a devDependency).
 ENV NODE_ENV=production \
     KIPORA_API_HOST=0.0.0.0 \

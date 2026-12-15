@@ -7,7 +7,7 @@ import { generateApiKey, startServer } from "@kipora/server";
 import { KiporaApiError, KiporaWidgetChat, readWebhook, verifyWebhook } from "../src/index.ts";
 
 const kipora = new Kipora({
-  providers: [mockProvider({ id: "m", script: [say("Hola, soy la clínica."), say("Sigo aquí."), say("Nueva conversación.")] })],
+  providers: [mockProvider({ id: "m", script: [say("Hi, this is the clinic."), say("Still here."), say("New conversation.")] })],
   agents: [agent({ name: "clinica", instructions: "", model: router({ tiers: ["m/x"] }) })],
 });
 const widget = generateApiKey("web", ["widget"], { agents: ["clinica"], origins: ["http://localhost:4200"] });
@@ -29,12 +29,12 @@ describe("KiporaWidgetChat", () => {
     const chat = new KiporaWidgetChat({ baseUrl: base, widgetKey: widget.key, fetch: fromSite("http://localhost:4200") });
     let streamed = "";
     const first = await chat.send("Hola", { onText: (d) => (streamed += d) });
-    expect(first).toEqual({ status: "completed", text: "Hola, soy la clínica." });
-    expect(streamed).toBe("Hola, soy la clínica.");
+    expect(first).toEqual({ status: "completed", text: "Hi, this is the clinic." });
+    expect(streamed).toBe("Hi, this is the clinic.");
     const thread = chat.thread;
     expect(thread).toMatch(/^[0-9a-f-]{36}\./);
 
-    await chat.send("¿Sigues?");
+    await chat.send("Still there?");
     expect(chat.thread).toBe(thread);
     const runs = await kipora.store.listRuns!({ threadId: `w_${thread!.split(".")[0]}` });
     expect(runs).toHaveLength(2);
@@ -53,7 +53,7 @@ describe("KiporaWidgetChat", () => {
 
 describe("verifyWebhook (Web Crypto)", () => {
   const secret = "whsec_test";
-  const body = JSON.stringify({ id: "evt_1", type: "request.created", createdAt: "2026-12-09T00:00:00Z", data: { nombre: "Ana" } });
+  const body = JSON.stringify({ id: "evt_1", type: "request.created", createdAt: "2026-12-09T00:00:00Z", data: { name: "Ana" } });
   const sign = (t: number, b = body, s = secret) => `t=${t},v1=${createHmac("sha256", s).update(`${t}.${b}`).digest("hex")}`;
   const now = Math.floor(Date.now() / 1000);
 
@@ -67,9 +67,9 @@ describe("verifyWebhook (Web Crypto)", () => {
   });
 
   it("readWebhook verifies and parses", async () => {
-    const event = await readWebhook<{ nombre: string }>(secret, body, sign(now));
+    const event = await readWebhook<{ name: string }>(secret, body, sign(now));
     expect(event?.type).toBe("request.created");
-    expect(event?.data.nombre).toBe("Ana");
+    expect(event?.data.name).toBe("Ana");
     expect(await readWebhook(secret, body, sign(now, body, "x"))).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Security;
+namespace Homely.Api.Shared.Security;
 
 /// <summary>The authenticated principal of the current request, if any.</summary>
 public interface ICurrentUser

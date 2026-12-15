@@ -1,9 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-using Tiendaza.Api.Modules.Orders.Domain;
+using Homely.Api.Modules.Orders.Domain;
 
-namespace Tiendaza.Api.Modules.Payments.Domain;
+namespace Homely.Api.Modules.Payments.Domain;
 
 public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 {

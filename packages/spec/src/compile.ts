@@ -57,7 +57,7 @@ const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCa
 
 export interface CompileOptions {
   /**
-   * The agent's name in Kipora (default: the spec's id). Kipora Studio compiles a draft as "<id>--prueba", so the
+   * The agent's name in Kipora (default: the spec's id). Kipora Studio compiles a draft as "<id>--draft", so the
    * draft can be tried while the published version keeps answering, each with its own documents.
    */
   name?: string;
@@ -173,7 +173,7 @@ function checkKind(kind: string, value: string): { value: string } | { error: st
 /**
  * Was this value really given by the customer? Small models invent customers ("Juan Perez", 600123456).
  * Phones, emails and numbers must appear in what the customer wrote; texts, word by word (accents and case aside).
- * Dates are not checked: the customer says "mañana" and the model turns it into a date.
+ * Dates are not checked: the customer says "tomorrow" and the model turns it into a date.
  */
 function givenByCustomer(kind: string, value: string, ctx: ToolContext): boolean {
   const said = (ctx.userMessages ?? []).join("\n");

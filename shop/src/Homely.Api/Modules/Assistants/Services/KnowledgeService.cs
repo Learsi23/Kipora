@@ -6,14 +6,14 @@ using Microsoft.EntityFrameworkCore;
 
 using Npgsql;
 
-using Tiendaza.Api.Modules.Assistants.Domain;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.Results;
+using Homely.Api.Modules.Assistants.Domain;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.Results;
 
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 
-namespace Tiendaza.Api.Modules.Assistants.Services;
+namespace Homely.Api.Modules.Assistants.Services;
 
 public sealed record KnowledgeHit(Guid DocumentId, string Title, int Page, string Text, double Score);
 

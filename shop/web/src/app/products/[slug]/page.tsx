@@ -25,7 +25,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
   return (
     <div>
       <nav className="mb-6 text-sm text-stone-500">
-        <Link href="/products" className="hover:underline">Catálogo</Link> ›{" "}
+        <Link href="/products" className="hover:underline">Catalogue</Link> ›{" "}
         <Link href={`/products?category=${p.categorySlug}`} className="hover:underline">{p.category}</Link>
       </nav>
       <div className="grid gap-10 md:grid-cols-2">
@@ -34,18 +34,18 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
           <p className="text-sm uppercase tracking-wide text-stone-500">{p.brand}</p>
           <h1 className="mt-1 text-3xl font-bold">{p.name}</h1>
           <p className="mt-4 text-2xl font-semibold">{money(p.price)}</p>
-          <p className="mt-1 text-sm text-stone-500">IVA incluido · Ref. {p.sku}</p>
+          <p className="mt-1 text-sm text-stone-500">VAT included · Ref. {p.sku}</p>
           <p className={`mt-4 text-sm font-medium ${p.stock > 0 ? "text-emerald-700" : "text-stone-500"}`}>
-            {p.stock > 10 ? "En stock" : p.stock > 0 ? `Solo quedan ${p.stock}` : "Agotado"}
+            {p.stock > 10 ? "In stock" : p.stock > 0 ? `Only ${p.stock} left` : "Sold out"}
           </p>
           <div className="mt-6">
             <AddToCart product={{ id: p.id, slug: p.slug, name: p.name, price: p.price }} stock={p.stock} />
           </div>
           <p className="mt-8 whitespace-pre-line leading-relaxed text-stone-700">{p.description}</p>
           <ul className="mt-6 space-y-1 text-sm text-stone-600">
-            <li>• Envío 49 kr, gratis desde 499 kr</li>
-            <li>• Entrega en 2-4 días laborables</li>
-            <li>• Devolución en 30 días</li>
+            <li>• Shipping 49 kr, free from 499 kr</li>
+            <li>• Delivery in 2-4 working days</li>
+            <li>• 30-day returns</li>
           </ul>
         </div>
       </div>

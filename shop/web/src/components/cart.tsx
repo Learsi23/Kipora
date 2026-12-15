@@ -14,7 +14,7 @@ export interface CartLine {
   quantity: number;
 }
 
-const KEY = "tiendaza-cart";
+const KEY = "homely-cart";
 const MAX_LINES = 20;
 const MAX_QUANTITY = 10;
 const EMPTY: CartLine[] = [];

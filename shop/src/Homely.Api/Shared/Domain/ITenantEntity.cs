@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Domain;
+namespace Homely.Api.Shared.Domain;
 
 /// <summary>
 /// Marks a row as belonging to exactly one tenant.

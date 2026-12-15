@@ -1,11 +1,11 @@
 /**
- * Demo de memoria y RAG: conversaciones (threads), base de conocimiento y memoria por cliente.
+ * Memory and RAG demo: conversations (threads), a knowledge base and per-customer memory.
  *
- *   pnpm demo:rag            sin conexión (embeddings y modelo simulados)
- *   pnpm demo:rag --ollama   real: embeddings y qwen2.5:14b en Ollama
+ *   pnpm demo:rag            offline (simulated embeddings and model)
+ *   pnpm demo:rag --ollama   real: embeddings and qwen2.5:14b in Ollama
  *
- * Con --ollama el modelo de embeddings sale de KIPORA_EMBED_MODEL (por defecto all-minilm, que es
- * pequeño pero está entrenado sobre todo en inglés; para español usa uno multilingüe, p. ej. bge-m3).
+ * With --ollama the embedding model comes from KIPORA_EMBED_MODEL (default all-minilm, which is small and
+ * trained mostly on English; for other languages use a multilingual one, e.g. bge-m3).
  */
 import { Kipora, agent, knowledgeBase, rememberTool, type RunResult } from "@kipora/core";
 import { callTool, mockEmbedder, mockProvider, openaiCompatible, openaiEmbedder, router, say, type Embedder } from "@kipora/models";
@@ -16,82 +16,82 @@ const OLLAMA = "http://localhost:11434/v1";
 const embedder: Embedder = real
   ? openaiEmbedder({ baseURL: OLLAMA, model: process.env.KIPORA_EMBED_MODEL ?? "all-minilm", id: "ollama" })
   : mockEmbedder();
-const modelo = real
+const model = real
   ? openaiCompatible({ id: "local", baseURL: OLLAMA, local: true })
   : mockProvider({
       id: "local", local: true,
       script: [
-        say("Tienes 30 días desde la entrega para devolverlos, con el ticket de compra."),
-        say("Sin ticket no podemos aceptar la devolución, lo siento."),
-        callTool("remember", { fact: "Prefiere que le avisemos por WhatsApp." }), say("Anotado: te avisaremos por WhatsApp."),
-        say("Te avisaremos por WhatsApp, como prefieres."),
+        say("You have 30 days from delivery to return them, with the receipt."),
+        say("Without a receipt we cannot accept the return, sorry."),
+        callTool("remember", { fact: "Wants order notifications by WhatsApp, not email." }), say("Noted: we will notify you by WhatsApp."),
+        say("We will notify you by WhatsApp, as you prefer."),
       ],
     });
 
-// Un único archivo SQLite podría guardar las dos cosas; aquí, en memoria.
-const vectores = new SqliteVectorStore();
-const manual = knowledgeBase({ name: "manual", embedder, store: vectores, trust: "trusted" }); // lo escribimos nosotros
-const memoria = knowledgeBase({ name: "memoria", embedder, store: vectores, trust: "trusted" });
+// A single SQLite file could hold both; here, in memory.
+const vectors = new SqliteVectorStore();
+const manual = knowledgeBase({ name: "manual", embedder, store: vectors, trust: "trusted" }); // we write it ourselves
+const memory = knowledgeBase({ name: "memory", embedder, store: vectors, trust: "trusted" });
 
 const k = new Kipora({
   store: new SqliteStore(),
-  providers: [modelo],
+  providers: [model],
   agents: [
     agent({
-      name: "soporte",
-      instructions: "Eres el asistente de soporte de una tienda online. Responde en español, breve, usando solo el contexto. " +
-        "Si el cliente cuenta una preferencia duradera, guárdala con la herramienta remember.",
+      name: "support",
+      instructions: "You are the support assistant of an online shop. Answer in the customer's language, briefly, using only the context. " +
+        "If the customer tells you a lasting preference, save it with the remember tool.",
       model: router({ tiers: ["local/qwen2.5:14b"] }),
-      tools: [rememberTool(memoria)],
+      tools: [rememberTool(memory)],
       memory: { lastMessages: 10, recall: { kb: manual, k: 2, minScore: 0.2 } },
     }),
     agent({
-      name: "avisos",
-      instructions: "Eres el asistente de soporte. Responde en español, en una frase, según lo que sabes del cliente.",
+      name: "notices",
+      instructions: "You are the support assistant. Answer in one sentence, according to what you know about the customer.",
       model: router({ tiers: ["local/qwen2.5:14b"] }),
-      memory: { recall: { kb: memoria, perResource: true, k: 3, minScore: 0.2 } },
+      memory: { recall: { kb: memory, perResource: true, k: 3, minScore: 0.2 } },
     }),
   ],
 });
 
-const paso = (t: string) => console.log(`\n=== ${t} ===`);
-const recordado = async (r: RunResult) => {
+const step = (t: string) => console.log(`\n=== ${t} ===`);
+const recalled = async (r: RunResult) => {
   const started = (await k.events(r.id))[0]!.payload as { recalled?: { hits: Array<{ text: string; score: number }> } };
-  return started.recalled?.hits.map((h) => `"${h.text.slice(0, 40)}..." ${h.score}`).join(", ") || "nada";
+  return started.recalled?.hits.map((h) => `"${h.text.slice(0, 40)}..." ${h.score}`).join(", ") || "nothing";
 };
 
-console.log(`Modo: ${real ? `Ollama (embeddings: ${embedder.id})` : "sin conexión (simulado)"}`);
+console.log(`Mode: ${real ? `Ollama (embeddings: ${embedder.id})` : "offline (simulated)"}`);
 
-paso("1. Cargamos el manual en la base de conocimiento");
-const cargado = await manual.add([
-  { id: "devoluciones", text: "Devoluciones: aceptamos devoluciones durante 30 días desde la entrega. Hace falta el ticket de compra; sin ticket no se puede devolver." },
-  { id: "envios", text: "Envíos: los pedidos salen con Correos en 48 horas laborables. El envío es gratis desde 50 euros." },
-  { id: "garantia", text: "Garantía: los productos electrónicos tienen dos años de garantía del fabricante." },
-  { id: "pagos", text: "Pagos: aceptamos tarjeta, Bizum y PayPal. No aceptamos efectivo." },
+step("1. We load the manual into the knowledge base");
+const loaded = await manual.add([
+  { id: "returns", text: "Returns: we accept returns for 30 days from delivery. The receipt is needed; without a receipt nothing can be returned." },
+  { id: "shipping", text: "Shipping: orders leave with PostNord within 48 working hours. Shipping is free from 50 euros." },
+  { id: "warranty", text: "Warranty: electronic products have a two-year manufacturer's warranty." },
+  { id: "payments", text: "Payments: we accept card, Swish and PayPal. We do not accept cash." },
 ]);
-console.log(`  ${cargado.docs} documentos → ${cargado.chunks} fragmentos con su vector`);
+console.log(`  ${loaded.docs} documents → ${loaded.chunks} chunks with their vector`);
 
-paso("2. Búsqueda por significado");
-for (const h of await manual.search("¿el envío es gratis?", { k: 2 })) console.log(`  ${h.docId.padEnd(13)} ${h.score}  ${h.text.slice(0, 60)}...`);
+step("2. Search by meaning");
+for (const h of await manual.search("is shipping free?", { k: 2 })) console.log(`  ${h.docId.padEnd(13)} ${h.score}  ${h.text.slice(0, 60)}...`);
 
-paso("3. Una conversación (thread): el agente recibe el manual relevante");
-const r1 = await k.run("soporte", "¿Cuántos días tengo para devolver unos auriculares?", { threadId: "chat-ana-1", resourceId: "cliente-ana" });
-console.log(`  Ana: ¿Cuántos días tengo para devolver unos auriculares?\n  Bot: ${r1.output}\n  (recuperado: ${await recordado(r1)})`);
+step("3. A conversation (thread): the agent gets the relevant part of the manual");
+const r1 = await k.run("support", "How many days do I have to return some headphones?", { threadId: "chat-ana-1", resourceId: "customer-ana" });
+console.log(`  Ana: How many days do I have to return some headphones?\n  Bot: ${r1.output}\n  (recalled: ${await recalled(r1)})`);
 
-paso("4. Segundo turno en el MISMO thread: recuerda de qué se hablaba");
-const r2 = await k.run("soporte", "¿Y si he perdido el ticket?", { threadId: "chat-ana-1", resourceId: "cliente-ana" });
-console.log(`  Ana: ¿Y si he perdido el ticket?\n  Bot: ${r2.output}`);
-console.log(`  Runs del thread chat-ana-1: ${(await k.store.listRuns!({ threadId: "chat-ana-1" })).length}`);
+step("4. Second turn in the SAME thread: it remembers what the talk was about");
+const r2 = await k.run("support", "And if I lost the receipt?", { threadId: "chat-ana-1", resourceId: "customer-ana" });
+console.log(`  Ana: And if I lost the receipt?\n  Bot: ${r2.output}`);
+console.log(`  Runs in thread chat-ana-1: ${(await k.store.listRuns!({ threadId: "chat-ana-1" })).length}`);
 
-paso("5. Memoria a largo plazo: el cliente cuenta una preferencia");
-const r3 = await k.run("soporte", "Por cierto, avisadme siempre por WhatsApp, que el email no lo miro.", { threadId: "chat-ana-1", resourceId: "cliente-ana" });
+step("5. Long-term memory: the customer tells a preference");
+const r3 = await k.run("support", "By the way, always notify me by WhatsApp, I never check my email.", { threadId: "chat-ana-1", resourceId: "customer-ana" });
 console.log(`  Bot: ${r3.output}`);
-console.log(`  Recuerdos de cliente-ana: ${await memoria.count({ namespace: "cliente-ana" })}`);
+console.log(`  Memories of customer-ana: ${await memory.count({ namespace: "customer-ana" })}`);
 
-paso("6. Otro día, otra conversación: la preferencia sigue ahí");
-const r4 = await k.run("avisos", "Mi pedido ya ha salido, ¿cómo me vais a avisar?", { threadId: "chat-ana-2", resourceId: "cliente-ana" });
-console.log(`  Bot: ${r4.output}\n  (recuperado: ${await recordado(r4)})`);
+step("6. Another day, another conversation: the preference is still there");
+const r4 = await k.run("notices", "My order has left, how will I get notifications?", { threadId: "chat-ana-2", resourceId: "customer-ana" });
+console.log(`  Bot: ${r4.output}\n  (recalled: ${await recalled(r4)})`);
 
-paso("7. Derecho al olvido: borramos todo lo que sabemos de Ana");
-console.log(`  Borrados: ${await memoria.remove({ namespace: "cliente-ana" })} · quedan: ${await memoria.count({ namespace: "cliente-ana" })}`);
-console.log(`  Cadena de hashes del primer run: ${(await k.verify(r1.id)).ok ? "✔ íntegra" : "✘ rota"}`);
+step("7. Right to be forgotten: we delete everything we know about Ana");
+console.log(`  Deleted: ${await memory.remove({ namespace: "customer-ana" })} · left: ${await memory.count({ namespace: "customer-ana" })}`);
+console.log(`  Hash chain of the first run: ${(await k.verify(r1.id)).ok ? "✔ intact" : "✘ broken"}`);

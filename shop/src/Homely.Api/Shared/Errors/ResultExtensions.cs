@@ -1,7 +1,7 @@
-using Tiendaza.Api.Shared.Results;
+using Homely.Api.Shared.Results;
 
 
-namespace Tiendaza.Api.Shared.Errors;
+namespace Homely.Api.Shared.Errors;
 
 /// <summary>
 /// The single place where a domain failure becomes an HTTP status. Endpoints never

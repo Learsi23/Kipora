@@ -1,6 +1,6 @@
-using Tiendaza.Api.Modules.Identity.Contracts;
+using Homely.Api.Modules.Identity.Contracts;
 
-namespace Tiendaza.Api.Modules.Identity.Services;
+namespace Homely.Api.Modules.Identity.Services;
 
 /// <summary>
 /// Carries the refresh token plaintext back to the endpoint layer, which is the only

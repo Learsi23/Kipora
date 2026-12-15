@@ -1,7 +1,7 @@
-using Tiendaza.Api.Modules.Identity.Contracts;
-using Tiendaza.Api.Shared.Results;
+using Homely.Api.Modules.Identity.Contracts;
+using Homely.Api.Shared.Results;
 
-namespace Tiendaza.Api.Modules.Identity.Services;
+namespace Homely.Api.Modules.Identity.Services;
 
 public interface IAuthService
 {

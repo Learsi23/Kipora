@@ -175,7 +175,7 @@ export type MetadataValue = string | number | boolean;
 
 export interface VectorRecord {
   id: string;
-  /** Separates knowledge bases and users ("docs", "memory:cliente-42"...). */
+  /** Separates knowledge bases and users ("docs", "memory:customer-42"...). */
   namespace: string;
   text: string;
   /** Normalized (length 1) by the knowledge base, so the dot product is the cosine similarity. */

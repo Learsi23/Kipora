@@ -1,11 +1,11 @@
 using System.Security.Claims;
 
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
 
 using Microsoft.EntityFrameworkCore;
 
-namespace Tiendaza.Api.Shared.Security;
+namespace Homely.Api.Shared.Security;
 
 /// <summary>
 /// Authenticates service-to-service callers presenting <c>X-API-KEY</c>.

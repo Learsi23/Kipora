@@ -3,7 +3,7 @@ import { Ledger, MemoryStore, redact, canonicalJson } from "../src/index.ts";
 
 async function newRun(store: MemoryStore, id = "run_1") {
   const now = new Date().toISOString();
-  await store.createRun({ id, agent: "a", status: "running", input: "hola", output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now, updatedAt: now });
+  await store.createRun({ id, agent: "a", status: "running", input: "hello", output: null, costUsd: 0, tokensIn: 0, tokensOut: 0, createdAt: now, updatedAt: now });
 }
 
 describe("Ledger", () => {
@@ -24,8 +24,8 @@ describe("Ledger", () => {
     const store = new MemoryStore();
     await newRun(store);
     const ledger = new Ledger(store);
-    for (let i = 0; i < 5; i++) await ledger.append("run_1", "tool.completed", { monto: 10 });
-    store.tamperForTests("run_1", 3, { monto: 99999 });
+    for (let i = 0; i < 5; i++) await ledger.append("run_1", "tool.completed", { amount: 10 });
+    store.tamperForTests("run_1", 3, { amount: 99999 });
     const result = await ledger.verify("run_1");
     expect(result.ok).toBe(false);
     expect(result.brokenAt).toBe(3);
@@ -36,7 +36,7 @@ describe("Ledger", () => {
     await newRun(store);
     const ledger = new Ledger(store);
     const e = await ledger.append("run_1", "run.started", {});
-    await expect(store.appendEvent({ ...e, id: "otro" })).rejects.toThrow(/append-only/);
+    await expect(store.appendEvent({ ...e, id: "other" })).rejects.toThrow(/append-only/);
   });
 
   it("a second Ledger continues the chain from the last stored event", async () => {
@@ -51,18 +51,18 @@ describe("Ledger", () => {
 describe("Secret redaction", () => {
   it("hides API keys, Bearer tokens, cards and sensitive fields", () => {
     const out = redact({
-      nota: "mi clave es sk-ant-api03-abcdefghijklmnopqrstuvwxyz y el header Bearer abcdefghijklmnop1234",
-      tarjeta: "4111 1111 1111 1111",
-      password: "superSecreta",
-      pedido: "1234",
-      telefono: "+34 600 123 456",
+      note: "my key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz and the header Bearer abcdefghijklmnop1234",
+      card: "4111 1111 1111 1111",
+      password: "superSecret",
+      order: "1234",
+      phone: "+46 70 123 45 67",
     });
-    expect(out.nota).not.toContain("abcdefghijklmnopqrstuvwxyz");
-    expect(out.nota).toContain("Bearer ***");
-    expect(out.tarjeta).toBe("****1111");
+    expect(out.note).not.toContain("abcdefghijklmnopqrstuvwxyz");
+    expect(out.note).toContain("Bearer ***");
+    expect(out.card).toBe("****1111");
     expect(out.password).toBe("***");
-    expect(out.pedido).toBe("1234");
-    expect(out.telefono).toBe("+34 600 123 456");
+    expect(out.order).toBe("1234");
+    expect(out.phone).toBe("+46 70 123 45 67");
   });
 
   it("canonical JSON: key order does not change the result", () => {

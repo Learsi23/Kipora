@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Generates docs/envios-y-devoluciones.pdf: the sample document the bots answer from.
+"""Generates docs/shipping-and-returns.pdf: the sample document the bots answer from.
 python docs/make_sample_pdf.py   (needs reportlab)"""
 from pathlib import Path
 
@@ -7,32 +7,32 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
-OUT = Path(__file__).with_name("envios-y-devoluciones.pdf")
+OUT = Path(__file__).with_name("shipping-and-returns.pdf")
 ss = getSampleStyleSheet()
 H, P = ss["Heading2"], ss["BodyText"]
 
 pages = [
-    ("Envíos", [
-        "Enviamos a toda Suecia con PostNord. El pedido sale del almacén en 1 día laborable y llega en 2-4 días laborables.",
-        "El envío cuesta 49 kr. Es gratis en pedidos desde 499 kr. Los precios incluyen IVA.",
-        "Cuando el pedido sale, enviamos un email con el número de seguimiento de PostNord.",
-        "De momento no enviamos fuera de Suecia. Para Noruega y Finlandia, escribe a hej@tiendaza.se y lo estudiamos.",
+    ("Shipping", [
+        "We ship all over Sweden with PostNord. The order leaves the warehouse within 1 working day and arrives in 2-4 working days.",
+        "Shipping costs 49 kr. It is free on orders from 499 kr. Prices include VAT.",
+        "When the order ships, we send an email with the PostNord tracking number.",
+        "For now we do not ship outside Sweden. For Norway and Finland, write to hello@homely.se and we will look into it.",
     ]),
-    ("Devoluciones", [
-        "Tienes 30 días desde la entrega para devolver un producto sin usar, en su embalaje original. El coste del envío de vuelta lo paga el cliente.",
-        "Si el producto llegó dañado o es incorrecto, te devolvemos todo y el envío de vuelta lo pagamos nosotros: escribe a hej@tiendaza.se con una foto.",
-        "El reembolso se hace al mismo medio de pago, en un plazo de 5 días laborables desde que recibimos el paquete.",
-        "Las velas y los productos de cuidado personal abiertos no se pueden devolver por higiene.",
+    ("Returns", [
+        "You have 30 days from delivery to return an unused product in its original packaging. The customer pays the return shipping.",
+        "If the product arrived damaged or is the wrong one, we refund everything and pay the return shipping: write to hello@homely.se with a photo.",
+        "The refund goes to the same payment method, within 5 working days of receiving the parcel.",
+        "Candles and opened personal care products cannot be returned for hygiene reasons.",
     ]),
-    ("Pagos y atención", [
-        "Aceptamos tarjeta (Visa, Mastercard), Swish y Klarna (factura a 30 días).",
-        "Atención al cliente: hej@tiendaza.se, de lunes a viernes de 9:00 a 17:00 (hora de Suecia). Respondemos en menos de 24 horas laborables.",
-        "Tiendaza AB, Götgatan 12, 118 46 Estocolmo.",
+    ("Payments and customer service", [
+        "We accept cards (Visa, Mastercard), Swish and Klarna (invoice within 30 days).",
+        "Customer service: hello@homely.se, Monday to Friday from 9:00 to 17:00 (Swedish time). We answer within 24 working hours.",
+        "Homely AB, Götgatan 12, 118 46 Stockholm.",
     ]),
 ]
 
-doc = SimpleDocTemplate(str(OUT), pagesize=A4, title="Envíos y devoluciones")
-story = [Paragraph("Tiendaza: envíos, devoluciones y pagos", ss["Title"]), Spacer(1, 12)]
+doc = SimpleDocTemplate(str(OUT), pagesize=A4, title="Shipping and returns")
+story = [Paragraph("Homely: shipping, returns and payments", ss["Title"]), Spacer(1, 12)]
 for i, (title, paragraphs) in enumerate(pages):
     if i:
         story.append(PageBreak())

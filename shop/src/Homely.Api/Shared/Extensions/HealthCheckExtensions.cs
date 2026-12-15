@@ -1,6 +1,6 @@
-using Tiendaza.Api.Shared.Persistence.Providers;
+using Homely.Api.Shared.Persistence.Providers;
 
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 public static class HealthCheckExtensions
 {

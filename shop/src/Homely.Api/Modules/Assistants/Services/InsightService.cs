@@ -1,9 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 
-using Tiendaza.Api.Modules.Orders.Domain;
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Modules.Orders.Domain;
+using Homely.Api.Shared.Persistence;
 
-namespace Tiendaza.Api.Modules.Assistants.Services;
+namespace Homely.Api.Modules.Assistants.Services;
 
 public sealed record LowStockItem(Guid ProductId, string Sku, string Name, int Stock, int SoldLastDays, double? DaysLeft);
 

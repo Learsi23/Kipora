@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Pagination;
+namespace Homely.Api.Shared.Pagination;
 
 public sealed record PagedResult<T>(
     IReadOnlyList<T> Items,

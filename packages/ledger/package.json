@@ -2,6 +2,7 @@
   "name": "@kipora/ledger",
   "version": "0.1.0",
   "description": "Append-only, hash-chained, signable event ledger used by Kipora",
+  "license": "MIT",
   "keywords": [
     "ai",
     "agents",

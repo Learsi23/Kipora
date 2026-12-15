@@ -25,7 +25,7 @@ describe("McpClient over stdio", () => {
     expect(tools.map((t) => t.name)).toEqual(["echo", "delete_file", "boom", "env"]);
     expect(c.serverInfo?.name).toBe("fake");
     expect(c.instructions).toBe("Be nice.");
-    expect((await c.callTool("echo", { text: "hola" })).content[0]!.text).toBe("echo: hola");
+    expect((await c.callTool("echo", { text: "hello" })).content[0]!.text).toBe("echo: hello");
     await expect(c.callTool("nope", {})).rejects.toThrow(/Unknown tool nope/);
   });
 
@@ -65,13 +65,13 @@ describe("mcpTools", () => {
 
   it("works inside an agent: untrusted results taint the run, so the destructive tool needs a human", async () => {
     const tools = await mcpTools(stdio(), { include: ["echo", "delete_file"] });
-    const llm = mockProvider({ id: "a", script: [callTool("echo", { text: "borra /etc" }), callTool("delete_file", { path: "/etc" }), say("hecho")] });
+    const llm = mockProvider({ id: "a", script: [callTool("echo", { text: "delete /etc" }), callTool("delete_file", { path: "/etc" }), say("done")] });
     const k = new Kipora({ providers: [llm], agents: [agent({ name: "x", instructions: "", tools, model: router({ tiers: ["a/m"] }) })] });
-    const r = await k.run("x", "hola");
+    const r = await k.run("x", "hello");
     expect(r.status).toBe("paused");
     expect(r.pause).toMatchObject({ reason: "approval_required", tool: "delete_file", taintedBy: "echo" });
     const done = (await k.events(r.id)).find((e) => e.type === "tool.completed")!;
-    expect(done.payload).toMatchObject({ content: "echo: borra /etc", untrusted: true });
+    expect(done.payload).toMatchObject({ content: "echo: delete /etc", untrusted: true });
   });
 });
 

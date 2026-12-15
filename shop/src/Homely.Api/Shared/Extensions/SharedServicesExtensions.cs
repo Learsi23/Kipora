@@ -1,14 +1,14 @@
 using FluentValidation;
 
-using Tiendaza.Api.Shared.Auditing;
-using Tiendaza.Api.Shared.Email;
-using Tiendaza.Api.Shared.Errors;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Shared.Auditing;
+using Homely.Api.Shared.Email;
+using Homely.Api.Shared.Errors;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Security;
 
 using Microsoft.AspNetCore.Http.Features;
 
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 public static class SharedServicesExtensions
 {

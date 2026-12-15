@@ -1,8 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 
-using Tiendaza.Api.Shared.Domain;
+using Homely.Api.Shared.Domain;
 
-namespace Tiendaza.Api.Modules.Identity.Domain;
+namespace Homely.Api.Modules.Identity.Domain;
 
 /// <summary>
 /// One row per issued refresh token. Tokens are stored hashed and rotated on every

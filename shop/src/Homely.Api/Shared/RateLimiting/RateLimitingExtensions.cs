@@ -3,7 +3,7 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 
 
-namespace Tiendaza.Api.Shared.RateLimiting;
+namespace Homely.Api.Shared.RateLimiting;
 
 public static class RateLimitingExtensions
 {

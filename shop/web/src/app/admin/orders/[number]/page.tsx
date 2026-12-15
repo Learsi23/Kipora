@@ -8,7 +8,7 @@ import type { StaffOrderView } from "@/lib/types";
 import { OrderActions } from "./order-actions";
 
 export async function generateMetadata({ params }: PageProps<"/admin/orders/[number]">): Promise<Metadata> {
-  return { title: `Pedido ${(await params).number}` };
+  return { title: `Order ${(await params).number}` };
 }
 
 export default async function AdminOrder({ params }: PageProps<"/admin/orders/[number]">) {
@@ -21,23 +21,23 @@ export default async function AdminOrder({ params }: PageProps<"/admin/orders/[n
 
   return (
     <div className="space-y-6">
-      <Link href="/admin/orders" className="text-sm text-stone-500 hover:underline">← Pedidos</Link>
+      <Link href="/admin/orders" className="text-sm text-stone-500 hover:underline">← Orders</Link>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">Pedido {o.number}</h1>
+        <h1 className="text-2xl font-bold">Order {o.number}</h1>
         <StatusBadge status={o.status} />
-        {o.rating && <span className="text-amber-500" aria-label={`${o.rating} estrellas`}>{"★".repeat(o.rating)}<span className="text-stone-300">{"★".repeat(5 - o.rating)}</span></span>}
+        {o.rating && <span className="text-amber-500" aria-label={`${o.rating} stars`}>{"★".repeat(o.rating)}<span className="text-stone-300">{"★".repeat(5 - o.rating)}</span></span>}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
         <div className="space-y-6">
           <section className="card p-5 text-sm">
             <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3">
-              <Item label="Cliente" value={o.email} />
-              <Item label="Creado" value={when(o.createdAt)} />
-              <Item label="Pagado" value={when(o.paidAt)} />
-              <Item label="Enviado" value={when(o.shippedAt)} />
-              <Item label="Entregado" value={when(o.deliveredAt)} />
-              <Item label="Seguimiento" value={o.trackingNumber ?? "—"} />
+              <Item label="Customer" value={o.email} />
+              <Item label="Created" value={when(o.createdAt)} />
+              <Item label="Paid" value={when(o.paidAt)} />
+              <Item label="Shipped" value={when(o.shippedAt)} />
+              <Item label="Delivered" value={when(o.deliveredAt)} />
+              <Item label="Tracking" value={o.trackingNumber ?? "—"} />
             </dl>
             <table className="mt-5 w-full">
               <tbody>
@@ -49,10 +49,10 @@ export default async function AdminOrder({ params }: PageProps<"/admin/orders/[n
                   </tr>
                 ))}
                 <tr className="border-t border-stone-200 font-semibold">
-                  <td /><td className="py-2">Total (con envío)</td><td className="py-2 text-right">{money(o.total)}</td>
+                  <td /><td className="py-2">Total (with shipping)</td><td className="py-2 text-right">{money(o.total)}</td>
                 </tr>
                 <tr className="text-emerald-700">
-                  <td /><td className="py-1">Devuelto</td><td className="py-1 text-right">{money(o.refunded)}</td>
+                  <td /><td className="py-1">Refunded</td><td className="py-1 text-right">{money(o.refunded)}</td>
                 </tr>
               </tbody>
             </table>
@@ -60,7 +60,7 @@ export default async function AdminOrder({ params }: PageProps<"/admin/orders/[n
 
           {o.refunds.length > 0 && (
             <section className="card p-5 text-sm">
-              <h2 className="mb-3 font-semibold">Devoluciones</h2>
+              <h2 className="mb-3 font-semibold">Refunds</h2>
               <ul className="space-y-2">
                 {o.refunds.map((r, i) => (
                   <li key={i} className="flex justify-between gap-4">
@@ -74,7 +74,7 @@ export default async function AdminOrder({ params }: PageProps<"/admin/orders/[n
 
           {o.emails.length > 0 && (
             <section className="card p-5 text-sm">
-              <h2 className="mb-3 font-semibold">Correos enviados al cliente</h2>
+              <h2 className="mb-3 font-semibold">Emails sent to the customer</h2>
               <ul className="space-y-3">
                 {o.emails.map((e, i) => (
                   <li key={i}>

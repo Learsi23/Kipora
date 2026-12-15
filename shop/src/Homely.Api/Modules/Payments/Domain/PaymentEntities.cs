@@ -2,9 +2,9 @@ using System.ComponentModel.DataAnnotations;
 
 using Microsoft.EntityFrameworkCore;
 
-using Tiendaza.Api.Shared.Domain;
+using Homely.Api.Shared.Domain;
 
-namespace Tiendaza.Api.Modules.Payments.Domain;
+namespace Homely.Api.Modules.Payments.Domain;
 
 public enum PaymentStatus
 {

@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
 
-namespace Tiendaza.Api.Shared.Security;
+namespace Homely.Api.Shared.Security;
 
 /// <summary>
 /// dotnet run -- setup-keys (development only): creates the two API keys the other parts need and

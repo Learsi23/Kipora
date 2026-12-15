@@ -1,13 +1,13 @@
-using Tiendaza.Api.Modules.Catalog.Endpoints;
-using Tiendaza.Api.Modules.Orders.Services;
-using Tiendaza.Api.Modules.Payments.Services;
-using Tiendaza.Api.Modules.Sales;
-using Tiendaza.Api.Shared.Ai;
-using Tiendaza.Api.Shared.Email;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Modules.Catalog.Endpoints;
+using Homely.Api.Modules.Orders.Services;
+using Homely.Api.Modules.Payments.Services;
+using Homely.Api.Modules.Sales;
+using Homely.Api.Shared.Ai;
+using Homely.Api.Shared.Email;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
 
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 public static class ShopExtensions
 {

@@ -5,7 +5,7 @@ import { money, statusLabel, when } from "@/lib/format";
 import { Notice, Pagination, StatusBadge } from "@/components/ui";
 import type { OrderStatus, OrderSummary, Paged } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Pedidos" };
+export const metadata: Metadata = { title: "Orders" };
 
 const STATUSES = Object.keys(statusLabel) as OrderStatus[];
 
@@ -29,35 +29,35 @@ export default async function AdminOrders({ searchParams }: PageProps<"/admin/or
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Pedidos</h1>
+      <h1 className="text-2xl font-bold">Orders</h1>
       <form className="flex flex-wrap items-end gap-3" action="/admin/orders">
         <div>
-          <label className="label" htmlFor="status">Estado</label>
+          <label className="label" htmlFor="status">Status</label>
           <select id="status" name="status" defaultValue={status} className="input">
-            <option value="">Todos</option>
+            <option value="">All</option>
             {STATUSES.map((s) => <option key={s} value={s}>{statusLabel[s]}</option>)}
           </select>
         </div>
         <div className="min-w-56 flex-1">
-          <label className="label" htmlFor="email">Email del cliente</label>
+          <label className="label" htmlFor="email">Customer email</label>
           <input id="email" name="email" type="search" defaultValue={email} className="input" />
         </div>
-        <button className="btn-primary">Filtrar</button>
+        <button className="btn-primary">Filter</button>
       </form>
 
       {!orders.ok && <Notice kind="error">{orders.message}</Notice>}
       {orders.ok && (
         <>
-          <p className="text-sm text-stone-500">{orders.data.totalCount.toLocaleString("es-ES")} pedidos</p>
+          <p className="text-sm text-stone-500">{orders.data.totalCount.toLocaleString("en-SE")} orders</p>
           <div className="card overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-stone-50 text-left text-stone-500">
                 <tr>
-                  <th className="px-4 py-2 font-medium">Nº</th>
-                  <th className="px-4 py-2 font-medium">Fecha</th>
-                  <th className="px-4 py-2 font-medium">Cliente</th>
-                  <th className="px-4 py-2 font-medium">Estado</th>
-                  <th className="px-4 py-2 text-right font-medium">Artículos</th>
+                  <th className="px-4 py-2 font-medium">No.</th>
+                  <th className="px-4 py-2 font-medium">Date</th>
+                  <th className="px-4 py-2 font-medium">Customer</th>
+                  <th className="px-4 py-2 font-medium">Status</th>
+                  <th className="px-4 py-2 text-right font-medium">Items</th>
                   <th className="px-4 py-2 text-right font-medium">Total</th>
                 </tr>
               </thead>

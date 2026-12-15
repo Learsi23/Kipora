@@ -52,8 +52,11 @@ const CLAIMS = new RegExp([
   "\\b(voy|vamos) a (guardar|registrar|anotar|pasar|enviar|trasladar)",
   "\\btu (solicitud|petici[oó]n|consulta|cita) (ha sido|est[aá]|queda|qued[oó])",
   "\\b(una persona|alguien|un compañero|una compañera|un miembro) del equipo",
-  "\\b(i|we) have (registered|saved|sent|passed|booked|noted)",
-  "\\b(someone|a person|a member of (the|our) team) will (contact|call|write|get back)",
+  "\\b(i|we)(?:'ve| have) (registered|saved|sent|passed|booked|noted|recorded|forwarded)",
+  "\\b(i|we)(?:'ll| will) (contact|call|write|get back|save|register|book|note|pass|forward)",
+  "\\b(i'm|i am|we're|we are) going to (save|register|book|note|pass|send|forward)",
+  "\\byour (request|appointment|booking|enquiry|inquiry) (has been|is|was) (registered|saved|booked|noted|recorded|confirmed|passed|sent)",
+  "\\b(someone|a person|a member of (the|our) team|our team|the team) will (contact|call|write|get back|be in touch)",
 ].join("|"), "i");
 
 export function noClaimsWithoutTool(answer: string, calls: GuardCall[]): string | undefined {

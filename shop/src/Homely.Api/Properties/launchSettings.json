@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "Tiendaza.Api": {
+    "Homely.Api": {
       "commandName": "Project",
       "launchBrowser": true,
       "environmentVariables": {

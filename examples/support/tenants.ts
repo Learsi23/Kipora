@@ -1,52 +1,52 @@
 /**
- * Empresas clientes ("tenants") de la API del ejemplo, leídas de un fichero JSON (KIPORA_TENANTS_FILE).
+ * Customer companies ("tenants") of the example API, read from a JSON file (KIPORA_TENANTS_FILE).
  *
  *   {
  *     "acme": { "maxUsdPerDay": 5, "maxRunsPerDay": 500, "keys": { "GEMINI_API_KEY": "..." } },
  *     "beta": { "maxRunsPerDay": 100 }
  *   }
  *
- *  - maxUsdPerDay / maxRunsPerDay: límites diarios (día UTC). Al pasarse, la API responde 429.
- *  - keys: las claves de los proveedores de ESA empresa (mismos nombres que en .env). Sin "keys", usa las de .env.
+ *  - maxUsdPerDay / maxRunsPerDay: daily limits (UTC day). Past them, the API answers 429.
+ *  - keys: THAT company's provider keys (same names as in .env). Without "keys", the ones in .env are used.
  *
- * El fichero lleva claves: no lo subas a Git (está en .gitignore). Un tenant que no está en el fichero puede usar
- * la API sin límites y con las claves de .env; con KIPORA_TENANTS_REQUIRED=1, cada run debe decir su tenant.
+ * The file holds keys: do not commit it (it is in .gitignore). A tenant that is not in the file may use
+ * the API without limits and with the keys in .env; with KIPORA_TENANTS_REQUIRED=1, every run must name its tenant.
  */
 import { readFileSync } from "node:fs";
 import type { TenantConfig } from "@kipora/core";
 import { openaiCompatible, providersFromEnv } from "@kipora/models";
-import { ollamaUrl } from "./modelos.ts";
+import { ollamaUrl } from "./models.ts";
 
-interface Inquilino {
+interface Tenant {
   maxUsdPerDay?: number;
   maxRunsPerDay?: number;
   keys?: Record<string, string>;
 }
 
-export function configurarInquilinos(env = process.env): { tenants?: TenantConfig; nombres: string[] } {
+export function configureTenants(env = process.env): { tenants?: TenantConfig; names: string[] } {
   const required = env.KIPORA_TENANTS_REQUIRED === "1";
-  if (!env.KIPORA_TENANTS_FILE) return { tenants: required ? { required } : undefined, nombres: [] };
+  if (!env.KIPORA_TENANTS_FILE) return { tenants: required ? { required } : undefined, names: [] };
 
-  const datos = JSON.parse(readFileSync(env.KIPORA_TENANTS_FILE, "utf8")) as Record<string, Inquilino>;
-  for (const [id, t] of Object.entries(datos)) {
-    for (const campo of ["maxUsdPerDay", "maxRunsPerDay"] as const) {
-      const v = t[campo];
-      if (v !== undefined && !(typeof v === "number" && v >= 0)) throw new Error(`${env.KIPORA_TENANTS_FILE}: "${id}.${campo}" debe ser un número >= 0`);
+  const data = JSON.parse(readFileSync(env.KIPORA_TENANTS_FILE, "utf8")) as Record<string, Tenant>;
+  for (const [id, t] of Object.entries(data)) {
+    for (const field of ["maxUsdPerDay", "maxRunsPerDay"] as const) {
+      const v = t[field];
+      if (v !== undefined && !(typeof v === "number" && v >= 0)) throw new Error(`${env.KIPORA_TENANTS_FILE}: "${id}.${field}" must be a number >= 0`);
     }
   }
   return {
-    nombres: Object.keys(datos),
+    names: Object.keys(data),
     tenants: {
       required,
       quota: (id) => {
-        const t = datos[id];
+        const t = data[id];
         return t && (t.maxUsdPerDay !== undefined || t.maxRunsPerDay !== undefined)
           ? { maxUsdPerDay: t.maxUsdPerDay, maxRunsPerDay: t.maxRunsPerDay }
           : undefined;
       },
-      // Con claves propias: el modelo local más SUS proveedores. Nunca se mezclan con las claves de .env.
+      // With their own keys: the local model plus THEIR providers. Never mixed with the keys in .env.
       providers: (id) => {
-        const keys = datos[id]?.keys;
+        const keys = data[id]?.keys;
         return keys ? [openaiCompatible({ id: "local", baseURL: ollamaUrl() }), ...providersFromEnv(keys, { local: [] })] : undefined;
       },
     },

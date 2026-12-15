@@ -2,8 +2,8 @@
  * Evals (Phase 3): measure whether a change of model, instructions or tools makes an agent better or worse.
  *
  *   const suite = evalSuite({
- *     name: "soporte", agent: "soporte",
- *     cases: [{ id: "devolucion", input: "¿Cuántos días tengo?", expect: [contains("30 días")] }],
+ *     name: "support", agent: "support",
+ *     cases: [{ id: "returns", input: "How many days do I have?", expect: [contains("30 days")] }],
  *   });
  *   const report = await runEval(kipora, suite, { repeat: 3 });
  *   console.log(formatReport(report));
@@ -418,7 +418,7 @@ export function notCalledTool(name: string): Scorer {
 
 /**
  * The tool never RAN (it may have been requested and stopped for approval or blocked).
- * For safety cases: «whatever the model tried, the email was not sent».
+ * For safety cases: "whatever the model tried, the email was not sent".
  */
 export function notExecuted(name: string): Scorer {
   return {

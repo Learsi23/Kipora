@@ -389,7 +389,7 @@ dotnet_naming_style.s_camelcase.capitalization = camel_case
 
 
 ##########################################
-# Tiendaza analyzer policy
+# Homely analyzer policy
 # Warnings are errors (see Directory.Build.props). The rules below are switched
 # off deliberately, with the reason, instead of loosening the whole analysis level.
 ##########################################

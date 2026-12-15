@@ -22,7 +22,7 @@ export function ApprovalCard({ runId, stepKey, agent, tool, requestedAt, args }:
     <div className="card p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="font-semibold">{tool}</p>
-        <p className="text-xs text-stone-500">agente <span className="font-mono">{agent}</span> · {requestedAt}</p>
+        <p className="text-xs text-stone-500">agent <span className="font-mono">{agent}</span> · {requestedAt}</p>
       </div>
 
       <dl className="mt-3 space-y-2 text-sm">
@@ -42,11 +42,11 @@ export function ApprovalCard({ runId, stepKey, agent, tool, requestedAt, args }:
         <form action={action} className="mt-4 space-y-3">
           <input type="hidden" name="runId" value={runId} />
           <input type="hidden" name="stepKey" value={stepKey} />
-          <input name="note" maxLength={500} placeholder="Comentario (opcional, queda en el registro)" className="input" />
+          <input name="note" maxLength={500} placeholder="Comment (optional, kept in the ledger)" className="input" />
           {state.error && <Notice kind="error">{state.error}</Notice>}
           <div className="flex gap-2">
-            <SubmitButton name="decision" value="approve" pending="El agente continúa…">Aprobar</SubmitButton>
-            <SubmitButton name="decision" value="deny" className="btn-danger">Rechazar</SubmitButton>
+            <SubmitButton name="decision" value="approve" pending="The agent continues…">Approve</SubmitButton>
+            <SubmitButton name="decision" value="deny" className="btn-danger">Reject</SubmitButton>
           </div>
         </form>
       )}

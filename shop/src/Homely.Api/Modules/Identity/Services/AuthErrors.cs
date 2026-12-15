@@ -1,6 +1,6 @@
-using Tiendaza.Api.Shared.Results;
+using Homely.Api.Shared.Results;
 
-namespace Tiendaza.Api.Modules.Identity.Services;
+namespace Homely.Api.Modules.Identity.Services;
 
 /// <summary>
 /// Failure reasons are deliberately vague towards the caller. "Invalid credentials"

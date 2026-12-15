@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Tiendaza.Api.Shared.Ai;
+namespace Homely.Api.Shared.Ai;
 
 public sealed record KiporaPause(string Reason, string Tool, string StepKey);
 

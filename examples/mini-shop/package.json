@@ -1,10 +1,10 @@
 {
-  "name": "tienda-demo",
+  "name": "mini-shop-example",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "tsx --env-file-if-exists=../../.env start.ts",
-    "examen": "tsx --env-file-if-exists=../../.env examen.ts"
+    "exam": "tsx --env-file-if-exists=../../.env exam.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

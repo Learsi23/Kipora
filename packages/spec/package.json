@@ -2,6 +2,7 @@
   "name": "@kipora/spec",
   "version": "0.1.0",
   "description": "Agent specs as data: a JSON description of an agent (blocks, guard rules) compiled into a safe Kipora agent",
+  "license": "MIT",
   "keywords": ["ai", "agents", "no-code", "kipora"],
   "repository": {
     "type": "git",

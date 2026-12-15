@@ -18,7 +18,7 @@ const toolUseReply = {
   content: [
     { type: "thinking", thinking: "", signature: "sig-abc" },
     { type: "text", text: "Lo consulto." },
-    { type: "tool_use", id: "toolu_1", name: "consultar_pedido", input: { pedidoId: "1234" } },
+    { type: "tool_use", id: "toolu_1", name: "look_up_order", input: { orderId: "1234" } },
   ],
   stop_reason: "tool_use",
   usage: { input_tokens: 120, output_tokens: 40 },
@@ -30,9 +30,9 @@ describe("anthropic adapter", () => {
     const p = anthropic({ apiKey: "test-key" });
     await p.generate({
       model: "claude-haiku-5-5",
-      system: "Eres soporte.",
-      messages: [{ role: "user", content: "¿Dónde está mi pedido 1234?" }],
-      tools: [{ name: "consultar_pedido", description: "Estado de un pedido", parameters: { type: "object", properties: { pedidoId: { type: "string" } } } }],
+      system: "You are support.",
+      messages: [{ role: "user", content: "Where is my order 1234?" }],
+      tools: [{ name: "look_up_order", description: "Status of an order", parameters: { type: "object", properties: { orderId: { type: "string" } } } }],
     });
 
     const [url, init] = fetchMock.mock.calls[0]!;
@@ -41,17 +41,17 @@ describe("anthropic adapter", () => {
     expect(headers["x-api-key"]).toBe("test-key");
     expect(headers["anthropic-version"]).toBe("2023-06-01");
     const body = JSON.parse(String(init.body));
-    expect(body).toMatchObject({ model: "claude-haiku-5-5", max_tokens: 4096, system: "Eres soporte." });
-    expect(body.tools[0]).toEqual({ name: "consultar_pedido", description: "Estado de un pedido", input_schema: { type: "object", properties: { pedidoId: { type: "string" } } } });
+    expect(body).toMatchObject({ model: "claude-haiku-5-5", max_tokens: 4096, system: "You are support." });
+    expect(body.tools[0]).toEqual({ name: "look_up_order", description: "Status of an order", input_schema: { type: "object", properties: { orderId: { type: "string" } } } });
     expect(body).not.toHaveProperty("temperature");
   });
 
   it("parses text, tool calls, usage and keeps the raw blocks (thinking included)", async () => {
     stubFetch(toolUseReply);
-    const r = await anthropic({ apiKey: "k" }).generate({ model: "claude-haiku-5-5", messages: [{ role: "user", content: "hola" }] });
+    const r = await anthropic({ apiKey: "k" }).generate({ model: "claude-haiku-5-5", messages: [{ role: "user", content: "hello" }] });
     expect(r).toMatchObject({
       text: "Lo consulto.",
-      toolCalls: [{ id: "toolu_1", name: "consultar_pedido", args: { pedidoId: "1234" } }],
+      toolCalls: [{ id: "toolu_1", name: "look_up_order", args: { orderId: "1234" } }],
       usage: { inputTokens: 120, outputTokens: 40 },
       stopReason: "tool_calls",
     });
@@ -87,9 +87,9 @@ describe("anthropic adapter", () => {
 describe("toAnthropic (message conversion)", () => {
   const raw = { provider: "anthropic", model: "claude-haiku-5-5", content: toolUseReply.content };
   const history: Message[] = [
-    { role: "user", content: "¿Y mis pedidos 1 y 2?" },
+    { role: "user", content: "And my orders 1 and 2?" },
     { role: "assistant", content: "Lo consulto.", toolCalls: [{ id: "a", name: "t", args: { n: 1 } }, { id: "b", name: "t", args: { n: 2 } }], raw },
-    { role: "tool", toolCallId: "a", name: "t", content: "uno" },
+    { role: "tool", toolCallId: "a", name: "t", content: "one" },
     { role: "tool", toolCallId: "b", name: "t", content: "dos" },
   ];
 
@@ -107,7 +107,7 @@ describe("toAnthropic (message conversion)", () => {
     ]);
     expect(out).toHaveLength(3);
     expect(out[2]).toEqual({ role: "user", content: [
-      { type: "tool_result", tool_use_id: "a", content: "uno" },
+      { type: "tool_result", tool_use_id: "a", content: "one" },
       { type: "tool_result", tool_use_id: "b", content: "dos" },
     ] });
   });

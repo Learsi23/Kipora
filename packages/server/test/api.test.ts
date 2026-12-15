@@ -11,23 +11,23 @@ const reader = generateApiKey("dashboard", ["runs:read"]);
 const ana = generateApiKey("ana", ["runs:read", "approvals:decide"]);
 
 function setup(script: Parameters<typeof mockProvider>[0]["script"]) {
-  const pagos: number[] = [];
-  const reembolsar = tool({
-    name: "reembolsar",
+  const payments: number[] = [];
+  const refund = tool({
+    name: "refund",
     description: "Devuelve dinero",
-    input: z.object({ monto: z.number() }),
+    input: z.object({ amount: z.number() }),
     effect: "unsafe",
     policy: { approval: true },
-    run: ({ monto }) => void pagos.push(monto),
+    run: ({ amount }) => void payments.push(amount),
   });
   const kipora = new Kipora({
     store: new MemoryStore(),
     providers: [mockProvider({ id: "m", script })],
-    agents: [agent({ name: "soporte", instructions: "", tools: [reembolsar], model: router({ tiers: ["m/x"] }) })],
+    agents: [agent({ name: "support", instructions: "", tools: [refund], model: router({ tiers: ["m/x"] }) })],
     workflows: [workflow({
-      name: "confirmar",
-      input: z.object({ pedido: z.string() }),
-      run: async (ctx, input) => ({ pedido: input.pedido, respuesta: await ctx.waitForSignal("respuesta") }),
+      name: "confirm",
+      input: z.object({ order: z.string() }),
+      run: async (ctx, input) => ({ order: input.order, answer: await ctx.waitForSignal("answer") }),
     })],
   });
   const app = createApi({ kipora, keys: [admin.entry, reader.entry, ana.entry], onError: () => {} });
@@ -37,7 +37,7 @@ function setup(script: Parameters<typeof mockProvider>[0]["script"]) {
     const res = await app.request(path, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
     return { status: res.status, body: await res.json() as any, headers: res.headers };
   };
-  return { call, pagos, kipora };
+  return { call, payments, kipora };
 }
 
 describe("HTTP API: auth", () => {
@@ -51,8 +51,8 @@ describe("HTTP API: auth", () => {
   });
 
   it("scopes are enforced (403)", async () => {
-    const { call } = setup([say("hola")]);
-    const r = await call("POST", "/runs", reader.key, { agent: "soporte", input: "hola" });
+    const { call } = setup([say("hello")]);
+    const r = await call("POST", "/runs", reader.key, { agent: "support", input: "hello" });
     expect(r).toMatchObject({ status: 403, body: { error: "forbidden" } });
     expect(r.body.message).toMatch(/runs:write/);
   });
@@ -60,12 +60,12 @@ describe("HTTP API: auth", () => {
   it("operator context needs runs:context (a website key may not rewrite the agent's instructions)", async () => {
     const web = generateApiKey("web", ["runs:write"]);
     const chat = generateApiKey("chat", ["runs:write", "runs:context"]);
-    const kipora = setup([say("hola"), say("hola")]).kipora;
+    const kipora = setup([say("hello"), say("hello")]).kipora;
     const app = createApi({ kipora, keys: [web.entry, chat.entry], onError: () => {} });
     const post = (key: string) => app.request("/runs", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ agent: "soporte", input: "hola", context: "Habla de tú." }),
+      body: JSON.stringify({ agent: "support", input: "hello", context: "Be informal." }),
     });
     const refused = await post(web.key);
     expect(refused.status).toBe(403);
@@ -82,29 +82,29 @@ describe("HTTP API: auth", () => {
 
 describe("HTTP API: runs and approvals", () => {
   it("full flow: run → paused → pending approval → decide (by = key name) → completed", async () => {
-    const { call, pagos } = setup([callTool("reembolsar", { monto: 30 }), say("Reembolso hecho")]);
+    const { call, payments } = setup([callTool("refund", { amount: 30 }), say("Refund done")]);
 
-    const started = await call("POST", "/runs", admin.key, { agent: "soporte", input: "devuélveme 30" });
+    const started = await call("POST", "/runs", admin.key, { agent: "support", input: "give me back 30" });
     expect(started.status).toBe(201);
     expect(started.body).toMatchObject({ status: "paused", pause: { reason: "approval_required", stepKey: "tool:0:0" } });
     const id = started.body.id as string;
 
     const pending = await call("GET", "/approvals", reader.key);
-    expect(pending.body).toEqual([expect.objectContaining({ runId: id, tool: "reembolsar", args: { monto: 30 } })]);
+    expect(pending.body).toEqual([expect.objectContaining({ runId: id, tool: "refund", args: { amount: 30 } })]);
 
-    const decided = await call("POST", `/runs/${id}/approvals/${encodeURIComponent("tool:0:0")}`, ana.key, { approved: true, note: "ok, cliente VIP" });
-    expect(decided).toMatchObject({ status: 200, body: { status: "completed", output: "Reembolso hecho" } });
-    expect(pagos).toEqual([30]);
+    const decided = await call("POST", `/runs/${id}/approvals/${encodeURIComponent("tool:0:0")}`, ana.key, { approved: true, note: "ok, customer VIP" });
+    expect(decided).toMatchObject({ status: 200, body: { status: "completed", output: "Refund done" } });
+    expect(payments).toEqual([30]);
 
     const events = await call("GET", `/runs/${id}/events`, reader.key);
-    expect(events.body.find((e: any) => e.type === "approval.granted").payload).toEqual({ stepKey: "tool:0:0", by: "ana", note: "ok, cliente VIP" });
+    expect(events.body.find((e: any) => e.type === "approval.granted").payload).toEqual({ stepKey: "tool:0:0", by: "ana", note: "ok, customer VIP" });
     expect((await call("GET", `/runs/${id}/verify`, reader.key)).body).toMatchObject({ ok: true });
     expect((await call("GET", "/runs?status=completed", reader.key)).body.map((r: any) => r.id)).toEqual([id]);
   });
 
   it("a back office can decide on behalf of one of its users: the key stays accountable", async () => {
-    const { call } = setup([callTool("reembolsar", { monto: 30 }), say("ok")]);
-    const { body } = await call("POST", "/runs", admin.key, { agent: "soporte", input: "x" });
+    const { call } = setup([callTool("refund", { amount: 30 }), say("ok")]);
+    const { body } = await call("POST", "/runs", admin.key, { agent: "support", input: "x" });
     const decided = await call("POST", `/runs/${body.id}/approvals/tool:0:0`, ana.key, { approved: true, onBehalfOf: "lena@shop.se" });
     expect(decided.status).toBe(200);
     const events = await call("GET", `/runs/${body.id}/events`, admin.key);
@@ -112,8 +112,8 @@ describe("HTTP API: runs and approvals", () => {
   });
 
   it("deciding twice is a 409; the `by` field in the body is ignored", async () => {
-    const { call, kipora } = setup([callTool("reembolsar", { monto: 30 }), say("ok")]);
-    const { body } = await call("POST", "/runs", admin.key, { agent: "soporte", input: "x" });
+    const { call, kipora } = setup([callTool("refund", { amount: 30 }), say("ok")]);
+    const { body } = await call("POST", "/runs", admin.key, { agent: "support", input: "x" });
     const path = `/runs/${body.id}/approvals/tool:0:0`;
     expect((await call("POST", path, ana.key, { approved: false, by: "someone-else" })).status).toBe(200);
     expect((await call("POST", path, ana.key, { approved: true })).status).toBe(409);
@@ -124,7 +124,7 @@ describe("HTTP API: runs and approvals", () => {
   it("validation and not-found errors are clear JSON", async () => {
     const { call } = setup([]);
     expect(await call("POST", "/runs", admin.key, "{not json")).toMatchObject({ status: 400, body: { error: "bad_request" } });
-    expect((await call("POST", "/runs", admin.key, { agent: "soporte" })).body.message).toMatch(/input/);
+    expect((await call("POST", "/runs", admin.key, { agent: "support" })).body.message).toMatch(/input/);
     expect((await call("POST", "/runs", admin.key, { agent: "nadie", input: "x" })).status).toBe(404);
     expect((await call("GET", "/runs/run_nope", admin.key)).status).toBe(404);
     expect((await call("POST", "/runs/run_nope/approvals/tool:0:0", admin.key, { approved: true })).status).toBe(404);
@@ -155,32 +155,32 @@ describe("API keys", () => {
 describe("HTTP API: workflows, costs and panel", () => {
   it("starts a workflow, delivers a signal, and refuses a second one (409)", async () => {
     const { call } = setup([]);
-    expect((await call("POST", "/runs", admin.key, { workflow: "confirmar", input: { pedido: 1 } })).status).toBe(400);
-    const started = await call("POST", "/runs", admin.key, { agent: "confirmar", input: { pedido: "1234" } });
-    expect(started).toMatchObject({ status: 201, body: { status: "waiting", wait: { reason: "signal", name: "respuesta" } } });
-    const path = `/runs/${started.body.id}/signals/respuesta`;
-    expect((await call("POST", path, reader.key, { data: "sí" })).status).toBe(403);
-    expect(await call("POST", path, admin.key, { data: "sí" })).toMatchObject({
-      status: 200, body: { status: "completed", output: { pedido: "1234", respuesta: "sí" } },
+    expect((await call("POST", "/runs", admin.key, { workflow: "confirm", input: { order: 1 } })).status).toBe(400);
+    const started = await call("POST", "/runs", admin.key, { agent: "confirm", input: { order: "1234" } });
+    expect(started).toMatchObject({ status: 201, body: { status: "waiting", wait: { reason: "signal", name: "answer" } } });
+    const path = `/runs/${started.body.id}/signals/answer`;
+    expect((await call("POST", path, reader.key, { data: "yes" })).status).toBe(403);
+    expect(await call("POST", path, admin.key, { data: "yes" })).toMatchObject({
+      status: 200, body: { status: "completed", output: { order: "1234", answer: "yes" } },
     });
-    expect((await call("POST", path, admin.key, { data: "otra" })).status).toBe(409);
+    expect((await call("POST", path, admin.key, { data: "another" })).status).toBe(409);
     expect((await call("GET", "/runs?status=waiting", reader.key)).body).toEqual([]);
   });
 
   it("runs in a thread see the previous turns; GET /runs filters by threadId", async () => {
-    const { call } = setup([say("Hola Ana"), say("Te llamas Ana")]);
-    await call("POST", "/runs", admin.key, { agent: "soporte", input: "Soy Ana", threadId: "chat-9" });
-    const r2 = await call("POST", "/runs", admin.key, { agent: "soporte", input: "¿Cómo me llamo?", threadId: "chat-9" });
-    expect(r2.body).toMatchObject({ output: "Te llamas Ana", threadId: "chat-9" });
+    const { call } = setup([say("Hi Ana"), say("Your name is Ana")]);
+    await call("POST", "/runs", admin.key, { agent: "support", input: "I am Ana", threadId: "chat-9" });
+    const r2 = await call("POST", "/runs", admin.key, { agent: "support", input: "What is my name?", threadId: "chat-9" });
+    expect(r2.body).toMatchObject({ output: "Your name is Ana", threadId: "chat-9" });
     expect((await call("GET", "/runs?threadId=chat-9", reader.key)).body).toHaveLength(2);
-    expect((await call("POST", "/runs", admin.key, { agent: "soporte", input: "x", threadId: "con espacios" })).status).toBe(400);
+    expect((await call("POST", "/runs", admin.key, { agent: "support", input: "x", threadId: "with spaces" })).status).toBe(400);
   });
 
   it("reports costs by agent and model", async () => {
-    const { call } = setup([callTool("reembolsar", { monto: 30 }), say("ok")]);
-    await call("POST", "/runs", admin.key, { agent: "soporte", input: "x" });
+    const { call } = setup([callTool("refund", { amount: 30 }), say("ok")]);
+    await call("POST", "/runs", admin.key, { agent: "support", input: "x" });
     const byAgent = await call("GET", "/costs?groupBy=agent", reader.key);
-    expect(byAgent.body).toEqual([expect.objectContaining({ key: "soporte", count: 1, tokensIn: 100 })]);
+    expect(byAgent.body).toEqual([expect.objectContaining({ key: "support", count: 1, tokensIn: 100 })]);
     const byModel = await call("GET", "/costs?groupBy=model&from=2000-01-01", reader.key);
     expect(byModel.body).toEqual([expect.objectContaining({ key: "m/x", count: 1, tokensIn: 100, tokensOut: 20 })]);
     expect((await call("GET", "/costs?groupBy=planeta", reader.key)).status).toBe(400);
@@ -203,20 +203,20 @@ describe("HTTP API: workflows, costs and panel", () => {
 
 describe("HTTP API: time travel, fork and export", () => {
   it("serves the timeline, forks from a step and exports a verifiable bundle", async () => {
-    const { call, pagos } = setup([say("hola"), say("hola otra vez")]);
-    const run = await call("POST", "/runs", admin.key, { agent: "soporte", input: "hola" });
+    const { call, payments } = setup([say("hello"), say("hello again")]);
+    const run = await call("POST", "/runs", admin.key, { agent: "support", input: "hello" });
     const id = run.body.id as string;
 
     const t = await call("GET", `/runs/${id}/timeline`, reader.key);
     expect(t.status).toBe(200);
-    expect(t.body.steps[0]).toMatchObject({ kind: "start", forkable: true, message: { role: "user", content: "hola" } });
+    expect(t.body.steps[0]).toMatchObject({ kind: "start", forkable: true, message: { role: "user", content: "hello" } });
 
     expect((await call("POST", `/runs/${id}/fork`, reader.key, {})).status).toBe(403);
     expect((await call("POST", `/runs/${id}/fork`, admin.key, { atSeq: 2 })).body).toMatchObject({ error: "bad_request" });
     expect((await call("POST", `/runs/${id}/fork`, admin.key, { model: "no slash" })).status).toBe(400);
     expect((await call("POST", `/runs/${id}/fork`, admin.key, { model: "zz/x" })).status).toBe(400); // unknown provider
-    const f = await call("POST", `/runs/${id}/fork`, admin.key, { label: "otra", instructions: "Sé breve." });
-    expect(f).toMatchObject({ status: 201, body: { status: "completed", output: "hola otra vez" } });
+    const f = await call("POST", `/runs/${id}/fork`, admin.key, { label: "another", instructions: "Be brief." });
+    expect(f).toMatchObject({ status: 201, body: { status: "completed", output: "hello again" } });
     expect((await call("GET", `/runs/${f.body.id}`, admin.key)).body.status).toBe("completed");
 
     const ex = await call("GET", `/runs/${id}/export`, reader.key);
@@ -224,7 +224,7 @@ describe("HTTP API: time travel, fork and export", () => {
     expect(ex.body).toMatchObject({ format: "kipora-run/1", run: { id } });
     const v = await call("GET", `/runs/${id}/verify`, reader.key);
     expect(v.body).toMatchObject({ ok: true, signatures: { count: 0, valid: true } });
-    expect(pagos).toEqual([]);
+    expect(payments).toEqual([]);
   });
 });
 
@@ -235,8 +235,8 @@ describe("HTTP API: tenants and erasure", () => {
 
   function tenantSetup(store = new MemoryStore() as import("@kipora/ledger").Store) {
     const kipora = new Kipora({
-      store, providers: [mockProvider({ id: "m", script: Array.from({ length: 20 }, () => say("hola")) })],
-      agents: [agent({ name: "soporte", instructions: "", model: router({ tiers: ["m/x"] }) })],
+      store, providers: [mockProvider({ id: "m", script: Array.from({ length: 20 }, () => say("hello")) })],
+      agents: [agent({ name: "support", instructions: "", model: router({ tiers: ["m/x"] }) })],
       tenants: { quota: (t) => (t === "beta" ? { maxRunsPerDay: 1 } : undefined) },
     });
     const app = createApi({ kipora, keys: [admin.entry, acme.entry, beta.entry, dpo.entry], onError: () => {} });
@@ -249,10 +249,10 @@ describe("HTTP API: tenants and erasure", () => {
 
   it("a tenant key creates runs in its tenant and never sees another tenant's runs", async () => {
     const { call } = tenantSetup();
-    const a = await call("POST", "/runs", acme.key, { agent: "soporte", input: "hola" });
+    const a = await call("POST", "/runs", acme.key, { agent: "support", input: "hello" });
     expect(a).toMatchObject({ status: 201, body: { tenantId: "acme" } });
-    expect((await call("POST", "/runs", acme.key, { agent: "soporte", input: "hola", tenantId: "beta" })).status).toBe(403);
-    const b = await call("POST", "/runs", beta.key, { agent: "soporte", input: "hola" });
+    expect((await call("POST", "/runs", acme.key, { agent: "support", input: "hello", tenantId: "beta" })).status).toBe(403);
+    const b = await call("POST", "/runs", beta.key, { agent: "support", input: "hello" });
 
     expect((await call("GET", `/runs/${a.body.id}`, beta.key)).status).toBe(404);
     expect((await call("GET", `/runs/${a.body.id}/events`, beta.key)).status).toBe(404);
@@ -269,20 +269,20 @@ describe("HTTP API: tenants and erasure", () => {
 
   it("answers 429 when a tenant reached its quota", async () => {
     const { call } = tenantSetup();
-    expect((await call("POST", "/runs", beta.key, { agent: "soporte", input: "1" })).status).toBe(201);
-    expect(await call("POST", "/runs", beta.key, { agent: "soporte", input: "2" })).toMatchObject({ status: 429, body: { error: "quota_exceeded" } });
+    expect((await call("POST", "/runs", beta.key, { agent: "support", input: "1" })).status).toBe(201);
+    expect(await call("POST", "/runs", beta.key, { agent: "support", input: "2" })).toMatchObject({ status: 429, body: { error: "quota_exceeded" } });
   });
 
   it("DELETE /subjects/:id needs subjects:erase and per-person keys", async () => {
     const { MemorySubjectKeyStore, encryptedStore, generateEncryptionKey, parseEncryptionKeys } = await import("@kipora/ledger");
     // Without per-person keys: 501 with what to configure.
-    expect((await tenantSetup().call("DELETE", "/subjects/cliente-42", dpo.key)).status).toBe(501);
+    expect((await tenantSetup().call("DELETE", "/subjects/customer-42", dpo.key)).status).toBe(501);
 
     const store = encryptedStore(new MemoryStore(), parseEncryptionKeys(generateEncryptionKey()), { subjects: new MemorySubjectKeyStore() });
     const { call } = tenantSetup(store);
-    const r = await call("POST", "/runs", acme.key, { agent: "soporte", input: "mi DNI 12345678Z", resourceId: "cliente-42" });
-    expect((await call("DELETE", "/subjects/cliente-42", acme.key)).status).toBe(403); // no erase scope
-    const del = await call("DELETE", "/subjects/cliente-42", dpo.key);
+    const r = await call("POST", "/runs", acme.key, { agent: "support", input: "my ID 12345678Z", resourceId: "customer-42" });
+    expect((await call("DELETE", "/subjects/customer-42", acme.key)).status).toBe(403); // no erase scope
+    const del = await call("DELETE", "/subjects/customer-42", dpo.key);
     expect(del).toMatchObject({ status: 200, body: { keyDeleted: true } });
     expect((await call("GET", `/runs/${r.body.id}`, acme.key)).body.output).toEqual({ _erased: true });
     expect((await call("GET", `/runs/${r.body.id}/verify`, acme.key)).body).toMatchObject({ ok: true });

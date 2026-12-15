@@ -54,10 +54,10 @@ export function ProductCard({ product }: { product: ProductListItem }) {
 export function Pagination({ page, totalPages, href }: { page: number; totalPages: number; href: (page: number) => string }) {
   if (totalPages <= 1) return null;
   return (
-    <nav className="mt-8 flex items-center justify-center gap-3 text-sm" aria-label="Páginas">
-      {page > 1 ? <Link className="btn-secondary" href={href(page - 1)}>← Anterior</Link> : <span className="btn-secondary opacity-40">← Anterior</span>}
-      <span className="text-stone-600">Página {page} de {totalPages}</span>
-      {page < totalPages ? <Link className="btn-secondary" href={href(page + 1)}>Siguiente →</Link> : <span className="btn-secondary opacity-40">Siguiente →</span>}
+    <nav className="mt-8 flex items-center justify-center gap-3 text-sm" aria-label="Pages">
+      {page > 1 ? <Link className="btn-secondary" href={href(page - 1)}>← Previous</Link> : <span className="btn-secondary opacity-40">← Previous</span>}
+      <span className="text-stone-600">Page {page} of {totalPages}</span>
+      {page < totalPages ? <Link className="btn-secondary" href={href(page + 1)}>Next →</Link> : <span className="btn-secondary opacity-40">Next →</span>}
     </nav>
   );
 }
@@ -66,14 +66,14 @@ export function OrderDetails({ order }: { order: OrderView }) {
   return (
     <div className="card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Pedido {order.number}</h2>
+        <h2 className="text-lg font-semibold">Order {order.number}</h2>
         <StatusBadge status={order.status} />
       </div>
       <p className="mt-1 text-sm text-stone-500">
-        {when(order.createdAt)} · para {order.shipName}, {order.shipCity}
+        {when(order.createdAt)} · to {order.shipName}, {order.shipCity}
       </p>
       {order.trackingNumber && (
-        <p className="mt-2 text-sm">Número de seguimiento (PostNord): <span className="font-mono">{order.trackingNumber}</span></p>
+        <p className="mt-2 text-sm">Tracking number (PostNord): <span className="font-mono">{order.trackingNumber}</span></p>
       )}
       <table className="mt-4 w-full text-sm">
         <tbody>
@@ -84,8 +84,8 @@ export function OrderDetails({ order }: { order: OrderView }) {
             </tr>
           ))}
           <tr className="border-t border-stone-200 text-stone-600">
-            <td className="py-2">Envío</td>
-            <td className="py-2 text-right">{order.shippingCost === 0 ? "Gratis" : money(order.shippingCost)}</td>
+            <td className="py-2">Shipping</td>
+            <td className="py-2 text-right">{order.shippingCost === 0 ? "Free" : money(order.shippingCost)}</td>
           </tr>
           <tr className="font-semibold">
             <td className="py-2">Total</td>
@@ -93,7 +93,7 @@ export function OrderDetails({ order }: { order: OrderView }) {
           </tr>
           {order.refunded > 0 && (
             <tr className="text-emerald-700">
-              <td className="py-1">Devuelto</td>
+              <td className="py-1">Refunded</td>
               <td className="py-1 text-right">−{money(order.refunded)}</td>
             </tr>
           )}

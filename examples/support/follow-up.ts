@@ -1,43 +1,43 @@
 /**
- * Workflow de ejemplo (Fase 2, parte 3): seguimiento de un pedido después de la compra.
+ * Example workflow: following up an order after the purchase.
  *
- *  1. Consulta el pedido.                                    (paso)
- *  2. Espera un tiempo (días en la vida real).               (espera durable)
- *  3. El agente de soporte escribe al cliente; el email
- *     necesita aprobación humana.                            (agente hijo)
- *  4. Espera la valoración del cliente, como mucho 1 día.    (señal con plazo)
- *  5. Guarda la valoración.                                  (paso)
+ *  1. Looks up the order.                                     (step)
+ *  2. Waits a while (days in real life).                      (durable sleep)
+ *  3. The support agent writes to the customer; the email
+ *     needs human approval.                                   (child agent)
+ *  4. Waits for the customer's rating, at most 1 day.         (signal with a timeout)
+ *  5. Saves the rating.                                       (step)
  */
 import { z } from "zod";
 import { workflow } from "@kipora/core";
-import { pedidos } from "./agente.ts";
+import { orders } from "./agent.ts";
 
-export const valoraciones: Array<{ pedidoId: string; nota: number | null }> = [];
+export const ratings: Array<{ orderId: string; score: number | null }> = [];
 
-export const seguimientoPedido = workflow({
-  name: "seguimiento_pedido",
-  description: "Escribe al cliente tras la compra y recoge su valoración",
-  input: z.object({ pedidoId: z.string(), espera: z.string().default("3d") }),
-  run: async (ctx, { pedidoId, espera }) => {
-    const pedido = await ctx.step("consultar", () => {
-      const p = pedidos[pedidoId];
-      if (!p) throw new Error(`No existe el pedido ${pedidoId}`);
-      return { ...p, pedidoId };
+export const orderFollowUp = workflow({
+  name: "order_follow_up",
+  description: "Writes to the customer after the purchase and collects their rating",
+  input: z.object({ orderId: z.string(), wait: z.string().default("3d") }),
+  run: async (ctx, { orderId, wait }) => {
+    const order = await ctx.step("look_up", () => {
+      const o = orders[orderId];
+      if (!o) throw new Error(`There is no order ${orderId}`);
+      return { ...o, orderId };
     });
 
-    await ctx.sleep("esperar_entrega", espera);
+    await ctx.sleep("wait_for_delivery", wait);
 
-    const email = await ctx.agent("escribir_cliente", "soporte",
-      `Envía un email al cliente del pedido ${pedidoId} (estado: ${pedido.estado}) preguntando si todo llegó bien ` +
-      "y pidiéndole una valoración del 1 al 5.");
+    const email = await ctx.agent("write_to_customer", "support",
+      `Send an email to the customer of order ${orderId} (status: ${order.status}) asking whether everything arrived well ` +
+      "and asking for a rating from 1 to 5.");
 
-    const valoracion = await ctx.waitForSignal<{ nota: number }>("valoracion", { timeout: "1d" });
+    const rating = await ctx.waitForSignal<{ score: number }>("rating", { timeout: "1d" });
 
-    await ctx.step("guardar_valoracion", () => {
-      valoraciones.push({ pedidoId, nota: valoracion?.nota ?? null });
+    await ctx.step("save_rating", () => {
+      ratings.push({ orderId, score: rating?.score ?? null });
       return true;
     });
 
-    return { pedidoId, emailEnviado: email.status === "completed", nota: valoracion?.nota ?? null };
+    return { orderId, emailSent: email.status === "completed", score: rating?.score ?? null };
   },
 });

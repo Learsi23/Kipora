@@ -1,19 +1,19 @@
 using System.Text;
 
-using Tiendaza.Api.Modules.Identity.Contracts;
-using Tiendaza.Api.Modules.Identity.Domain;
-using Tiendaza.Api.Shared.Email;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.Results;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Modules.Identity.Contracts;
+using Homely.Api.Modules.Identity.Domain;
+using Homely.Api.Shared.Email;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.Results;
+using Homely.Api.Shared.Security;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
-namespace Tiendaza.Api.Modules.Identity.Services;
+namespace Homely.Api.Modules.Identity.Services;
 
 /// <inheritdoc />
 public sealed class AuthService(

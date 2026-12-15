@@ -1,4 +1,4 @@
-// The API's response shapes (see the C# records in src/Tiendaza.Api).
+// The API's response shapes (see the C# records in src/Homely.Api).
 
 export interface Paged<T> {
   items: T[];

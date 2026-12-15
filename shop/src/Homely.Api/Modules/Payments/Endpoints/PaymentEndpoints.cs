@@ -3,15 +3,15 @@ using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
 
-using Tiendaza.Api.Modules.Payments.Domain;
-using Tiendaza.Api.Modules.Payments.Services;
-using Tiendaza.Api.Shared.Errors;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.RateLimiting;
-using Tiendaza.Api.Shared.Results;
+using Homely.Api.Modules.Payments.Domain;
+using Homely.Api.Modules.Payments.Services;
+using Homely.Api.Shared.Errors;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.RateLimiting;
+using Homely.Api.Shared.Results;
 
-namespace Tiendaza.Api.Modules.Payments.Endpoints;
+namespace Homely.Api.Modules.Payments.Endpoints;
 
 public sealed record FakePayView(string Reference, decimal Amount, long OrderNumber, string Status);
 

@@ -3,10 +3,10 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Persistence;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Persistence;
 
-namespace Tiendaza.Api.Shared.Time;
+namespace Homely.Api.Shared.Time;
 
 /// <summary>A period with both ends included, as people say it ("1 to 30 November").</summary>
 public sealed record DateRange(DateOnly From, DateOnly To);

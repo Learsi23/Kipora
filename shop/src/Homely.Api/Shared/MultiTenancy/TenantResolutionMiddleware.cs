@@ -1,6 +1,6 @@
 using System.Security.Claims;
 
-namespace Tiendaza.Api.Shared.MultiTenancy;
+namespace Homely.Api.Shared.MultiTenancy;
 
 /// <summary>
 /// Decides which tenant the request belongs to. Must run AFTER authentication:

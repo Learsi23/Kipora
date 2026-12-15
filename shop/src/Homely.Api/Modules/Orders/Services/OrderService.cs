@@ -6,15 +6,15 @@ using Microsoft.EntityFrameworkCore;
 
 using Npgsql;
 
-using Tiendaza.Api.Modules.Orders.Domain;
-using Tiendaza.Api.Modules.Payments.Domain;
-using Tiendaza.Api.Shared.Email;
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Pagination;
-using Tiendaza.Api.Shared.Persistence;
-using Tiendaza.Api.Shared.Results;
+using Homely.Api.Modules.Orders.Domain;
+using Homely.Api.Modules.Payments.Domain;
+using Homely.Api.Shared.Email;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Pagination;
+using Homely.Api.Shared.Persistence;
+using Homely.Api.Shared.Results;
 
-namespace Tiendaza.Api.Modules.Orders.Services;
+namespace Homely.Api.Modules.Orders.Services;
 
 /// <summary>What the shop staff (people or agents) can do with an order.</summary>
 public sealed class OrderService(

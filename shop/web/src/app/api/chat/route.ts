@@ -21,17 +21,17 @@ export async function POST(request: Request) {
   // Server Actions check this by themselves; a Route Handler has to do it itself.
   const origin = request.headers.get("origin");
   if (!origin || new URL(origin).host !== request.headers.get("host")) {
-    return Response.json({ error: "Origen no permitido." }, { status: 403 });
+    return Response.json({ error: "Origin not allowed." }, { status: 403 });
   }
 
   if (!config.kiporaSupportKey) {
-    return Response.json({ error: "El chat no está configurado (falta KIPORA_SUPPORT_KEY)." }, { status: 503 });
+    return Response.json({ error: "The chat is not configured (KIPORA_SUPPORT_KEY is missing)." }, { status: 503 });
   }
 
   const body = (await request.json().catch(() => null)) as { message?: unknown } | null;
   const message = typeof body?.message === "string" ? body.message.trim() : "";
   if (!message || message.length > MAX_MESSAGE) {
-    return Response.json({ error: `Escribe un mensaje (máximo ${MAX_MESSAGE} caracteres).` }, { status: 400 });
+    return Response.json({ error: `Write a message (${MAX_MESSAGE} characters at most).` }, { status: 400 });
   }
 
   const jar = await cookies();
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
   const now = Date.now();
   const times = (recent.get(thread) ?? []).filter((t) => now - t < WINDOW_MS);
   if (times.length >= MAX_PER_WINDOW) {
-    return Response.json({ error: "Has enviado muchos mensajes seguidos. Espera unos minutos." }, { status: 429 });
+    return Response.json({ error: "You have sent many messages in a row. Wait a few minutes." }, { status: 429 });
   }
   recent.set(thread, [...times, now]);
 

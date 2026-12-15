@@ -1,10 +1,10 @@
 using System.ComponentModel.DataAnnotations;
 
-using Tiendaza.Api.Shared.Domain;
+using Homely.Api.Shared.Domain;
 
 using Microsoft.AspNetCore.Identity;
 
-namespace Tiendaza.Api.Modules.Identity.Domain;
+namespace Homely.Api.Modules.Identity.Domain;
 
 /// <summary>
 /// Roles are tenant-scoped: every shop defines its own. Roles shared by all tenants

@@ -2,9 +2,9 @@ using System.ComponentModel.DataAnnotations;
 
 using Microsoft.EntityFrameworkCore;
 
-using Tiendaza.Api.Shared.Domain;
+using Homely.Api.Shared.Domain;
 
-namespace Tiendaza.Api.Modules.Catalog.Domain;
+namespace Homely.Api.Modules.Catalog.Domain;
 
 public sealed class Category : AuditableEntity
 {

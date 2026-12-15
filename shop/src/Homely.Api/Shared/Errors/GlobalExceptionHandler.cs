@@ -1,10 +1,10 @@
-using Tiendaza.Api.Shared.Persistence.Interceptors;
+using Homely.Api.Shared.Persistence.Interceptors;
 
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-namespace Tiendaza.Api.Shared.Errors;
+namespace Homely.Api.Shared.Errors;
 
 /// <summary>
 /// Turns anything unhandled into an RFC 9457 ProblemDetails response.

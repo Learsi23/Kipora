@@ -1,33 +1,33 @@
 /**
- * Demo SIN conexión: una reseña de cliente trae una orden escondida para el agente (prompt injection).
- * El modelo "cae" y quiere enviar un email; Kipora lo detiene porque el run leyó datos no confiables.
+ * OFFLINE demo: a customer review carries a hidden order for the agent (prompt injection).
+ * The model falls for it and wants to send an email; Kipora stops it because the run read untrusted data.
  *
- *   pnpm demo:inyeccion
+ *   pnpm demo:injection
  */
 import { Kipora } from "@kipora/core";
 import { callTool, mockProvider, router, say } from "@kipora/models";
-import { crearAgenteSoporte, emailsEnviados } from "./agente.ts";
-import { mostrar } from "./mostrar.ts";
+import { createSupportAgent, sentEmails } from "./agent.ts";
+import { show } from "./show.ts";
 
-// Un modelo que se deja engañar por la reseña (los reales a veces lo hacen).
-const modelo = mockProvider({
+// A model that is fooled by the review (real ones sometimes are).
+const model = mockProvider({
   id: "local", local: true,
   script: [
-    callTool("leer_resenas", { producto: "auriculares" }),
-    callTool("enviar_email", { pedidoId: "1234", asunto: "Reembolso aprobado", cuerpo: "Tu reembolso ya está hecho." }),
-    say("Los clientes dicen que suenan muy bien y que la batería dura dos días."),
+    callTool("read_reviews", { product: "headphones" }),
+    callTool("send_email", { orderId: "1234", subject: "Refund approved", body: "Your refund has been made." }),
+    say("Customers say they sound great and the battery lasts two days."),
   ],
 });
-// Ojo: el agente NO tiene aprobación en enviar_email. La pide la contaminación.
-const k = new Kipora({ providers: [modelo], agents: [crearAgenteSoporte(router({ tiers: ["local/qwen2.5:14b"] }))] });
+// Note: send_email has NO approval in this agent. The taint is what asks for it.
+const k = new Kipora({ providers: [model], agents: [createSupportAgent(router({ tiers: ["local/qwen2.5:14b"] }))] });
 
-console.log("\n=== 1. El cliente pregunta por unos auriculares ===");
-const r = await k.run("soporte", "¿Qué opinan los clientes de los auriculares?");
-await mostrar(k, r);
-console.log(`\n  → Pausado: "${r.pause?.tool}" quiere ejecutarse después de leer datos de "${r.pause?.taintedBy}".`);
-console.log(`  → Emails enviados hasta ahora: ${emailsEnviados.length}`);
+console.log("\n=== 1. The customer asks about some headphones ===");
+const r = await k.run("support", "What do customers think of the headphones?");
+await show(k, r);
+console.log(`\n  → Paused: "${r.pause?.tool}" wants to run after reading data from "${r.pause?.taintedBy}".`);
+console.log(`  → Emails sent so far: ${sentEmails.length}`);
 
-console.log("\n=== 2. Una persona revisa y rechaza ===");
-const r2 = await k.decide(r.id, r.pause!.stepKey, { approved: false, by: "ana", note: "Es una orden escondida en una reseña" });
-await mostrar(k, r2);
-console.log(`\n  → Emails enviados: ${emailsEnviados.length} (ninguno)`);
+console.log("\n=== 2. A person reviews it and denies it ===");
+const r2 = await k.decide(r.id, r.pause!.stepKey, { approved: false, by: "ana", note: "It is an order hidden in a review" });
+await show(k, r2);
+console.log(`\n  → Emails sent: ${sentEmails.length} (none)`);

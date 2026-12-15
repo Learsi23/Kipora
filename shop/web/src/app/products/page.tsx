@@ -4,13 +4,13 @@ import { api } from "@/lib/api";
 import { Notice, Pagination, ProductCard } from "@/components/ui";
 import type { Category, Paged, ProductListItem } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Catálogo" };
+export const metadata: Metadata = { title: "Catalogue" };
 
 const SORTS = [
-  { value: "", label: "Nombre (A-Z)" },
-  { value: "price", label: "Precio: de menor a mayor" },
-  { value: "-price", label: "Precio: de mayor a menor" },
-  { value: "-newest", label: "Lo más nuevo" },
+  { value: "", label: "Name (A-Z)" },
+  { value: "price", label: "Price: low to high" },
+  { value: "-price", label: "Price: high to low" },
+  { value: "-newest", label: "Newest" },
 ];
 
 export default async function ProductsPage({ searchParams }: PageProps<"/products">) {
@@ -50,9 +50,9 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
   return (
     <div className="grid gap-8 lg:grid-cols-[14rem_1fr]">
       <aside className="space-y-1">
-        <h2 className="mb-2 font-semibold">Categorías</h2>
+        <h2 className="mb-2 font-semibold">Categories</h2>
         <Link href="/products" className={`block rounded-md px-2 py-1 text-sm ${!filters.category ? "bg-brand-50 font-medium text-brand-700" : "hover:bg-stone-100"}`}>
-          Todas
+          All
         </Link>
         {categories.ok &&
           categories.data.map((c) => (
@@ -69,34 +69,34 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
 
       <section>
         <h1 className="text-2xl font-bold">
-          {filters.search ? `Resultados para "${filters.search}"` : (categoryName ?? "Todo el catálogo")}
+          {filters.search ? `Results for "${filters.search}"` : (categoryName ?? "The whole catalogue")}
         </h1>
 
         <form className="mt-4 flex flex-wrap items-end gap-3" action="/products">
           {filters.category && <input type="hidden" name="category" value={filters.category} />}
           <div className="min-w-48 flex-1">
-            <label className="label" htmlFor="search">Buscar</label>
+            <label className="label" htmlFor="search">Search</label>
             <input id="search" name="search" defaultValue={filters.search} className="input" placeholder="mug, lamp, candle…" />
           </div>
           <div>
-            <label className="label" htmlFor="sort">Ordenar</label>
+            <label className="label" htmlFor="sort">Sort</label>
             <select id="sort" name="sort" defaultValue={filters.sort} className="input">
               {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
           </div>
           <label className="flex items-center gap-2 pb-2 text-sm">
-            <input type="checkbox" name="inStock" value="true" defaultChecked={filters.inStock} /> Solo con stock
+            <input type="checkbox" name="inStock" value="true" defaultChecked={filters.inStock} /> In stock only
           </label>
-          <button className="btn-primary">Aplicar</button>
+          <button className="btn-primary">Apply</button>
         </form>
 
         <div className="mt-6">
           {!products.ok && <Notice kind="error">{products.message}</Notice>}
           {products.ok && (
             <>
-              <p className="mb-4 text-sm text-stone-500">{products.data.totalCount} productos</p>
+              <p className="mb-4 text-sm text-stone-500">{products.data.totalCount} products</p>
               {products.data.items.length === 0 ? (
-                <Notice>No hay productos con esos filtros. Los nombres están en inglés: prueba &quot;mug&quot; o &quot;lamp&quot;.</Notice>
+                <Notice>No products match those filters. Try &quot;mug&quot; or &quot;lamp&quot;.</Notice>
               ) : (
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
                   {products.data.items.map((p) => <ProductCard key={p.id} product={p} />)}

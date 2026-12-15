@@ -23,8 +23,8 @@ const ORDER_FACTS = new RegExp(
 );
 
 export const ORDER_NOT_VERIFIED =
-  "No puedo darte datos de ese pedido: con ese número y ese email no encuentro ninguno. " +
-  "Revisa el número y escribe el email exacto con el que hiciste la compra.";
+  "I cannot give you details of that order: I cannot find one with that number and that email. " +
+  "Check the number and write the exact email you used for the purchase.";
 
 /** What the shop confirmed, per chat conversation. Kept in memory: after a restart the customer simply asks again. */
 const verified = new Map<string, Set<number>>();

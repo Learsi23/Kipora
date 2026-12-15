@@ -18,7 +18,7 @@ export interface TimelineStep {
   at: string;
   type: EventType;
   kind: "start" | "model" | "tool" | "approval" | "status" | "signature" | "workflow" | "other";
-  /** One line for a list ("qwen2.5:14b asks for consultar_pedido"). */
+  /** One line for a list ("qwen2.5:14b asks for look_up_order"). */
   title: string;
   /** Arguments, a tool result, an error... (truncated). */
   detail?: string;

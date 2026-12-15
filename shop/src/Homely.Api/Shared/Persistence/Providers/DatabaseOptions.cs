@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace Tiendaza.Api.Shared.Persistence.Providers;
+namespace Homely.Api.Shared.Persistence.Providers;
 
 public sealed class DatabaseOptions
 {

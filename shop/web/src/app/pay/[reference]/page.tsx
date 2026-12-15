@@ -19,42 +19,42 @@ export default async function PayPage({ params, searchParams }: PageProps<"/pay/
   const payment = await api<FakePayView>(`/api/payments/fakepay/${encodeURIComponent(reference)}`, { auth: false });
 
   if (!payment.ok) {
-    return <Notice kind="error">{payment.status === 404 ? "Este pago no existe." : payment.message}</Notice>;
+    return <Notice kind="error">{payment.status === 404 ? "This payment does not exist." : payment.message}</Notice>;
   }
   const p = payment.data;
 
   return (
     <div className="mx-auto max-w-md">
       <div className="card p-6">
-        <p className="text-xs font-semibold uppercase tracking-widest text-stone-400">FakePay · pago de prueba</p>
+        <p className="text-xs font-semibold uppercase tracking-widest text-stone-400">FakePay · test payment</p>
         <h1 className="mt-2 text-2xl font-bold">{money(p.amount)}</h1>
-        <p className="text-sm text-stone-500">Pedido {p.orderNumber} en Tiendaza</p>
+        <p className="text-sm text-stone-500">Order {p.orderNumber} at Homely</p>
 
         <div className="mt-4 space-y-3">
-          {sp.failed && <Notice kind="error">El pago no se completó. Puedes intentarlo otra vez.</Notice>}
-          {sp.error && <Notice kind="error">No se pudo procesar el pago.</Notice>}
+          {sp.failed && <Notice kind="error">The payment was not completed. You can try again.</Notice>}
+          {sp.error && <Notice kind="error">The payment could not be processed.</Notice>}
         </div>
 
         {p.status !== "Succeeded" ? (
           <form action={pay} className="mt-6 space-y-3">
             <input type="hidden" name="reference" value={p.reference} />
             <div className="rounded-lg border border-dashed border-stone-300 p-3 text-sm text-stone-500">
-              Tarjeta de prueba: no se cobra nada.
+              Test card: nothing is charged.
             </div>
-            <SubmitButton className="btn-primary w-full" name="outcome" value="succeeded" pending="Pagando…">
-              Pagar {money(p.amount)}
+            <SubmitButton className="btn-primary w-full" name="outcome" value="succeeded" pending="Paying…">
+              Pay {money(p.amount)}
             </SubmitButton>
-            <SubmitButton className="btn-secondary w-full" name="outcome" value="failed">Simular un pago rechazado</SubmitButton>
+            <SubmitButton className="btn-secondary w-full" name="outcome" value="failed">Simulate a declined payment</SubmitButton>
           </form>
         ) : (
           <div className="mt-6 space-y-3">
-            <Notice kind="success">Este pago ya está completado.</Notice>
-            <Link href="/orders" className="btn-primary w-full">Ver mi pedido</Link>
+            <Notice kind="success">This payment is already completed.</Notice>
+            <Link href="/orders" className="btn-primary w-full">See my order</Link>
           </div>
         )}
       </div>
       <p className="mt-4 text-center text-xs text-stone-500">
-        Si no pagas en 30 minutos, el pedido se cancela y el stock vuelve a la tienda.
+        If you do not pay within 30 minutes, the order is cancelled and the stock goes back to the shop.
       </p>
     </div>
   );

@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Persistence.Providers;
+namespace Homely.Api.Shared.Persistence.Providers;
 
 public static class DatabaseProviderStrategyFactory
 {

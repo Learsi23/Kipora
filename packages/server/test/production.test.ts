@@ -8,15 +8,15 @@ import { Kipora, MetricsCollector, agent, otlpTraces, tool, workflow } from "@ki
 import { callTool, mockProvider, router, say } from "@kipora/models";
 import { createApi, generateApiKey, startServer } from "../src/index.ts";
 
-const consultar = tool({ name: "consultar_pedido", description: "x", input: z.object({ id: z.string() }), effect: "read", run: async () => "enviado" });
-const many = (n = 20) => Array.from({ length: n }, (_, i) => (i % 2 ? say("Tu pedido está enviado.") : callTool("consultar_pedido", { id: "1" })));
+const look_up = tool({ name: "look_up_order", description: "x", input: z.object({ id: z.string() }), effect: "read", run: async () => "shipped" });
+const many = (n = 20) => Array.from({ length: n }, (_, i) => (i % 2 ? say("Your order has shipped.") : callTool("look_up_order", { id: "1" })));
 
 function setup(observers: Array<(e: any) => void> = [], store = new MemoryStore()) {
   return new Kipora({
     store, observers,
     providers: [mockProvider({ id: "m", script: many(), pricing: { default: { input: 1, output: 2 } } })],
-    agents: [agent({ name: "soporte", instructions: "", tools: [consultar], model: router({ tiers: ["m/x"] }) })],
-    workflows: [workflow({ name: "wf", run: async (ctx) => (await ctx.agent("hijo", "soporte", "hola")).output })],
+    agents: [agent({ name: "support", instructions: "", tools: [look_up], model: router({ tiers: ["m/x"] }) })],
+    workflows: [workflow({ name: "wf", run: async (ctx) => (await ctx.agent("child", "support", "hello")).output })],
   });
 }
 const admin = generateApiKey("admin");
@@ -41,22 +41,22 @@ describe("production: readiness, metrics, rate limits", () => {
     const kipora = setup([metrics.observe]);
     const monitor = generateApiKey("prometheus", ["metrics:read"]);
     const app = createApi({ kipora, keys: [admin.entry, monitor.entry], metrics, onError: () => {} });
-    const r = await (await app.request("/runs", { method: "POST", headers: auth(admin.key), body: JSON.stringify({ agent: "soporte", input: "hola" }) })).json();
+    const r = await (await app.request("/runs", { method: "POST", headers: auth(admin.key), body: JSON.stringify({ agent: "support", input: "hello" }) })).json();
     await app.request(`/runs/${r.id}`, { headers: auth(admin.key) });
     expect((await app.request("/metrics", { headers: auth(admin.key) })).status).toBe(403);
     const res = await app.request("/metrics", { headers: auth(monitor.key) });
     expect(res.headers.get("content-type")).toMatch(/text\/plain; version=0.0.4/);
     const text = await res.text();
-    expect(text).toContain('kipora_runs_started_total{agent="soporte"} 1');
-    expect(text).toContain('kipora_runs_finished_total{agent="soporte",status="completed",code=""} 1');
+    expect(text).toContain('kipora_runs_started_total{agent="support"} 1');
+    expect(text).toContain('kipora_runs_finished_total{agent="support",status="completed",code=""} 1');
     expect(text).toContain('kipora_model_calls_total{model="m/x",outcome="ok"} 2');
     expect(text).toContain('kipora_model_tokens_total{model="m/x",direction="input"} 200');
-    expect(text).toContain('kipora_tool_calls_total{tool="consultar_pedido",outcome="completed"} 1');
+    expect(text).toContain('kipora_tool_calls_total{tool="look_up_order",outcome="completed"} 1');
     expect(text).toMatch(/kipora_model_latency_seconds_bucket\{model="m\/x",le="\+Inf"\} 2/);
     // The route pattern, never the run id.
     expect(text).toContain('kipora_http_requests_total{method="GET",route="/runs/:id",status="200"} 1');
     expect(text).not.toContain(r.id);
-    expect(text).not.toContain("hola");
+    expect(text).not.toContain("hello");
   });
 
   it("rate limit per API key (a key's own limit wins), with Retry-After", async () => {
@@ -103,19 +103,19 @@ describe("OpenTelemetry traces", () => {
     });
     await new Promise<void>((r) => sink.listen(0, "127.0.0.1", () => r()));
     const endpoint = `http://127.0.0.1:${(sink.address() as AddressInfo).port}/v1/traces`;
-    const traces = otlpTraces({ endpoint, headers: { authorization: "Bearer backend-key" }, serviceName: "tienda", flushMs: 60_000 });
+    const traces = otlpTraces({ endpoint, headers: { authorization: "Bearer backend-key" }, serviceName: "shop", flushMs: 60_000 });
     const kipora = setup([traces.observe]);
-    const r = await kipora.run("wf", "mi DNI es 12345678Z");
+    const r = await kipora.run("wf", "my ID is 12345678Z");
     await traces.shutdown();
     sink.close();
 
     expect(received[0].headers.authorization).toBe("Bearer backend-key");
     const resource = received[0].json.resourceSpans[0];
-    expect(resource.resource.attributes).toContainEqual({ key: "service.name", value: { stringValue: "tienda" } });
+    expect(resource.resource.attributes).toContainEqual({ key: "service.name", value: { stringValue: "shop" } });
     const spans = received.flatMap((x) => x.json.resourceSpans[0].scopeSpans[0].spans);
     const byName = (n: string) => spans.filter((s: any) => s.name === n);
     const wfRoot = byName("invoke_agent wf")[0];
-    const childRoot = byName("invoke_agent soporte")[0];
+    const childRoot = byName("invoke_agent support")[0];
     expect(wfRoot.traceId).toBe(createHash("sha256").update(r.id).digest("hex").slice(0, 32));
     expect(childRoot.traceId).toBe(wfRoot.traceId);
     expect(childRoot.parentSpanId).toBe(wfRoot.spanId);
@@ -123,7 +123,7 @@ describe("OpenTelemetry traces", () => {
     expect(chat).toHaveLength(2);
     expect(chat[0].parentSpanId).toBe(childRoot.spanId);
     expect(chat[0].attributes).toContainEqual({ key: "gen_ai.usage.input_tokens", value: { intValue: "100" } });
-    const toolSpan = byName("execute_tool consultar_pedido")[0];
+    const toolSpan = byName("execute_tool look_up_order")[0];
     expect(toolSpan).toMatchObject({ parentSpanId: childRoot.spanId, status: { code: 1 } });
     expect(BigInt(toolSpan.endTimeUnixNano)).toBeGreaterThanOrEqual(BigInt(toolSpan.startTimeUnixNano));
     expect(JSON.stringify(received)).not.toContain("12345678Z");
@@ -133,7 +133,7 @@ describe("OpenTelemetry traces", () => {
     const errors: unknown[] = [];
     const traces = otlpTraces({ endpoint: "http://127.0.0.1:9/v1/traces", onError: (e) => errors.push(e), flushMs: 60_000 });
     const kipora = setup([traces.observe, () => { throw new Error("buggy observer"); }]);
-    expect((await kipora.run("soporte", "hola")).status).toBe("completed");
+    expect((await kipora.run("support", "hello")).status).toBe("completed");
     await traces.shutdown();
     expect(errors.length).toBeGreaterThan(0);
   });

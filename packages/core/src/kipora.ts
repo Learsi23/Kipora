@@ -1376,7 +1376,7 @@ export class Kipora {
  * Why a model response cannot be used, or null if it is fine:
  *  - cut off at max_tokens without asking for a tool (sometimes the model loops on garbage),
  *  - with tools on offer, no real tool call but the text contains a JSON object: a malformed
- *    tool call (seen with local models: `spNeticiar_pedido {"pedidoId": "1234"}`).
+ *    tool call (seen with local models: `spNeook_up_order {"orderId": "1234"}`).
  */
 function invalidResponse(r: ModelResponse, toolsOffered: boolean): string | null {
   if (r.stopReason === "refusal") return "model refused (stop_reason: refusal)";

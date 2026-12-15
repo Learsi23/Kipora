@@ -1,10 +1,10 @@
-using Tiendaza.Api.Shared.MultiTenancy;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Security;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Tiendaza.Api.Shared.Persistence;
+namespace Homely.Api.Shared.Persistence;
 
 public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
 {

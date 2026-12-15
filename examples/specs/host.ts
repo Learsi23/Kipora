@@ -1,7 +1,7 @@
 /**
  * The "host": the program that runs a spec. It gives the spec what it cannot have by itself:
  * a model, an embedder for its documents, and a place where collected requests and handoffs go.
- * Here that place is a file (solicitudes.json); in Studio it will be the inbox, an email or your CRM.
+ * Here that place is a file (requests.json); in Studio it will be the inbox, an email or your CRM.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { MemoryVectorStore } from "@kipora/ledger";
 import { openaiEmbedder, providersFromEnv, router } from "@kipora/models";
 import { compileSpec, parseSpec } from "@kipora/spec";
 
-const OUT = "solicitudes.json";
+const OUT = "requests.json";
 
 function save(entry: Record<string, unknown>) {
   const all = existsSync(OUT) ? JSON.parse(readFileSync(OUT, "utf8")) : [];
@@ -32,11 +32,11 @@ export async function loadSpec(file: string, env: Record<string, string | undefi
     embedder: openaiEmbedder({ id: "ollama", baseURL: "http://localhost:11434/v1", model: env.KIPORA_EMBED_MODEL ?? "all-minilm" }),
     vectors: new MemoryVectorStore(),
     onCollect: (r) => {
-      const reference = "SOL-" + createHash("sha256").update(r.key).digest("hex").slice(0, 6).toUpperCase();
+      const reference = "REQ-" + createHash("sha256").update(r.key).digest("hex").slice(0, 6).toUpperCase();
       save({ type: "solicitud", reference, ...r });
       return { reference };
     },
-    onHandoff: (h) => save({ type: "equipo", ...h }),
+    onHandoff: (h) => save({ type: "team", ...h }),
   });
   await compiled.ingest();
   return { compiled, providers, tiers };

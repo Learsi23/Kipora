@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.HttpOverrides;
 
-namespace Tiendaza.Api.Shared.Extensions;
+namespace Homely.Api.Shared.Extensions;
 
 /// <summary>
 /// In production the chain is: Internet → Caddy (TLS) → Next.js → this API.

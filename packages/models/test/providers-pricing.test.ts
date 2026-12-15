@@ -29,12 +29,12 @@ describe("provider catalog", () => {
 
   it("each preset talks to its own endpoint with the customer's key", async () => {
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({
-      choices: [{ message: { content: "hola" }, finish_reason: "stop" }], usage: { prompt_tokens: 3, completion_tokens: 1 },
+      choices: [{ message: { content: "hello" }, finish_reason: "stop" }], usage: { prompt_tokens: 3, completion_tokens: 1 },
     }), { status: 200, headers: { "content-type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
     const gemini = cloudProvider("gemini", { apiKey: "g-test" });
     expect(gemini).toMatchObject({ id: "gemini", local: false });
-    expect((await gemini.generate({ model: "gemini-2.5-flash", messages: [{ role: "user", content: "hi" }] })).text).toBe("hola");
+    expect((await gemini.generate({ model: "gemini-2.5-flash", messages: [{ role: "user", content: "hi" }] })).text).toBe("hello");
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer g-test");

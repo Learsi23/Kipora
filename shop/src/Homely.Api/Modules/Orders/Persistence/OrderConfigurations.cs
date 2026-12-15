@@ -1,9 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-using Tiendaza.Api.Modules.Orders.Domain;
+using Homely.Api.Modules.Orders.Domain;
 
-namespace Tiendaza.Api.Modules.Orders.Persistence;
+namespace Homely.Api.Modules.Orders.Persistence;
 
 public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
 {

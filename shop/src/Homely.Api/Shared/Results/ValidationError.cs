@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Results;
+namespace Homely.Api.Shared.Results;
 
 /// <summary>
 /// A validation failure carrying the per-field messages that become

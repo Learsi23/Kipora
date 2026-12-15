@@ -6,30 +6,30 @@ import { generateApiKey, startServer } from "@kipora/server";
 import { z } from "zod";
 import { KiporaApiError, KiporaClient, readSse } from "../src/index.ts";
 
-const consultar = tool({
-  name: "consultar_pedido", description: "Estado de un pedido", input: z.object({ pedidoId: z.string() }), effect: "read",
-  run: async ({ pedidoId }) => ({ pedidoId, estado: "enviado" }),
+const look_up = tool({
+  name: "look_up_order", description: "Status of an order", input: z.object({ orderId: z.string() }), effect: "read",
+  run: async ({ orderId }) => ({ orderId, status: "shipped" }),
 });
 
 const llm = mockProvider({
   id: "m",
   script: [
-    callTool("consultar_pedido", { pedidoId: "1234" }), say("Tu pedido 1234 está enviado."),
-    say("Hola, ¿en qué te ayudo?"),
-    say("Primera respuesta del widget."), say("Segunda respuesta, recuerdo lo anterior."),
+    callTool("look_up_order", { orderId: "1234" }), say("Your order 1234 has shipped."),
+    say("Hi, how can I help?"),
+    say("First answer from the widget."), say("Second answer, I remember what came before."),
     ...Array.from({ length: 10 }, () => say("ok")),
   ],
 });
 const kipora = new Kipora({
   providers: [llm],
   agents: [
-    agent({ name: "soporte", instructions: "Eres soporte.", tools: [consultar], model: router({ tiers: ["m/x"] }) }),
+    agent({ name: "support", instructions: "You are support.", tools: [look_up], model: router({ tiers: ["m/x"] }) }),
     agent({ name: "interno", instructions: "", model: router({ tiers: ["m/x"] }) }),
   ],
 });
 const admin = generateApiKey("admin");
-const limited = generateApiKey("solo-soporte", undefined, { agents: ["soporte"] });
-const widget = generateApiKey("web", ["widget"], { agents: ["soporte"], origins: ["https://tienda.example"] });
+const limited = generateApiKey("alone-support", undefined, { agents: ["support"] });
+const widget = generateApiKey("web", ["widget"], { agents: ["support"], origins: ["https://shop.example"] });
 let server: Awaited<ReturnType<typeof startServer>>;
 let base = "";
 
@@ -44,35 +44,35 @@ describe("streaming API and TypeScript client", () => {
     const client = new KiporaClient({ baseUrl: base, apiKey: admin.key });
     const text: string[] = [];
     const events: string[] = [];
-    const r = await client.runStreaming("soporte", "¿Dónde está mi pedido 1234?", {
-      resourceId: "cliente-42", onText: (t) => text.push(t), onEvent: (e) => events.push(e.event),
+    const r = await client.runStreaming("support", "Where is my order 1234?", {
+      resourceId: "customer-42", onText: (t) => text.push(t), onEvent: (e) => events.push(e.event),
     });
-    expect(r).toMatchObject({ status: "completed", output: "Tu pedido 1234 está enviado." });
+    expect(r).toMatchObject({ status: "completed", output: "Your order 1234 has shipped." });
     expect(text.length).toBeGreaterThan(1);
-    expect(text.join("")).toBe("Tu pedido 1234 está enviado.");
+    expect(text.join("")).toBe("Your order 1234 has shipped.");
     expect(events).toEqual(expect.arrayContaining(["run.started", "tool.called", "tool.completed", "run.completed"]));
     // Big fields stay out of the stream.
     const raw = [];
-    for await (const m of client.stream("interno", "hola")) raw.push(m);
+    for await (const m of client.stream("interno", "hello")) raw.push(m);
     const started = raw.find((m) => m.event === "event" && m.data.event === "run.started");
     expect(started!.data).not.toHaveProperty("data.history");
     expect(raw.at(-1)).toMatchObject({ event: "done", data: { status: "completed" } });
     expect((await client.getRun(r.id)).status).toBe("completed");
     expect((await client.verify(r.id)).ok).toBe(true);
-    expect(await client.agents()).toEqual({ agents: ["soporte", "interno"], workflows: [] });
+    expect(await client.agents()).toEqual({ agents: ["support", "interno"], workflows: [] });
   });
 
   it("errors are KiporaApiError; a key limited to some agents cannot run the others", async () => {
     const client = new KiporaClient({ baseUrl: base, apiKey: limited.key });
     await expect(client.run("interno", "x")).rejects.toMatchObject({ status: 403, code: "forbidden" });
     await expect(client.run("no-existe", "x")).rejects.toBeInstanceOf(KiporaApiError);
-    expect(await client.agents()).toEqual({ agents: ["soporte"], workflows: [] });
+    expect(await client.agents()).toEqual({ agents: ["support"], workflows: [] });
     await expect(new KiporaClient({ baseUrl: base, apiKey: "kip_wrong" }).getRun("x")).rejects.toMatchObject({ status: 401 });
   });
 });
 
 describe("chat widget", () => {
-  const origin = "https://tienda.example";
+  const origin = "https://shop.example";
   const chat = (body: unknown, headers: Record<string, string> = { origin }) =>
     fetch(`${base}/widget/chat`, { method: "POST", headers: { authorization: `Bearer ${widget.key}`, "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
   const read = async (res: Response) => {
@@ -96,34 +96,34 @@ describe("chat widget", () => {
     expect(ok.status).toBe(204);
     expect(ok.headers.get("access-control-allow-origin")).toBe(origin);
     expect((await fetch(`${base}/widget/chat`, { method: "OPTIONS", headers: { origin: "https://evil.example" } })).status).toBe(403);
-    expect((await chat({ message: "hola" }, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await chat({ message: "hello" }, { origin: "https://evil.example" })).status).toBe(403);
   });
 
   it("chats with a signed thread, shows only text to the visitor, and the key can do nothing else", async () => {
-    const first = await read(await chat({ message: "Hola, soy Ana" }));
+    const first = await read(await chat({ message: "Hi, I am Ana" }));
     const done1 = first.at(-1)!;
-    expect(done1).toMatchObject({ event: "done", data: { status: "completed", text: "Primera respuesta del widget." } });
+    expect(done1).toMatchObject({ event: "done", data: { status: "completed", text: "First answer from the widget." } });
     expect(first.every((m) => ["text", "busy", "done"].includes(m.event))).toBe(true);
     const thread = done1.data.thread as string;
     expect(thread).toMatch(/^[0-9a-f-]{36}\.[\w-]{22}$/);
 
-    const second = await read(await chat({ message: "¿Te acuerdas de mí?", thread }));
-    expect(second.at(-1)!.data).toMatchObject({ thread, text: "Segunda respuesta, recuerdo lo anterior." });
-    expect(JSON.stringify(llm.calls.at(-1)!.messages)).toContain("Hola, soy Ana");
+    const second = await read(await chat({ message: "Do you remember me?", thread }));
+    expect(second.at(-1)!.data).toMatchObject({ thread, text: "Second answer, I remember what came before." });
+    expect(JSON.stringify(llm.calls.at(-1)!.messages)).toContain("Hi, I am Ana");
 
     // A made-up or tampered thread is not accepted: the visitor gets a new, empty one.
     const forged = thread.slice(0, -2) + (thread.endsWith("AA") ? "BB" : "AA");
-    const third = await read(await chat({ message: "hola", thread: forged }));
+    const third = await read(await chat({ message: "hello", thread: forged }));
     expect(third.at(-1)!.data.thread).not.toBe(thread);
 
     // Rate limit per visitor: 3 per minute in this test.
-    const limited = await chat({ message: "otra vez" });
+    const limited = await chat({ message: "again" });
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBeTruthy();
 
     // The public key cannot read runs, start runs or talk to other agents.
     const asWidget = new KiporaClient({ baseUrl: base, apiKey: widget.key });
     await expect(asWidget.listRuns()).rejects.toMatchObject({ status: 403 });
-    await expect(asWidget.run("soporte", "x")).rejects.toMatchObject({ status: 403 });
+    await expect(asWidget.run("support", "x")).rejects.toMatchObject({ status: 403 });
   });
 });

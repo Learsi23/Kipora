@@ -1,10 +1,10 @@
-using Tiendaza.Api.Shared.Domain;
-using Tiendaza.Api.Shared.MultiTenancy;
+using Homely.Api.Shared.Domain;
+using Homely.Api.Shared.MultiTenancy;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
-namespace Tiendaza.Api.Shared.Persistence.Interceptors;
+namespace Homely.Api.Shared.Persistence.Interceptors;
 
 /// <summary>
 /// Stamps the tenant on insert and refuses to write to another tenant's rows.

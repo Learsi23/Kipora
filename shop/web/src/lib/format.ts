@@ -1,17 +1,17 @@
 import type { OrderStatus } from "./types";
 
-const kr = new Intl.NumberFormat("es-ES", { style: "currency", currency: "SEK", maximumFractionDigits: 2 });
-const dateTime = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Stockholm" });
+const kr = new Intl.NumberFormat("en-SE", { style: "currency", currency: "SEK", maximumFractionDigits: 2 });
+const dateTime = new Intl.DateTimeFormat("en-SE", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Stockholm" });
 
 export const money = (amount: number) => kr.format(amount);
 export const when = (iso: string | null | undefined) => (iso ? dateTime.format(new Date(iso)) : "—");
 
 export const statusLabel: Record<OrderStatus, string> = {
-  Pending: "Pendiente de pago",
-  Paid: "Pagado",
-  Shipped: "Enviado",
-  Delivered: "Entregado",
-  Cancelled: "Cancelado",
+  Pending: "Awaiting payment",
+  Paid: "Paid",
+  Shipped: "Shipped",
+  Delivered: "Delivered",
+  Cancelled: "Cancelled",
 };
 
 export const statusColor: Record<OrderStatus, string> = {

@@ -1,7 +1,7 @@
-using Tiendaza.Api.Modules.Orders.Domain;
-using Tiendaza.Api.Modules.Orders.Services;
+using Homely.Api.Modules.Orders.Domain;
+using Homely.Api.Modules.Orders.Services;
 
-namespace Tiendaza.Api.Shared.Ai;
+namespace Homely.Api.Shared.Ai;
 
 /// <summary>
 /// The shop knows nothing about AI: it only tells Kipora two things. An order was delivered

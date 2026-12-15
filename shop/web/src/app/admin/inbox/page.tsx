@@ -6,7 +6,7 @@ import { Notice } from "@/components/ui";
 import { KINDS, TaskCard, type Task } from "./task-card";
 import { StaffButtons } from "./staff-buttons";
 
-export const metadata: Metadata = { title: "Bandeja IA" };
+export const metadata: Metadata = { title: "AI inbox" };
 
 const VIEWS = { Open: "Pendientes", Done: "Hechas", Dismissed: "Descartadas" } as const;
 
@@ -19,14 +19,14 @@ export default async function InboxPage({ searchParams }: PageProps<"/admin/inbo
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-2xl font-bold">Bandeja IA</h1>
+        <h1 className="text-2xl font-bold">AI inbox</h1>
         <p className="text-stone-500">
-          Lo que proponen los agentes y los bots: devoluciones, gente que quiere hablar con una persona, qué reponer… Tú decides.
+          What the agents and the bots propose: refunds, people who want to talk to a person, what to restock… You decide.
         </p>
       </div>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Pedir a un agente</h2>
+        <h2 className="text-lg font-semibold">Ask an agent</h2>
         <StaffButtons />
       </section>
 
@@ -49,7 +49,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/admin/inbo
           ))}
         </div>
         {!tasks.ok && <Notice kind="error">{tasks.message}</Notice>}
-        {tasks.ok && shown.length === 0 && <Notice>No hay nada aquí.</Notice>}
+        {tasks.ok && shown.length === 0 && <Notice>There is nothing here.</Notice>}
         {shown.map((t) => (
           <TaskCard key={t.id} task={t} createdAt={when(t.createdAt)} />
         ))}

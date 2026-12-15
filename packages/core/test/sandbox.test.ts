@@ -74,7 +74,7 @@ describe("codeTool", () => {
   it("lets an agent compute exactly", async () => {
     const llm = mockProvider({ id: "a", script: [callTool("run_code", { code: "return 0.1 + 0.2 === 0.3 ? 'yes' : (0.1 * 3).toFixed(2)" }), say("0.30")] });
     const k = new Kipora({ providers: [llm], agents: [agent({ name: "calc", instructions: "", tools: [codeTool()], model: router({ tiers: ["a/m"] }) })] });
-    const r = await k.run("calc", "¿0.1+0.2?");
+    const r = await k.run("calc", "0.1+0.2?");
     expect(r.status).toBe("completed");
     const done = (await k.events(r.id)).find((e) => e.type === "tool.completed")!;
     expect(done.payload.content).toBe('result: "0.30"');

@@ -1,4 +1,4 @@
-namespace Tiendaza.Api.Shared.Persistence;
+namespace Homely.Api.Shared.Persistence;
 
 /// <summary>
 /// Raw SQL fragments used in filtered indexes. They are portable because column names are

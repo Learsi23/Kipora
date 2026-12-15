@@ -1,13 +1,13 @@
-using Tiendaza.Api.Modules.Assistants.Endpoints;
-using Tiendaza.Api.Modules.Catalog.Endpoints;
-using Tiendaza.Api.Modules.Identity.Endpoints;
-using Tiendaza.Api.Modules.Orders.Endpoints;
-using Tiendaza.Api.Modules.Payments.Endpoints;
-using Tiendaza.Api.Modules.Sales;
-using Tiendaza.Api.Shared.Ai;
-using Tiendaza.Api.Shared.Extensions;
-using Tiendaza.Api.Shared.RateLimiting;
-using Tiendaza.Api.Shared.Security;
+using Homely.Api.Modules.Assistants.Endpoints;
+using Homely.Api.Modules.Catalog.Endpoints;
+using Homely.Api.Modules.Identity.Endpoints;
+using Homely.Api.Modules.Orders.Endpoints;
+using Homely.Api.Modules.Payments.Endpoints;
+using Homely.Api.Modules.Sales;
+using Homely.Api.Shared.Ai;
+using Homely.Api.Shared.Extensions;
+using Homely.Api.Shared.RateLimiting;
+using Homely.Api.Shared.Security;
 
 using Scalar.AspNetCore;
 

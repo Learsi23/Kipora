@@ -1,10 +1,10 @@
 using System.ComponentModel.DataAnnotations;
 
-using Tiendaza.Api.Shared.Domain;
+using Homely.Api.Shared.Domain;
 
 using Microsoft.AspNetCore.Identity;
 
-namespace Tiendaza.Api.Modules.Identity.Domain;
+namespace Homely.Api.Modules.Identity.Domain;
 
 /// <summary>
 /// IdentityUser ships no name of any kind, so first/last name are added here rather

@@ -5,10 +5,10 @@ services:
     image: postgres:18-alpine
     container_name: kipora-shop-db
     environment:
-      # The OWNER role: runs migrations. The API itself connects as tiendaza_app.
-      POSTGRES_USER: tiendaza_owner
-      POSTGRES_PASSWORD: tiendaza_owner_dev
-      POSTGRES_DB: tiendaza
+      # The OWNER role: runs migrations. The API itself connects as homely_app.
+      POSTGRES_USER: homely_owner
+      POSTGRES_PASSWORD: homely_owner_dev
+      POSTGRES_DB: homely
     command:
       # Room for the API's pool, the Kipora agents' pool and your own psql sessions.
       - "-c"
@@ -17,12 +17,12 @@ services:
       # 127.0.0.1 only: the database is never reachable from the network.
       - "127.0.0.1:5470:5432"
     volumes:
-      - tiendaza-data:/var/lib/postgresql
+      - homely-data:/var/lib/postgresql
       # Run once, on the very first start: the app role, and a database for Kipora's ledger.
       - ./db/01-app-role.sql:/docker-entrypoint-initdb.d/01-app-role.sql:ro
       - ./db/02-kipora.sql:/docker-entrypoint-initdb.d/02-kipora.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U tiendaza_owner -d tiendaza"]
+      test: ["CMD-SHELL", "pg_isready -U homely_owner -d homely"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -36,4 +36,4 @@ services:
       - "127.0.0.1:8046:8025"
 
 volumes:
-  tiendaza-data:
+  homely-data:
