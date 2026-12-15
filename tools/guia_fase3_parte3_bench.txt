@@ -1,9 +1,0 @@
-
-  model              pass   score        cost       avg       p95  gate
-  local/qwen2.5:14b   86%  0.982  0.0000 USD  10745 ms  15802 ms  ✔ (1 flaky)
-  local/llama3.1:8b   71%  0.926  0.0000 USD   6695 ms  11650 ms  ✘ pass rate 71% < 85% (1 flaky)
-  local/llama3.2      57%  0.878  0.0000 USD   5639 ms   9622 ms  ✘ pass rate 57% < 85% (2 flaky)
-
-  Best:     local/qwen2.5:14b
-  Cheapest that passes the gate: local/qwen2.5:14b
-  Fastest that passes the gate:  local/qwen2.5:14b
