@@ -103,6 +103,8 @@ export interface ForgeProject {
   description?: string;
   template: string;
   database: "postgres" | "sqlserver";
+  apiDocs: "scalar" | "swagger" | "none";
+  frontend: "none" | "razorPages";
   roles: { name: string; description?: string }[];
   policies: { name: string; roles: string[] }[];
   modules: { name: string; description?: string; uses: string[] }[];
@@ -301,7 +303,8 @@ export function resolveProject(input: unknown): ResolveResult {
         : !f.required;
 
       let personal = f.personal ?? (f.kind === "email" || f.kind === "phone" || (personalData && PERSONAL_KINDS.has(f.kind)));
-      if (personal && !personalData && f.personal !== true && (f.kind === "email" || f.kind === "phone")) {
+      // An email or a phone (also when the design marks it personal itself) means the entity is about a person.
+      if (personal && !personalData && (f.kind === "email" || f.kind === "phone")) {
         add("warning", "personal_marked", fpath, `"${f.label}" is personal data, so ${name} is now marked as holding personal data.`);
         personalData = true;
       }
@@ -505,6 +508,8 @@ export function resolveProject(input: unknown): ResolveResult {
       description: form.description,
       template: form.template,
       database: form.database,
+      apiDocs: form.apiDocs,
+      frontend: form.frontend,
       roles,
       policies: [...policies].map(([name, r]) => ({ name, roles: r })),
       modules: modules.map((m) => ({ name: m.name, description: m.description, uses: [...m.uses].sort() })),

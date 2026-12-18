@@ -143,7 +143,7 @@ export class StudioRuntime {
       ok: true as const,
       status: r.status,
       text: r.status === "completed" && typeof r.output === "string" ? r.output : null,
-      error: r.error ?? null,
+      error: r.error ? explainModelError(r.error) : null,
       runId: r.id,
       tools,
     };
@@ -180,7 +180,7 @@ export class StudioRuntime {
     this.proposals.delete(r.id);
     const reply = r.status === "completed" && typeof r.output === "string" ? r.output : null;
     if (!proposal) {
-      return { ok: false, errors: [r.status === "completed" ? "The assistant did not propose anything" : `The assistant could not finish (${r.status}): ${r.error ?? "see the run in the Panel"}`], reply, runId: r.id };
+      return { ok: false, errors: [r.status === "completed" ? "The assistant did not propose anything" : `The assistant could not finish (${r.status}): ${r.error ? explainModelError(r.error) : "see the run in the Panel"}`], reply, runId: r.id };
     }
     let id = o.agent;
     if (!id) {
@@ -212,4 +212,14 @@ export class StudioRuntime {
     this.tried.delete(id);
     this.o.store.remove(id);
   }
+}
+
+/** Adds what to do to the two model errors a new user meets first: a model not downloaded, Ollama not running. */
+export function explainModelError(error: string): string {
+  const missing = /model '([^']+)' not found/.exec(error);
+  if (missing) return `${error.trim()}\nThe model ${missing[1]} is not downloaded in Ollama. Run: ollama pull ${missing[1]}`;
+  if (/Could not reach ollama/.test(error)) {
+    return `${error.trim()}\nOllama is not running on this computer: open it (https://ollama.com), or use Gemini in .env.`;
+  }
+  return error;
 }

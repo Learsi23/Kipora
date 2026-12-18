@@ -29,7 +29,7 @@ export function personalFields(e: ResolvedEntity): ResolvedField[] {
 }
 
 /** Forge adds AnonymizedAt to a personal entity, unless the design already has it (the Kundkollen CRM does). */
-const addsAnonymizedAt = (e: ResolvedEntity) => e.personalData && !e.fields.some((f) => f.name === "AnonymizedAt");
+export const addsAnonymizedAt = (e: ResolvedEntity) => e.personalData && !e.fields.some((f) => f.name === "AnonymizedAt");
 
 /** The C# statement that erases one personal field. The row stays (orders still point at it), the person does not. */
 function eraseStatement(f: ResolvedField): string {

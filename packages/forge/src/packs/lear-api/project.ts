@@ -425,11 +425,12 @@ export function programUsings(p: ForgeProject): string {
 }
 
 export function programServices(p: ForgeProject): string {
-  return p.modules.length ? `builder.Services\n${p.modules.map((m, i) => `    .Add${m.name}Module()${i === p.modules.length - 1 ? ";" : ""}`).join("\n")}` : "";
+  const calls = ["AddUserManagement()", ...p.modules.map((m) => `Add${m.name}Module()`)];
+  return `builder.Services\n${calls.map((c, i) => `    .${c}${i === calls.length - 1 ? ";" : ""}`).join("\n")}`;
 }
 
 export function programEndpoints(p: ForgeProject): string {
-  return ["app.MapApiKeyEndpoints();", ...p.modules.map((m) => `app.Map${m.name}Module();`)].join("\n");
+  return ["app.MapApiKeyEndpoints();", "app.MapUserEndpoints();", ...p.modules.map((m) => `app.Map${m.name}Module();`)].join("\n");
 }
 
 export function contextUsings(p: ForgeProject): string {

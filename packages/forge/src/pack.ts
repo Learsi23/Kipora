@@ -56,8 +56,8 @@ export interface RegionFill {
 
 export interface BaseEdit {
   file: string;
-  /** Must appear exactly once in the file, or the copy stops with an error. */
-  find: string;
+  /** Must appear exactly once in the file, or the copy stops with an error. A pattern matches the text to replace. */
+  find: string | RegExp;
   /** When set, the edit covers from "find" to the first "until" after it (both included). */
   until?: string;
   replace: string;

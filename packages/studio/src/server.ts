@@ -46,8 +46,8 @@ KIPORA_CREATOR_MODELS=
 
 # Kipora Forge (the Projects tab): the ONLY folder where Studio may create projects,
 # and your boilerplates, as template=folder separated by ";". Empty: Projects is off.
-# KIPORA_FORGE_ROOT=C:/Source/NewApps
-# KIPORA_FORGE_BASES=lear-api=C:/Source/MyProjects/Kundkollen
+# KIPORA_FORGE_ROOT=C:/Work/projects
+# KIPORA_FORGE_BASES=lear-api=C:/Work/templates/my-api
 KIPORA_FORGE_ROOT=
 KIPORA_FORGE_BASES=
 
@@ -146,6 +146,26 @@ export interface StartOptions {
   env?: Record<string, string | undefined>;
 }
 
+/**
+ * The Ollama models in use that are not downloaded yet ("ollama/qwen2.5:14b" -> "qwen2.5:14b"),
+ * or null when Ollama does not answer (not installed or not running). Never throws.
+ */
+export async function missingOllamaModels(models: string[], baseURL = "http://localhost:11434"): Promise<string[] | null> {
+  const wanted = [...new Set(models.filter((m) => m.startsWith("ollama/")).map((m) => m.slice("ollama/".length)))];
+  if (!wanted.length) return [];
+  try {
+    const res = await fetch(`${baseURL.replace(/\/v1\/?$/, "")}/api/tags`, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) return null;
+    const { models: have = [] } = (await res.json()) as { models?: { name: string }[] };
+    // "all-minilm" and "all-minilm:latest" are the same model.
+    const full = (n: string) => (n.includes(":") ? n : `${n}:latest`);
+    const names = new Set(have.map((m) => full(m.name)));
+    return wanted.filter((m) => !names.has(full(m)));
+  } catch {
+    return null;
+  }
+}
+
 export async function startStudio(o: StartOptions = {}) {
   const env = o.env ?? process.env;
   const dir = join(o.cwd ?? process.cwd(), o.dir ?? DEFAULT_DIR);
@@ -204,5 +224,7 @@ Run "npx kipora key rotate" for a real one, then start with --host ${o.hostname}
     },
   });
   sender.start();
-  return { server, port: server.kipora!.port, kipora, runtime, forge, sender, models: tiers, loaded, dir, devKey };
+  // Every Ollama model Kipora may call: the agents', the assistant's and the one that reads documents.
+  const ollamaModels = [...tiers, ...creatorModel.tiers, `ollama/${embedModel}`];
+  return { server, port: server.kipora!.port, kipora, runtime, forge, sender, models: tiers, ollamaModels, loaded, dir, devKey };
 }

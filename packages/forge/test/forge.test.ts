@@ -106,6 +106,12 @@ describe("the Kundkollen CRM", () => {
     expect(activity.fields.find((f) => f.name === "Notes")).toMatchObject({ maxLength: 4000, personal: true });
     expect(activity.personalData).toBe(false);
 
+    // an email marked personal by the design itself still makes its entity personal (assistants write it out)
+    const explicit = resolveProject({ project: "Shop", roles: [{ name: "Admin" }], entities: [
+      { name: "Customer", fields: [{ label: "Name", kind: "name", personal: true }, { label: "Email", kind: "email", personal: true }] },
+    ] });
+    expect(explicit.project!.entities[0]!.personalData).toBe(true);
+
     expect(result.project?.policies).toEqual([
       { name: "AdminOrMember", roles: ["Admin", "Member"] },
       { name: "AdminOnly", roles: ["Admin"] },

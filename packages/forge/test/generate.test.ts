@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { databasePort } from "../src/packs/lear-api/readme.ts";
 import {
   applyGeneration, copyBase, fillRegion, PACKS, planGeneration, resolveProject,
   type ForgeInput, type ForgeProject, type Pack,
@@ -233,6 +234,99 @@ describe("lear-api pack", () => {
       { name: "Customer", personalData: true, fields: [{ label: "Name", kind: "text", required: true }, { label: "Anonymized at", kind: "text" }] },
     ] });
     expect(learApi.check(bad).map((i) => i.code)).toContain("pack_reserved_field");
+  });
+
+  it("writes a Razor Pages site that calls the API, only when the design asks for one", () => {
+    expect(learApi.files(p).some((f) => f.path.includes(".Web/"))).toBe(false);
+    expect(learApi.files(p).find((f) => f.path === "Kundkollen.slnx")!.content).not.toContain(".Web");
+
+    const site = project({ ...kundkollen, frontend: "razorPages" });
+    const files = Object.fromEntries(learApi.files(site).map((f) => [f.path, f.content]));
+    const web = "src/Kundkollen.Web";
+    expect(files["Kundkollen.slnx"]).toContain(`${web}/Kundkollen.Web.csproj`);
+    expect(files["Kundkollen.slnLaunch"]).toContain("Kundkollen.Web.csproj");
+    // every page needs a role, and the site never keeps cookies of one person for another
+    expect(files[`${web}/Program.cs`]).toContain('AuthorizeFolder("/")');
+    expect(files[`${web}/Program.cs`]).toContain("UseCookies = false");
+    expect(files[`${web}/Pages/Deals/Index.cshtml.cs`]).toContain("[Authorize(Roles = AppAccess.Deals.Read)]");
+    expect(files[`${web}/Pages/Deals/Delete.cshtml.cs`]).toContain("[Authorize(Roles = AppAccess.Deals.Delete)]");
+    // a reference becomes a drop-down, a personal entity gets export and anonymize
+    expect(files[`${web}/Pages/Deals/Create.cshtml`]).toContain('asp-items="Model.CompanyOptions"');
+    expect(files[`${web}/Pages/Contacts/Edit.cshtml.cs`]).toContain("OnGetExportAsync");
+    expect(files[`${web}/Pages/Contacts/Anonymize.cshtml.cs`]).toContain("/personal-data");
+    expect(files[`${web}/Pages/Deals/Anonymize.cshtml.cs`]).toBeUndefined();
+  });
+
+  it("lets administrators manage users: API, audit, tests and (with a site) a Users page", () => {
+    const files = Object.fromEntries(learApi.files(p).map((f) => [f.path, f.content]));
+    const id = "src/Kundkollen.Api/Modules/Identity";
+    const endpoints = files[`${id}/Endpoints/UserEndpoints.cs`]!;
+    expect(endpoints).toContain('MapGroup("/api/users")');
+    expect(endpoints).toContain("RequireAuthorization(AppPolicies.AdminOnly)");
+    expect(endpoints).toContain('MapPut("/{id:guid}/role"');
+    expect(endpoints).toContain(".WithValidation<CreateUserRequest>()");
+    const service = files[`${id}/Services/UserAccountService.cs`]!;
+    expect(service).toContain("UserAuditActions.Invited");
+    expect(service).toContain("UpdateSecurityStampAsync");
+    expect(files[`${id}/Validators/UserAccountValidators.cs`]).toContain("AppRoles.All.Contains(role");
+    expect(learApi.regions(p).find((r) => r.name === "services")!.content).toContain(".AddUserManagement()");
+    expect(learApi.regions(p).find((r) => r.name === "endpoints")!.content).toContain("app.MapUserEndpoints();");
+
+    // a Member signs in and is refused user management and deleting companies (Admin only)
+    const tests = files["tests/Kundkollen.IntegrationTests/Forge/UserManagementTests.cs"]!;
+    expect(tests).toContain("An_administrator_adds_a_member_who_can_then_sign_in");
+    expect(tests).toContain("A_member_cannot_manage_users_nor_delete_companies");
+    expect(tests).toContain('DeleteAsync(new Uri($"/api/companies/{Guid.NewGuid()}"');
+
+    // only Admin: no tests that need a second role
+    const solo = project({ project: "Solo", roles: [{ name: "Admin" }], entities: [] });
+    const soloTests = learApi.files(solo).find((f) => f.path.endsWith("UserManagementTests.cs"))!.content;
+    expect(soloTests).toContain("An_administrator_adds_a_admin_who_can_then_sign_in");
+    expect(soloTests).not.toContain("A_new_role_ends_the_old_sessions");
+    expect(learApi.regions(solo).find((r) => r.name === "services")!.content).toBe("builder.Services\n    .AddUserManagement();");
+
+    expect(Object.keys(files).some((f) => f.includes("Pages/Users"))).toBe(false);
+    const site = Object.fromEntries(learApi.files(project({ ...kundkollen, frontend: "razorPages" })).map((f) => [f.path, f.content]));
+    const web = "src/Kundkollen.Web";
+    expect(site[`${web}/Pages/Users/Index.cshtml.cs`]).toContain("[Authorize(Roles = AppAccess.Users.Manage)]");
+    expect(site[`${web}/Pages/Users/Index.cshtml.cs`]).toContain("OnPostDeactivateAsync");
+    expect(site[`${web}/Pages/Users/Create.cshtml.cs`]).toContain('PostAsync<UserAccountResponse>("/api/users"');
+    expect(site[`${web}/AppAccess.cs`]).toContain('Roles = ["Admin", "Member"]');
+    expect(site[`${web}/Pages/Shared/_Layout.cshtml`]).toContain('asp-page="/Users/Index"');
+    expect(site[`${web}/Models/UserModels.cs`]).toContain('Role { get; set; } = "Member";');
+  });
+
+  it("writes the project's own README instead of the boilerplate's", () => {
+    expect(learApi.base.exclude("README.md")).toBe(true);
+    const readme = learApi.files(p).find((f) => f.path === "README.md")!.content;
+    expect(readme).toContain("# Kundkollen");
+    expect(readme).toContain("| Company | `/api/companies` | Admin, Member | Admin, Member | Admin |");
+    expect(readme).toContain("npx kipora forge setup .");
+    expect(readme).toContain(`port ${databasePort(p)}`);
+    expect(learApi.base.transform!("docker-compose.yml", '      - "127.0.0.1:5446:5432"\n', p)).toBe(`      - "127.0.0.1:${databasePort(p)}:5432"\n`);
+    expect(learApi.base.transform!("src/Kundkollen.Api/appsettings.Development.json", "Host=localhost;Port=5446;Database=x", p))
+      .toBe(`Host=localhost;Port=${databasePort(p)};Database=x`);
+    expect(databasePort({ project: "Cykelkungen" })).not.toBe(databasePort({ project: "Teamdesk" }));
+    expect(readme).not.toContain("Kundkollen.Web");
+    const site = learApi.files(project({ ...kundkollen, frontend: "razorPages" })).find((f) => f.path === "README.md")!.content;
+    expect(site).toContain("dotnet run --project src/Kundkollen.Web");
+  });
+
+  it("refuses an entity that would take the users' route", () => {
+    const clash = project({ project: "Shop", roles: [{ name: "Admin" }], entities: [
+      { name: "Person", plural: "Users", fields: [{ label: "Name", kind: "text", required: true }] },
+    ] });
+    expect(learApi.check(clash).map((i) => i.code)).toContain("pack_name_clash");
+  });
+
+  it("shows the API with Scalar, Swagger UI or nothing, and F5 opens that page", () => {
+    const swagger = project({ ...kundkollen, apiDocs: "swagger" });
+    const edits = learApi.base.edits(swagger);
+    expect(edits.some((e) => e.replace.includes("UseSwaggerUI"))).toBe(true);
+    expect(edits.some((e) => e.replace.includes("Swashbuckle.AspNetCore.SwaggerUI"))).toBe(true);
+    expect(learApi.base.edits(p).some((e) => String(e.find).includes("Scalar"))).toBe(false);
+    const launch = '{ "http": { "launchBrowser": true, "applicationUrl": "http://localhost:5265" } }';
+    expect(learApi.base.transform!("src/Kundkollen.Api/Properties/launchSettings.json", launch, swagger)).toContain('"launchUrl": "swagger"');
   });
 
   it("adds Row-Level Security for new tables, and the audit log the first time", () => {

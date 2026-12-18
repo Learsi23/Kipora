@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { generateApiKey } from "@kipora/server";
-import { DEFAULT_DIR, DEFAULT_PORT, DEV_ADMIN_KEY, addKey, initStudio, rotateAdminKey, startStudio, usesDevKey } from "./server.ts";
+import { DEFAULT_DIR, DEFAULT_PORT, DEV_ADMIN_KEY, addKey, initStudio, missingOllamaModels, rotateAdminKey, startStudio, usesDevKey } from "./server.ts";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -93,6 +93,24 @@ ${err.message}
 
   Admin key: the TEST key (${DEV_ADMIN_KEY}). Fine on this computer; run "npx kipora key rotate" before anyone else can reach it.` : ""}
 \nCtrl+C to stop.`);
+  // Without the model the first message fails with a technical error: say it now, in plain words.
+  const missing = await missingOllamaModels(s.ollamaModels, process.env.OLLAMA_URL);
+  if (missing === null) {
+    const chat = s.ollamaModels.slice(0, -1).some((m) => m.startsWith("ollama/"));
+    console.warn(chat
+      ? `
+Ollama is not answering on this computer, and your .env uses it for the agents.
+  Install it from https://ollama.com and open it, or put a Gemini key in .env (GEMINI_API_KEY) and
+  KIPORA_MODELS=gemini/gemini-2.5-flash. Until then, agents cannot answer.`
+      : `
+Ollama is not answering on this computer. Agents work, but knowledge blocks (documents) need it
+  to read the documents: install it from https://ollama.com, open it and run: ollama pull ${s.ollamaModels.at(-1)!.slice("ollama/".length)}`);
+  } else if (missing.length) {
+    console.warn(`
+These Ollama models are not downloaded yet, so agents cannot use them. Run:
+${missing.map((m) => `  ollama pull ${m}`).join("\n")}
+${missing.includes("qwen2.5:14b") ? "(qwen2.5:14b is about 9 GB.) " : ""}You do not need to restart Kipora afterwards.`);
+  }
 } else if (command === "key" && positionals[1] === "rotate") {
   if (!existsSync(join(dir, "keys.json"))) {
     console.error(`${dir} is not ready: run "npx kipora init" first`);

@@ -159,6 +159,8 @@ export function formToInput(form: AssistantFormInput, base?: ForgeInput): ForgeI
     description: f.description ?? base?.description,
     template: base?.template ?? "lear-api",
     database: base?.database ?? "postgres",
+    apiDocs: base?.apiDocs ?? "scalar",
+    frontend: base?.frontend ?? "none",
     roles: f.roles.map((r) => drop({ name: r.name, description: r.description ?? base?.roles.find((x) => same(x.name, r.name))?.description })),
     // the modules still in use (an entity without one goes to the first)
     modules: (base?.modules ?? []).filter((m, i) => entities.some((e) => e.module ? same(e.module, m.name) : i === 0)),

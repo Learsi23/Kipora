@@ -96,18 +96,24 @@ export function copyBase(options: { baseDir: string; outDir: string; pack: Pack;
     files.set(target, pack.base.transform ? pack.base.transform(target, text, project) : text);
   }
 
-  for (const edit of pack.base.edits(project)) {
+  for (let edit of pack.base.edits(project)) {
     const current = files.get(edit.file);
     if (current === undefined) throw new Error(`The pack expects ${edit.file} in the boilerplate, and it is not there.`);
     const text = current.toString().replace(/\r\n/g, "\n");
-    const count = text.split(edit.find).length - 1;
-    const start = text.indexOf(edit.find);
+    // A pattern (for a version number that changes) becomes the exact text it matches.
+    const found = typeof edit.find === "string" ? edit.find : edit.find.exec(text)?.[0];
+    if (found === undefined) {
+      throw new Error(`The pack could not apply an edit to ${edit.file}: ${edit.find} was not found. The boilerplate changed; update the pack.`);
+    }
+    edit = { ...edit, find: found };
+    const count = text.split(found).length - 1;
+    const start = text.indexOf(found);
     const stop = edit.until === undefined ? -1 : text.indexOf(edit.until, start);
     if (count !== 1 || (edit.until !== undefined && stop < 0)) {
       throw new Error(`The pack could not apply an edit to ${edit.file}: the text was found ${count} times (it must be exactly once). ` +
-        `The boilerplate changed; update the pack.\n--- text ---\n${edit.find}`);
+        `The boilerplate changed; update the pack.\n--- text ---\n${found}`);
     }
-    const end = edit.until === undefined ? start + edit.find.length : stop + edit.until.length;
+    const end = edit.until === undefined ? start + found.length : stop + edit.until.length;
     files.set(edit.file, text.slice(0, start) + edit.replace + text.slice(end));
   }
 

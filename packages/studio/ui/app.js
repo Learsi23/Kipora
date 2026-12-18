@@ -771,7 +771,7 @@ function projectAssistLog() {
         m.changes.length ? h("ul", {}, ...m.changes.map((c) => h("li", { class: c.removal ? "removal" : "" }, c.text))) : null) : null,
       m.notes && m.notes.length ? h("ul", { class: "notes" }, ...m.notes.map((n) => h("li", {}, n))) : null,
     ]),
-    pj.busy ? h("div", { class: "msg sys" }, "Working... (with a local model, about a minute)") : null);
+    pj.busy ? h("div", { class: "msg sys" }, "Working... (with a local model this can take a few minutes)") : null);
 }
 
 function newProjectView() {
@@ -829,6 +829,27 @@ function entitiesView(summary) {
     h("p", { class: "hint" }, `Read: ${e.access.read} · Write: ${e.access.write} · Delete: ${e.access.delete}`))));
 }
 
+/** The two choices for the whole project, without editing forge.json by hand. */
+function projectOptionsView() {
+  let form;
+  try { form = JSON.parse(pj.formText); } catch { return null; }
+  const set = async (key, value) => {
+    form[key] = value;
+    pj.formText = JSON.stringify(form, null, 2);
+    await saveProject(false);
+  };
+  const select = (key, value, options) => h("select", { onchange: (e) => set(key, e.target.value) },
+    ...options.map(([v, text]) => h("option", { value: v, selected: v === value }, text)));
+  return h("div", { class: "card mt" },
+    h("h2", {}, "Options"),
+    h("label", {}, "Website for your staff ",
+      select("frontend", form.frontend || "none", [["none", "No: only the API"], ["razorPages", "Yes: a website (Razor Pages)"]])),
+    h("p", { class: "hint" }, "A website where your team signs in and works with every entity, and administrators manage users. It calls the API, so every rule stays in one place."),
+    h("label", {}, "API reference page ",
+      select("apiDocs", form.apiDocs || "scalar", [["scalar", "Scalar"], ["swagger", "Swagger UI"], ["none", "None"]])),
+    h("p", { class: "hint" }, "A page that lists every operation of the API, to try them while developing. Chosen when the project is first generated."));
+}
+
 function projectEditorView() {
   const d = pj.data;
   const input = h("textarea", { rows: 2, disabled: pj.busy, placeholder: "Ask for a change: \"quotes need a valid-until date\", \"add a Supplier entity\"..." });
@@ -845,6 +866,7 @@ function projectEditorView() {
       h("h3", {}, "Assistant"),
       pj.assist.length ? projectAssistLog() : h("p", { class: "hint" }, "Ask for changes in your own words. It changes the schema; nothing is generated until you press Generate."),
       h("div", { class: "row mt" }, input, h("button", { class: "fit primary", disabled: pj.busy, onclick: go }, "Ask"))),
+    projectOptionsView(),
     h("div", { class: "card mt" }, h("h2", {}, "Entities"), entitiesView(d.check && d.check.summary)),
     h("div", { class: "card mt" },
       h("h2", {}, "forge.json"),
@@ -894,6 +916,9 @@ function generateView() {
     result ? h("div", { class: "mt" },
       h("div", { class: result.ok ? "notice" : "errors" },
         result.ok ? (result.verify ? "Generated, built and tested: everything passed." : "Generated.") : (result.message || "It failed.")),
+      result.ok && !result.conflicts ? h("p", { class: "hint" }, "Next: read README.md in the project's folder. In short: ",
+        h("code", {}, `npx kipora forge setup ${d.folder}`), " (the administrator, once), then ",
+        h("code", {}, "docker compose up -d --wait"), " and ", h("code", {}, `dotnet run --project src/${(d.form && d.form.project) || "<Name>"}.Api`), " in that folder.") : null,
       result.conflicts ? h("div", { class: "errors" }, `${result.conflicts} file(s) changed by hand were left as they are. Look at them below.`) : null,
       result.migration && result.migration.file ? h("p", { class: "hint" }, "Database migration: ", h("code", {}, result.migration.file)) : null,
       changesList(result.changes || []),
@@ -907,9 +932,11 @@ async function projectsView() {
   if (!state.info || !state.info.forge || !state.info.forge.enabled) {
     return h("main", { class: "single" }, h("div", { class: "card" },
       h("h2", {}, "Projects (Kipora Forge)"),
-      h("p", {}, "Projects are off on this server. To turn them on, set in the .env next to Kipora:"),
-      h("pre", {}, "KIPORA_FORGE_ROOT=C:/Source/NewApps\nKIPORA_FORGE_BASES=lear-api=C:/Source/MyProjects/Kundkollen"),
-      h("p", { class: "hint" }, "The first is the only folder where Studio may create projects; the second, your boilerplates. Then restart Kipora.")));
+      h("p", {}, "Projects are off on this server. Forge generates a full API (and, if you want, a website) from a description of your business. "
+        + "It needs a boilerplate to start from. To turn it on, set in the .env next to Kipora, with your own folders:"),
+      h("pre", {}, "KIPORA_FORGE_ROOT=C:/Work/projects\nKIPORA_FORGE_BASES=lear-api=C:/Work/templates/my-api"),
+      h("p", { class: "hint" }, "The first is the only folder where Studio may create projects; the second, your boilerplates. Then restart Kipora. "
+        + "Agents, the inbox and webhooks work without it.")));
   }
   await loadProjects();
   const list = h("div", { class: "card list" },

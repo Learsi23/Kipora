@@ -6,6 +6,10 @@
  *   Creates the project (from the boilerplate, the first time) or updates it, adds a database
  *   migration when something changed, and with --verify builds it and runs its tests.
  *
+ * pnpm forge setup <project folder> [--reset]
+ *   Asks for the administrator's email and password and saves them, with a new signing key, in
+ *   .NET's user secrets of the generated API: what it needs before its first start.
+ *
  * pnpm forge assist <description.txt | "text"> [--base forge.json] [--model provider/model] [--save new.json] [--exam reference.json]
  *   The assistant drafts (or changes) a forge.json from a description in your own words.
  *
@@ -25,6 +29,7 @@ import type { ForgeInput } from "./schema.ts";
 import type { ForgeIssue, ForgeProject } from "./resolve.ts";
 import type { Pack } from "./pack.ts";
 import { checkForge, runForge } from "./run.ts";
+import { setup } from "./setup.ts";
 
 function printIssues(issues: ForgeIssue[]) {
   for (const i of issues) {
@@ -133,6 +138,10 @@ async function generate(args: string[]) {
   if (r.message) console.log(`\n${r.message}`);
   if (!r.ok) process.exit(r.stage === "base" ? 2 : 1);
   if (r.verify?.ok) console.log("\nBuild and tests: OK.");
+  if (r.created && !args.includes("--dry-run")) {
+    const out = option(args, "--out")!;
+    console.log(`\nNext (the project's README.md explains each step):\n  npx kipora forge setup ${out}\n  cd ${out}\n  docker compose up -d --wait\n  dotnet run --project src/${project.project}.Api`);
+  }
   if (r.conflicts) {
     console.log("\nSome files were left as they are (conflicts above).");
     process.exit(3);
@@ -298,8 +307,10 @@ if (command === "check") {
   await assist(rest);
 } else if (command === "agent") {
   await apiChat(rest);
+} else if (command === "setup") {
+  process.exit(await setup(rest));
 } else {
-  console.log("Usage (npx kipora forge ... in your folder, pnpm forge ... in the Kipora repo):\n  kipora forge check <forge.json>\n  kipora forge generate <forge.json> --out <folder> [--base <boilerplate>] [--dry-run] [--no-migration] [--verify]\n  kipora forge assist <description.txt | \"text\"> [--base forge.json] [--model provider/model] [--save new.json] [--exam reference.json]\n  kipora forge agent --api <url> [\"question\"] [--model provider/model] [--writes] [--deletes]   (key in FORGE_API_KEY)");
+  console.log("Usage (npx kipora forge ... in your folder, pnpm forge ... in the Kipora repo):\n  kipora forge check <forge.json>\n  kipora forge generate <forge.json> --out <folder> [--base <boilerplate>] [--dry-run] [--no-migration] [--verify]\n  kipora forge setup <project folder> [--reset]\n  kipora forge assist <description.txt | \"text\"> [--base forge.json] [--model provider/model] [--save new.json] [--exam reference.json]\n  kipora forge agent --api <url> [\"question\"] [--model provider/model] [--writes] [--deletes]   (key in FORGE_API_KEY)");
   process.exit(command ? 2 : 0);
 }
 

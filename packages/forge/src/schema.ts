@@ -91,6 +91,10 @@ export const forgeInput = z.object({
   /** The template pack used to generate. */
   template: z.string().trim().min(1).max(40).default("lear-api"),
   database: z.enum(["postgres", "sqlserver"]).default("postgres"),
+  /** The page that shows the API's documentation: Scalar, Swagger UI, or none. Chosen when the project is created. */
+  apiDocs: z.enum(["scalar", "swagger", "none"]).default("scalar"),
+  /** Screens for people who do not program: none (only the API), or a Razor Pages web project that calls the API. */
+  frontend: z.enum(["none", "razorPages"]).default("none"),
   roles: z.array(z.object({ name: z.string().trim().min(1).max(40), description: z.string().trim().max(200).optional() })).max(10),
   modules: z.array(z.object({
     name: z.string().trim().min(1).max(40),

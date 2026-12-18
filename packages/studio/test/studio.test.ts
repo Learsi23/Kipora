@@ -323,3 +323,32 @@ describe("webhooks", () => {
     expect((await call("DELETE", `/studio/api/webhooks/${b.id}`)).status).toBe(404);
   });
 });
+
+describe("first-use help", () => {
+  it("explains a model that is not downloaded and Ollama not running", async () => {
+    const { explainModelError } = await import("../src/runtime.ts");
+    expect(explainModelError(`No model could answer. Last error: ollama returned 404: {"error":{"message":"model 'qwen2.5:14b' not found"}}`))
+      .toContain("Run: ollama pull qwen2.5:14b");
+    expect(explainModelError("No model could answer. Last error: Could not reach ollama: fetch failed")).toContain("Ollama is not running");
+    expect(explainModelError("budget exceeded")).toBe("budget exceeded");
+  });
+
+  it("finds the Ollama models that are missing, and says when Ollama does not answer", async () => {
+    const { missingOllamaModels } = await import("../src/server.ts");
+    const { createServer } = await import("node:http");
+    const srv = createServer((_req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ models: [{ name: "qwen2.5:14b" }, { name: "all-minilm:latest" }] }));
+    });
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      expect(await missingOllamaModels(["ollama/qwen2.5:14b", "ollama/all-minilm", "ollama/llama3:8b", "gemini/gemini-2.5-flash"], `http://127.0.0.1:${port}/v1`))
+        .toEqual(["llama3:8b"]);
+      expect(await missingOllamaModels(["gemini/gemini-2.5-flash"], `http://127.0.0.1:${port}`)).toEqual([]);
+    } finally {
+      srv.close();
+    }
+    expect(await missingOllamaModels(["ollama/qwen2.5:14b"], "http://127.0.0.1:9")).toBeNull();
+  });
+});

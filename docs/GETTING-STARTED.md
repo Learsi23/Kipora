@@ -217,9 +217,23 @@ Forge:
 - with `--verify`, builds the project and runs its tests. You should see:
 
 ```text
-Passed!  - Failed: 0, Passed: 46
+Passed!  - Failed: 0, Passed: 47
 Build and tests: OK.
 ```
+
+**Two choices for the whole project.** In Studio they are the **Options** card of the project
+(*Website for your staff* and *API reference page*); in the design file they are these two settings:
+
+| Setting | Values | What it changes |
+| --- | --- | --- |
+| `"apiDocs"` | `"scalar"` (default), `"swagger"`, `"none"` | The API's reference page: Scalar at `/scalar/v1`, Swagger UI at `/swagger`, or none (the OpenAPI document at `/openapi/v1.json` always stays: the agent reads it). F5 in Visual Studio opens that page. It only exists while developing. |
+| `"frontend"` | `"none"` (default), `"razorPages"` | `"razorPages"` adds a website for your staff (`src/<Name>.Web`): sign-in, a list, a form and a delete page for every entity, export and anonymize buttons for personal data, and a **Users** page where administrators add people with a role. It calls the API with the signed-in person's own token and never touches the database, so every rule stays in the API. |
+
+Choose them when the project is first generated: the documentation page is set up then. The website can be
+added later (change `"frontend"` and generate again).
+
+**Visual Studio:** open `<Name>.slnx`. With a website, choose the launch profile **API + Web** next to the
+start button and press F5: both start, and the browser opens the API's reference page and the website.
 
 **Changing the design later** is safe: edit the design (or ask the assistant) and generate again.
 Forge keeps a record of every file it wrote, and **never overwrites a file you edited by hand**:
@@ -241,35 +255,45 @@ Start its database (Docker Desktop must be open):
 docker compose up -d --wait
 ```
 
-Give the API its secrets, **once**. They are stored in your user profile, never in the project folder,
-so they are never committed by mistake. Use your own values: a real email of yours,
-a strong password (10 characters or more, with upper and lower case and a digit; a long passphrase is best),
-and a long random signing key:
+Give the API its administrator and its signing key, **once**. Forge asks you for them and stores them in
+your user profile (.NET's user secrets), never in the project folder, so they are never committed by mistake.
+Use a real email of yours and a strong password (10 characters or more, with upper and lower case and a
+digit; a long passphrase is best). The password is not shown while you type it:
 
 ```powershell
-cd src\FjordWear.Api
+npx kipora forge setup .
 ```
 
-```powershell
-dotnet user-secrets set "Seed:AdminEmail" "you@example.com"
-```
-
-```powershell
-dotnet user-secrets set "Seed:AdminPassword" "Choose-a-strong-one-1"
-```
-
-```powershell
-dotnet user-secrets set "Jwt:SigningKey" ([Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48)))
-```
+(By hand, the same is three `dotnet user-secrets set` commands in `src\FjordWear.Api`: `Seed:AdminEmail`,
+`Seed:AdminPassword` and `Jwt:SigningKey`, 48 random bytes in Base64. The project's `README.md` explains it.)
 
 Start it:
+
+```powershell
+dotnet run --project src\FjordWear.Api
+```
+
+The API is at <http://localhost:5265>, and its interactive reference at <http://localhost:5265/scalar/v1>
+(or `/swagger`, with `"apiDocs": "swagger"`). With `"frontend": "razorPages"`, start the website too, from a third window:
+
+```powershell
+cd C:\Work\my-shop\projects\my-shop-api\src\FjordWear.Web
+```
 
 ```powershell
 dotnet run
 ```
 
-The API is at <http://localhost:5080>, and its interactive reference at <http://localhost:5080/scalar/v1>.
+The website is at <http://localhost:5275>. Sign in with the administrator's email and password.
 The first start creates the tables, a default tenant, the roles and your administrator.
+
+**Your team.** On the website, **Users** (only administrators see it) adds a person with an email, a name, a
+role and a first password; they sign in with it at once. There you also change someone's role or deactivate
+them (nothing is deleted; Reactivate undoes it). A new role or a deactivation ends that person's sessions at
+once. Without the website, the same is the API's `/api/users` (administrators only).
+
+Every project has its **own database port** (the README says which), so the databases of two projects can
+run at the same time. `docker compose down` in the project folder stops it; the data stays.
 
 ---
 
@@ -287,11 +311,11 @@ and nothing else. A key is never a role, so it can never become an admin.
 Create one as the administrator. In PowerShell (the API must be running):
 
 ```powershell
-$login = Invoke-RestMethod -Method Post http://localhost:5080/api/auth/login -ContentType "application/json" -Body (@{ email = "you@example.com"; password = (Read-Host "Admin password") } | ConvertTo-Json)
+$login = Invoke-RestMethod -Method Post http://localhost:5265/api/auth/login -ContentType "application/json" -Body (@{ email = "you@example.com"; password = (Read-Host "Admin password") } | ConvertTo-Json)
 ```
 
 ```powershell
-$created = Invoke-RestMethod -Method Post http://localhost:5080/api/api-keys -Headers @{ Authorization = "Bearer $($login.accessToken)" } -ContentType "application/json" -Body (@{ name = "kipora-agent"; scopes = @("main:read", "main:write"); expiresInDays = 30 } | ConvertTo-Json)
+$created = Invoke-RestMethod -Method Post http://localhost:5265/api/api-keys -Headers @{ Authorization = "Bearer $($login.accessToken)" } -ContentType "application/json" -Body (@{ name = "kipora-agent"; scopes = @("main:read", "main:write"); expiresInDays = 30 } | ConvertTo-Json)
 ```
 
 ```powershell
@@ -312,7 +336,7 @@ cd C:\Work\my-shop
 ```
 
 ```powershell
-npx kipora forge agent --api http://localhost:5080 --writes
+npx kipora forge agent --api http://localhost:5265 --writes
 ```
 
 The agent reads the API's own description (its OpenAPI document) and gets one tool per operation:
@@ -342,7 +366,7 @@ What keeps it safe:
   it does not invent data.
 
 Type `exit` to end. One question without a conversation:
-`npx kipora forge agent --api http://localhost:5080 "Which products are out of stock?"`
+`npx kipora forge agent --api http://localhost:5265 "Which products are out of stock?"`
 
 ---
 
@@ -374,10 +398,12 @@ Also:
 | `Port 4400 is already in use` | Kipora is already running in another window, or use `--port 4401`. |
 | The **Projects** tab is missing | `KIPORA_FORGE_ROOT` is empty in `.env`. Fill it and restart Kipora. |
 | `generate` says the base is missing | Add the template's folder to `KIPORA_FORGE_BASES`, or pass `--base <folder>`. |
-| The API does not start: signing key | Step 6, `Jwt:SigningKey`. |
-| No administrator to log in with | Step 6: `Seed:AdminEmail` and `Seed:AdminPassword`, then start the API again. |
+| The API does not start: signing key | Run `npx kipora forge setup .` in the project folder (step 6). |
+| No administrator to log in with | `npx kipora forge setup .` (step 6), then start the API again. It only creates the administrator if none exists yet. |
 | The agent says it has no permission | The key lacks that scope (step 7), or it expired or was revoked. |
-| The database port is in use | Another project uses it. Stop it (`docker compose down` in its folder) or change the port in `docker-compose.yml`. |
+| The website says `Set Api:BaseUrl` or cannot sign in | Start the API first. `Api:BaseUrl` in the website's `appsettings.json` must be the API's address (`http://localhost:5265`). |
+| The API's reference page is blank | A project generated by an older Forge blocks the page's scripts. Generate a new project, or see the change to `SecurityHeadersMiddleware.cs` in the Forge guide. |
+| The database port is in use | Another program uses it. Stop it (`docker compose down` in its folder), or change the port in `docker-compose.yml` **and** in `src/<Name>.Api/appsettings.Development.json`. |
 
 ## Where things are
 

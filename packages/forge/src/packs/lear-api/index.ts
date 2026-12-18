@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ForgeIssue, ForgeProject } from "../../resolve.ts";
-import type { GeneratedFile, Pack } from "../../pack.ts";
+import type { BaseEdit, GeneratedFile, Pack } from "../../pack.ts";
 import {
   configurationFile, contractsFile, domainFile, endpointsFile, enumFile, errorsFile, moduleFile, serviceFile, validatorFile,
 } from "./entity.ts";
@@ -8,7 +8,11 @@ import {
   apiDir, apiKeysFile, architectureTestsFile, authorizationFile, contextDbSets, contextUserReferences, contextUsings, policiesFile,
   programEndpoints, programServices, programUsings, rolesFile, scopesFile, testFactoryFile, testsDir,
 } from "./project.ts";
+import { str } from "./csharp.ts";
 import { apiHelperFile, apiKeyTestsFile, entityTestsFile, samplesFile } from "./tests.ts";
+import { solutionFile, solutionLaunchFile, webFiles } from "./web.ts";
+import { USERS_ROUTE, userFiles } from "./users.ts";
+import { databasePort, readmeFile } from "./readme.ts";
 
 /**
  * lear-api: your Lear.Foundation boilerplate, as Kundkollen left it (composite foreign keys
@@ -17,6 +21,8 @@ import { apiHelperFile, apiKeyTestsFile, entityTestsFile, samplesFile } from "./
 
 /** Files of the boilerplate that Forge writes itself, from forge.json. */
 const OWNED_IN_BASE = [
+  /^README\.md$/,
+  /^[^/]+\.slnx$/,
   /^src\/[^/]+\.Api\/Shared\/Security\/AppRoles\.cs$/,
   /^src\/[^/]+\.Api\/Shared\/Security\/AppPolicies\.cs$/,
   /^src\/[^/]+\.Api\/Shared\/Extensions\/AuthorizationExtensions\.cs$/,
@@ -40,6 +46,14 @@ function check(p: ForgeProject): ForgeIssue[] {
     if (own && (own.kind !== "dateTime" || !own.nullable)) {
       add("error", "pack_reserved_field", `entities[${i}]`,
         `${e.name} holds personal data, so Forge fills AnonymizedAt itself: make it an optional date and time, or rename it.`);
+    }
+  });
+
+  // user management is built in: /api/users and the Users pages belong to it
+  p.entities.forEach((e, i) => {
+    if (e.route === USERS_ROUTE || e.plural === "Users" || e.name === "UserAccount") {
+      add("error", "pack_name_clash", `entities[${i}]`,
+        `${e.name} would use ${USERS_ROUTE}, where lear-api already manages the people who sign in. Rename it (Customer, Member...) or give it another route.`);
     }
   });
 
@@ -101,6 +115,8 @@ function files(p: ForgeProject): GeneratedFile[] {
   out.push({ path: `${api}/Shared/Security/ApiKeyEndpoints.cs`, content: apiKeysFile(p) });
   out.push({ path: `${tests}/ArchitectureTests.cs`, content: architectureTestsFile(p) });
   out.push({ path: `${tests}/IntegrationTestFactory.cs`, content: testFactoryFile(p) });
+  out.push(...userFiles(p));
+  out.push({ path: "README.md", content: readmeFile(p) });
 
   for (const mod of p.modules) {
     const m = mod.name;
@@ -119,6 +135,11 @@ function files(p: ForgeProject): GeneratedFile[] {
       out.push({ path: `${tests}/Forge/${e.name}ApiTests.cs`, content: entityTestsFile(p, e) });
     }
   }
+  out.push({ path: `${p.project}.slnx`, content: solutionFile(p) });
+  if (p.frontend === "razorPages") {
+    out.push({ path: `${p.project}.slnLaunch`, content: solutionLaunchFile(p) });
+    out.push(...webFiles(p));
+  }
   if (p.entities.length) {
     out.push({ path: `${tests}/Forge/ForgeApi.cs`, content: apiHelperFile(p) });
     out.push({ path: `${tests}/Forge/ForgeSamples.cs`, content: samplesFile(p) });
@@ -127,6 +148,46 @@ function files(p: ForgeProject): GeneratedFile[] {
   }
   return out;
 }
+
+/** The boilerplate shows its API with Scalar; Swagger UI or nothing instead, as the design asks. */
+function apiDocsEdits(p: ForgeProject): BaseEdit[] {
+  const P = p.project;
+  // The API's own rule (no scripts, nothing loaded) would leave the documentation page blank.
+  // It is mapped only while developing, so only its own address gets a looser rule.
+  const docsPolicy: BaseEdit[] = p.apiDocs === "none" ? [] : [{
+    file: `src/${P}.Api/Shared/Middleware/SecurityHeadersMiddleware.cs`,
+    find: `        headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";\n`,
+    replace: [
+      `        // The documentation page (only mapped while developing) is the one page here: it needs its own scripts.`,
+      `        headers["Content-Security-Policy"] = context.Request.Path.StartsWithSegments("/${p.apiDocs === "swagger" ? "swagger" : "scalar"}", StringComparison.OrdinalIgnoreCase)`,
+      `            ? "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'"`,
+      `            : "default-src 'none'; frame-ancestors 'none'";`,
+      "",
+    ].join("\n"),
+  }];
+  if (p.apiDocs === "scalar") return docsPolicy;
+  const program = `src/${P}.Api/Program.cs`;
+  const csproj = `src/${P}.Api/${P}.Api.csproj`;
+  const scalarPackage = /    <PackageReference Include="Scalar\.AspNetCore" Version="[^"]+" \/>\n/;
+  return [
+    { file: program, find: "using Scalar.AspNetCore;\n\n", replace: "" },
+    {
+      file: program,
+      find: "    app.MapScalarApiReference().AllowAnonymous();\n",
+      // The OpenAPI document itself stays: Kipora's agent reads it to know the API.
+      replace: p.apiDocs === "swagger" ? '    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "v1"));\n' : "",
+    },
+    {
+      file: csproj,
+      find: scalarPackage,
+      replace: p.apiDocs === "swagger" ? '    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />\n' : "",
+    },
+    ...docsPolicy,
+  ];
+}
+
+/** Where F5 opens the browser: the API's documentation page. */
+const DOCS_URL = { scalar: "scalar/v1", swagger: "swagger", none: "openapi/v1.json" } as const;
 
 export const learApi: Pack = {
   name: "lear-api",
@@ -150,6 +211,26 @@ export const learApi: Pack = {
       const program = `src/${P}.Api/Program.cs`;
       const authTests = `tests/${P}.IntegrationTests/AuthenticationTests.cs`;
       return [
+        ...apiDocsEdits(p),
+        {
+          file: `src/${P}.Api/Shared/Extensions/SharedServicesExtensions.cs`,
+          find: "using FluentValidation;\n",
+          replace: "using System.Globalization;\n\nusing FluentValidation;\n",
+        },
+        {
+          // Without this, the messages follow the language of the server's Windows (Swedish, Spanish...).
+          file: `src/${P}.Api/Shared/Extensions/SharedServicesExtensions.cs`,
+          find: "        services.AddValidatorsFromAssembly(typeof(SharedServicesExtensions).Assembly, includeInternalTypes: true);\n",
+          replace: "        services.AddValidatorsFromAssembly(typeof(SharedServicesExtensions).Assembly, includeInternalTypes: true);\n\n" +
+            "        // Error messages in English, whatever the language of the server's Windows.\n" +
+            '        ValidatorOptions.Global.LanguageManager.Culture = CultureInfo.GetCultureInfo("en");\n',
+        },
+        {
+          // The reference page says what THIS API is, not what the template was.
+          file: `src/${P}.Api/Shared/Extensions/OpenApiExtensions.cs`,
+          find: 'Description = "Multi-tenant API boilerplate: Identity, JWT with refresh rotation, and a product catalogue."',
+          replace: `Description = ${str(p.description ?? `The ${P} API.`)}`,
+        },
         { file: ctx, find: `using ${P}.Api.Modules.Crm.Domain;\n`, replace: "// <forge:usings>\n// </forge:usings>\n" },
         {
           file: ctx,
@@ -218,13 +299,21 @@ export const learApi: Pack = {
         },
       ];
     },
-    transform(rel, text) {
+    transform(rel, text, p) {
+      // F5 in Visual Studio (or dotnet run --launch-profile) opens the API's documentation
+      if (/^src\/[^/]+\.Api\/Properties\/launchSettings\.json$/.test(rel)) {
+        return text.replace(/("launchBrowser": true,)/g, `$1\n      "launchUrl": "${DOCS_URL[p.apiDocs]}",`);
+      }
       // every project gets its own user-secrets store
       if (rel.endsWith(".csproj")) return text.replace(/<UserSecretsId>[^<]*<\/UserSecretsId>/, `<UserSecretsId>${randomUUID()}</UserSecretsId>`);
       // the boilerplate pins SDK 10.0.400; let a newer installed SDK build it
       if (rel === "global.json") return text.replace(/"rollForward":\s*"latestFeature"/, '"rollForward": "latestMajor"');
       // a fixed container name clashes with the boilerplate's own database: Docker names it after the folder instead
-      if (rel === "docker-compose.yml") return text.replace(/^[ \t]*container_name:.*\r?\n/m, "");
+      // and each project gets its own database port, so two projects' databases can run at the same time
+      if (rel === "docker-compose.yml") {
+        return text.replace(/^[ \t]*container_name:.*\r?\n/m, "").replace(/(127\.0\.0\.1:)\d+(:5432)/, `$1${databasePort(p)}$2`);
+      }
+      if (/^src\/[^/]+\.Api\/appsettings[^/]*\.json$/.test(rel)) return text.replace(/(Host=localhost;Port=)\d+/g, `$1${databasePort(p)}`);
       return text;
     },
   },
