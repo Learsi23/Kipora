@@ -6,6 +6,8 @@
     "demo": "tsx demo-offline.ts",
     "demo:injection": "tsx demo-injection.ts",
     "demo:workflow": "tsx demo-workflow.ts",
+    "demo:fork": "tsx --env-file-if-exists=../../.env demo-fork.ts",
+    "demo:erase": "tsx demo-erase.ts",
     "demo:rag": "tsx --env-file-if-exists=../../.env demo-rag.ts",
     "eval": "tsx --env-file-if-exists=../../.env evals.ts",
     "demo:ollama": "tsx --env-file-if-exists=../../.env demo-ollama.ts",

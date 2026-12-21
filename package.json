@@ -15,6 +15,8 @@
     "demo:ollama": "pnpm --filter support-example demo:ollama",
     "demo:injection": "pnpm --filter support-example demo:injection",
     "demo:workflow": "pnpm --filter support-example demo:workflow",
+    "demo:fork": "pnpm --filter support-example demo:fork",
+    "demo:erase": "pnpm --filter support-example demo:erase",
     "demo:rag": "pnpm --filter support-example demo:rag",
     "eval": "pnpm --filter support-example eval",
     "db:up": "docker compose up -d --wait",
