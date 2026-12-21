@@ -14,3 +14,8 @@ tenants.json
 Prueba_Tienda_Kipora.pdf
 Proyecto_Real_Kipora.pdf
 .packages/
+
+# .NET client: build output and packed NuGet packages
+clients/csharp/**/bin/
+clients/csharp/**/obj/
+.nupkg/

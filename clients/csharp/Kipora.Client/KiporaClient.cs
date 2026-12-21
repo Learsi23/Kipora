@@ -1,4 +1,5 @@
-// Kipora client for .NET 8+ (C#). One file, no NuGet packages: copy it into your project.
+// Kipora client for .NET 8+ (C#), without dependencies. The NuGet package Kipora.Client,
+// or copy this one file into your project.
 //
 //   var kipora = new KiporaClient("http://127.0.0.1:4320", Environment.GetEnvironmentVariable("KIPORA_API_KEY")!);
 //   var run = await kipora.RunAsync("support", "Where is my order 1234?", resourceId: "customer-42");
@@ -139,11 +140,20 @@ public sealed class KiporaClient : IDisposable
     // ---------- approvals, costs, GDPR ----------
     public Task<KiporaApproval[]> ApprovalsAsync(CancellationToken ct = default) => SendAsync<KiporaApproval[]>(HttpMethod.Get, "approvals", null, ct);
 
+    /// <summary>Approves or denies an action that is waiting (see ApprovalsAsync). The run then goes on.</summary>
+    /// <param name="runId">The run that waits.</param>
+    /// <param name="stepKey">The step that waits, from the approval.</param>
+    /// <param name="approved">True to let the action happen, false to deny it.</param>
+    /// <param name="note">Why: a denied agent reads it and can answer the customer.</param>
     /// <param name="onBehalfOf">The person in your back office who decided ("ana@shop.se"): recorded as "key (for ana@shop.se)".</param>
+    /// <param name="ct">Cancels the call.</param>
     public Task<KiporaRun> DecideAsync(string runId, string stepKey, bool approved, string? note = null, string? onBehalfOf = null, CancellationToken ct = default)
         => SendAsync<KiporaRun>(HttpMethod.Post, $"runs/{Uri.EscapeDataString(runId)}/approvals/{Uri.EscapeDataString(stepKey)}", new { approved, note, onBehalfOf }, ct);
 
+    /// <summary>What the agents have cost, grouped.</summary>
     /// <param name="groupBy">"day", "agent", "model" or "tenant".</param>
+    /// <param name="from">Only from this date on ("2026-12-01").</param>
+    /// <param name="ct">Cancels the call.</param>
     public Task<KiporaCostRow[]> CostsAsync(string groupBy = "day", string? from = null, CancellationToken ct = default)
         => SendAsync<KiporaCostRow[]>(HttpMethod.Get, $"costs?groupBy={Uri.EscapeDataString(groupBy)}" + (from is null ? "" : $"&from={Uri.EscapeDataString(from)}"), null, ct);
 

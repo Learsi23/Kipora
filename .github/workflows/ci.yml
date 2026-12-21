@@ -64,3 +64,21 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
+
+  dotnet-client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Test the .NET client (Kipora.Client)
+        run: dotnet test clients/csharp/Kipora.Client.slnx
+
+      - name: Pack it, as it would go to NuGet
+        run: dotnet pack clients/csharp/Kipora.Client/Kipora.Client.csproj -c Release -o .nupkg

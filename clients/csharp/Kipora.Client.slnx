@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Kipora.Client/Kipora.Client.csproj" />
+  <Project Path="Kipora.Client.Tests/Kipora.Client.Tests.csproj" />
+</Solution>

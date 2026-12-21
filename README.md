@@ -24,7 +24,7 @@ AI agent framework with a **durable, auditable ledger**.
 - **GDPR right to erasure on an append-only ledger**: with `encryptedStore(store, keys, { subjects })`, each person's (`resourceId`) data is encrypted with a key of their own (crypto-shredding). The database only stores an opaque `sub_...` reference; `kipora.eraseSubject()` / `DELETE /subjects/:id` (scope `subjects:erase`) deletes the key and the person's memories and records a signed `subject.erased` audit run. Erased events read as `{ _erased: true }`, the hash chain and signatures still verify (salted, so erased content cannot be brute-forced). Key tables: memory, SQLite, Postgres.
 - **Streaming**: model text arrives as it is written (OpenAI-compatible, Ollama and Anthropic, tool calls and thinking blocks rebuilt exactly); `run(..., { stream })`, `kipora.subscribe(runId)` and `POST /runs/stream` (Server-Sent Events) also deliver every ledger event live.
 - **Web chat widget**: `<script src=".../widget.js" data-key="kpw_..." data-agent="support">` on any site. Public widget keys are limited to some agents and origins (CORS), per-visitor rate limits, HMAC-signed threads, text-only output, Shadow DOM.
-- **Clients**: `@kipora/client` (TypeScript, no dependencies, streaming) and `clients/csharp/KiporaClient.cs` (.NET 8+, single file, `IAsyncEnumerable` streaming).
+- **Clients**: `@kipora/client` (TypeScript, no dependencies, streaming) and the NuGet package `Kipora.Client` (.NET 8+, no dependencies, `IAsyncEnumerable` streaming; source in `clients/csharp`).
 - **Production**: `Dockerfile` and `docker-compose.prod.yml` (Postgres + Kipora + Caddy with automatic HTTPS), `/ready` (database probe, 503 while draining), graceful shutdown on SIGTERM, Prometheus `/metrics` (`MetricsCollector`) and OpenTelemetry traces (`otlpTraces`, OTLP/HTTP JSON, GenAI conventions, no content). `observers` / `kipora.observe()` receive every ledger event.
 - **Multi-agent**: `agent({ agents: [...] })` gives a supervisor `ask_<agent>` tools (each call is a linked child run) and `agent({ handoffs: [...] })` gives `transfer_to_<agent>` (the other agent gets the conversation and its answer is the run's answer). Child approvals make the parent wait; taint is inherited; depth is capped.
 - **Channels**: `telegramChannel`, `whatsappChannel` (Meta Cloud API), `slackChannel` (Events API) and `emailChannel` on `POST /channels/:id`: signatures checked, retries deduplicated, one thread per chat, per-sender limits, answers sent when the run completes (also after an approval).
@@ -126,7 +126,7 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 | `@kipora/spec` | Agent specs as data: a JSON description of an agent (facts, knowledge, requests, handoffs, guard rules) compiled into a safe agent; the creator assistant that writes a spec from a business owner's words |
 | `kipora` (Studio) | `npx kipora`: a server with Studio, a panel where anyone can create, try and publish spec agents, an inbox for what they collect, and signed webhooks |
 | `@kipora/forge` | Kipora Forge (experimental): describe an API as a schema, check it in code and generate it, from the built-in ASP.NET Core template or a boilerplate of your own |
-| `clients/csharp` | `KiporaClient.cs`: single-file .NET 8+ client, with streaming |
+| `Kipora.Client` (NuGet) | `clients/csharp`: the .NET 8+ client, with streaming, approvals, costs, GDPR erasure and webhook checks; no dependencies (`dotnet add package Kipora.Client`) |
 
 ## Conventions
 

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Not every public member has its own XML comment yet. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <RootNamespace>Kipora</RootNamespace>
+
+    <PackageId>Kipora.Client</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Isra Morales Lara</Authors>
+    <Description>Client for the Kipora HTTP API: run AI agents, stream their answers, approve or deny their actions, read costs, erase a person's data (GDPR) and verify Kipora's webhooks. No dependencies.</Description>
+    <PackageTags>kipora;ai;agents;llm;client;webhooks;gdpr</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/Learsi23/Kipora</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Learsi23/Kipora.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="Kipora.Client.Tests" />
+  </ItemGroup>
+
+</Project>
