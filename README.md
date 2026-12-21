@@ -125,7 +125,7 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 | `@kipora/client` | TypeScript client for the HTTP API (Node, browsers, Deno, Bun), with streaming |
 | `@kipora/spec` | Agent specs as data: a JSON description of an agent (facts, knowledge, requests, handoffs, guard rules) compiled into a safe agent; the creator assistant that writes a spec from a business owner's words |
 | `kipora` (Studio) | `npx kipora`: a server with Studio, a panel where anyone can create, try and publish spec agents, an inbox for what they collect, and signed webhooks |
-| `@kipora/forge` | Kipora Forge (experimental): describe an API as a schema, check it in code and generate it from your own templates (needs a boilerplate folder of your own) |
+| `@kipora/forge` | Kipora Forge (experimental): describe an API as a schema, check it in code and generate it, from the built-in ASP.NET Core template or a boilerplate of your own |
 | `clients/csharp` | `KiporaClient.cs`: single-file .NET 8+ client, with streaming |
 
 ## Conventions

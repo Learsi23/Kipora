@@ -231,12 +231,13 @@ export const learApi: Pack = {
           find: 'Description = "Multi-tenant API boilerplate: Identity, JWT with refresh rotation, and a product catalogue."',
           replace: `Description = ${str(p.description ?? `The ${P} API.`)}`,
         },
-        { file: ctx, find: `using ${P}.Api.Modules.Crm.Domain;\n`, replace: "// <forge:usings>\n// </forge:usings>\n" },
+        { file: ctx, find: `using ${P}.Api.Modules.Crm.Domain;\n`, replace: "// <forge:usings>\n// </forge:usings>\n", inTemplate: true },
         {
           file: ctx,
           find: "    // CRM\n    public DbSet<Company> Companies => Set<Company>();\n    public DbSet<Contact> Contacts => Set<Contact>();\n" +
             "    public DbSet<Deal> Deals => Set<Deal>();\n    public DbSet<Activity> Activities => Set<Activity>();\n",
           replace: "    // <forge:dbsets>\n    // </forge:dbsets>\n",
+          inTemplate: true,
         },
         {
           file: ctx,
@@ -275,14 +276,16 @@ export const learApi: Pack = {
             "        // </forge:user-references>",
             "    }",
           ].join("\n"),
+          inTemplate: true,
         },
-        { file: program, find: `using ${P}.Api.Modules.Identity.Endpoints;\n`, replace: `// <forge:usings>\n// </forge:usings>\nusing ${P}.Api.Modules.Identity.Endpoints;\n` },
+        { file: program, find: `using ${P}.Api.Modules.Identity.Endpoints;\n`, replace: `// <forge:usings>\n// </forge:usings>\nusing ${P}.Api.Modules.Identity.Endpoints;\n`, inTemplate: true },
         {
           file: program,
           find: "    .AddCustomReverseProxy(builder.Configuration);\n",
           replace: "    .AddCustomReverseProxy(builder.Configuration);\n\n// <forge:services>\n// </forge:services>\n",
+          inTemplate: true,
         },
-        { file: program, find: "app.MapAuthEndpoints();\n", replace: "app.MapAuthEndpoints();\n\n// <forge:endpoints>\n// </forge:endpoints>\n" },
+        { file: program, find: "app.MapAuthEndpoints();\n", replace: "app.MapAuthEndpoints();\n\n// <forge:endpoints>\n// </forge:endpoints>\n", inTemplate: true },
         // Kundkollen closed self-registration (users are invited), but two of the boilerplate's
         // tests still call /api/auth/register and no longer compile: they are left out.
         {
@@ -290,12 +293,14 @@ export const learApi: Pack = {
           find: "    [Fact]\n    public async Task An_unconfirmed_account_is_revealed_only_to_a_caller_who_knows_the_password()",
           until: "        wrongPassword.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);\n    }\n\n",
           replace: "",
+          inTemplate: true,
         },
         {
           file: authTests,
           find: "    [Fact]\n    public async Task Register_rejects_a_short_password_with_field_level_errors()",
           until: "        problem.ShouldContain(\"Password\");\n    }\n\n",
           replace: "",
+          inTemplate: true,
         },
       ];
     },

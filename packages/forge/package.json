@@ -1,6 +1,6 @@
 {
   "name": "@kipora/forge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Kipora Forge: describe an API as a schema, check it in code and generate it from your own templates",
   "license": "MIT",
   "keywords": [
@@ -35,6 +35,7 @@
   "files": [
     "dist",
     "examples",
+    "templates",
     "!dist/.tsbuildinfo"
   ],
   "dependencies": {

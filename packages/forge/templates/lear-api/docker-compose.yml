@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: starter-db
+    environment:
+      # The OWNER role: runs migrations. The API itself connects as starter_app.
+      POSTGRES_USER: starter_owner
+      POSTGRES_PASSWORD: starter_owner_dev
+      POSTGRES_DB: starter
+    ports:
+      # 127.0.0.1 only: the database is never reachable from the network.
+      - "127.0.0.1:5446:5432"
+    volumes:
+      - starter-data:/var/lib/postgresql
+      # Runs once, on the very first start, and creates the app role.
+      - ./db/01-app-role.sql:/docker-entrypoint-initdb.d/01-app-role.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U starter_owner -d starter"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  starter-data:

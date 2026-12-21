@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { databasePort } from "../src/packs/lear-api/readme.ts";
 import {
-  applyGeneration, copyBase, fillRegion, PACKS, planGeneration, resolveProject,
+  applyGeneration, bundledBase, copyBase, fillRegion, PACKS, planGeneration, resolveProject, runForge,
   type ForgeInput, type ForgeProject, type Pack,
 } from "../src/index.ts";
 
@@ -90,6 +90,32 @@ describe("copyBase", () => {
     write(base, "src/App.cs", "namespace Demo;\nclass App {}\n");
     const p = project({ project: "Shop", roles: [{ name: "Admin" }], entities: [] });
     expect(() => copyBase({ baseDir: base, outDir: join(tempDir(), "x"), pack: tinyPack, project: p })).toThrow();
+  });
+});
+
+describe("the built-in template", () => {
+  it("ships for lear-api, named Starter, with Forge's markers in place and nothing of the old product", () => {
+    const dir = bundledBase(learApi)!;
+    expect(dir).toBeTruthy();
+    expect(JSON.parse(readFileSync(join(dir, "forge-template.json"), "utf8"))).toEqual({ sourceName: "Starter", prepared: true });
+    const ctx = readFileSync(join(dir, "src/Starter.Api/Shared/Persistence/AppDbContext.cs"), "utf8");
+    expect(ctx).toContain("// <forge:dbsets>");
+    expect(ctx).not.toMatch(/Crm|Kundkollen/);
+  });
+
+  it("starts a project with the project's name, its own .gitignore and without the template's license", () => {
+    const out = join(tempDir(), "Clinic");
+    const files = copyBase({ baseDir: bundledBase(learApi)!, outDir: out, pack: learApi, project: project({ ...kundkollen, project: "Clinic" }) });
+    expect(files).toContain(".gitignore");
+    expect(files).toContain("src/Clinic.Api/Clinic.Api.csproj");
+    expect(files.some((f) => /Starter|^LICENSE$|^gitignore$|forge-template\.json/.test(f))).toBe(false);
+    expect(readFileSync(join(out, "src/Clinic.Api/Program.cs"), "utf8")).toContain("// <forge:endpoints>");
+  });
+
+  it("is used when no boilerplate is given", async () => {
+    const r = await runForge({ input: kundkollen, outDir: join(tempDir(), "Crm"), dryRun: true });
+    expect(r.ok).toBe(true);
+    expect(r.message).toContain("built-in lear-api template");
   });
 });
 

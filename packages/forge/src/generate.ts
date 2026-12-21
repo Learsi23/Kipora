@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { dirname, join, relative, sep } from "node:path";
 import type { ForgeProject } from "./resolve.ts";
 import type { Pack } from "./pack.ts";
+import { baseInfo, TEMPLATE_INFO } from "./bundled.ts";
 
 /**
  * Writing a project to disk, safely:
@@ -79,24 +80,28 @@ function rename(text: string, from: string, to: string): string {
 export function copyBase(options: { baseDir: string; outDir: string; pack: Pack; project: ForgeProject }): string[] {
   const { baseDir, outDir, pack, project } = options;
   if (!existsSync(baseDir)) throw new Error(`The boilerplate folder does not exist: ${baseDir}`);
+  const { sourceName, prepared } = baseInfo(baseDir, pack);
   if (existsSync(outDir) && readdirSync(outDir).length > 0) {
     throw new Error(`The folder ${outDir} is not empty. Forge only creates new projects in an empty folder.`);
   }
 
   const files = new Map<string, string | Buffer>();
   for (const rel of walk(baseDir)) {
-    if (pack.base.exclude(rel)) continue;
-    const target = rename(rel, pack.base.sourceName, project.project);
+    // the built-in template's own license and description stay with the template: the project is yours
+    if (pack.base.exclude(rel) || rel === TEMPLATE_INFO || (prepared && rel === "LICENSE")) continue;
+    // npm leaves .gitignore files out of packages, so the built-in template carries it as "gitignore"
+    const target = prepared && rel === "gitignore" ? ".gitignore" : rename(rel, sourceName, project.project);
     const bytes = readFileSync(join(baseDir, rel));
     if (!TEXT_FILES.test(rel)) {
       files.set(target, bytes);
       continue;
     }
-    const text = rename(bytes.toString("utf8"), pack.base.sourceName, project.project);
+    const text = rename(bytes.toString("utf8"), sourceName, project.project);
     files.set(target, pack.base.transform ? pack.base.transform(target, text, project) : text);
   }
 
   for (let edit of pack.base.edits(project)) {
+    if (prepared && edit.inTemplate) continue;
     const current = files.get(edit.file);
     if (current === undefined) throw new Error(`The pack expects ${edit.file} in the boilerplate, and it is not there.`);
     const text = current.toString().replace(/\r\n/g, "\n");

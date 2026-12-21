@@ -61,4 +61,9 @@ export interface BaseEdit {
   /** When set, the edit covers from "find" to the first "until" after it (both included). */
   until?: string;
   replace: string;
+  /**
+   * The edit cuts the boilerplate's own domain out or adds Forge's markers. Forge's built-in template
+   * (templates/<pack>) already has it done, so it is skipped when the project starts from that template.
+   */
+  inTemplate?: boolean;
 }

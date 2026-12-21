@@ -97,7 +97,7 @@ The `kipora` package gives you everything from `@kipora/core`, `@kipora/models` 
 
 ## Kipora Forge (experimental)
 
-`npx kipora forge` turns a description of a business ("a small CRM: companies, contacts and deals") into a data design, checks it, and generates a complete API from it. An agent can then work with that API safely. Generating needs a boilerplate of your own; see [@kipora/forge](https://www.npmjs.com/package/@kipora/forge).
+`npx kipora forge` turns a description of a business ("a small CRM: companies, contacts and deals") into a data design, checks it, and generates a complete API from it. An agent can then work with that API safely. The template it starts from (ASP.NET Core 10 and PostgreSQL) comes with it; see [@kipora/forge](https://www.npmjs.com/package/@kipora/forge).
 
 ## The "SQLite is an experimental feature" warning
 

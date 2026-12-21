@@ -3,7 +3,7 @@
  *   Runs every check and prints what Forge decided.
  *
  * pnpm forge generate <forge.json> --out <folder> [--base <boilerplate folder>] [--dry-run] [--no-migration] [--verify]
- *   Creates the project (from the boilerplate, the first time) or updates it, adds a database
+ *   Creates the project (from your boilerplate, or the built-in template, the first time) or updates it, adds a database
  *   migration when something changed, and with --verify builds it and runs its tests.
  *
  * pnpm forge setup <project folder> [--reset]

@@ -14,6 +14,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join, resolve as resolvePath } from "node:path";
 import { applyGeneration, copyBase, MANIFEST, planGeneration, type Manifest } from "./generate.ts";
 import type { Pack } from "./pack.ts";
+import { bundledBase } from "./bundled.ts";
 import { PACKS } from "./packs/index.ts";
 import { resolveProject, type ForgeIssue, type ForgeProject } from "./resolve.ts";
 
@@ -146,12 +147,15 @@ export async function runForge(o: ForgeRunOptions): Promise<ForgeRunResult> {
 
   const isNew = !existsSync(out) || readdirSync(out).length === 0;
   if (isNew) {
-    if (!o.baseDir) return { ...base, ok: false, stage: "base", message: `${out} is empty: give the boilerplate to create the project.` };
-    if (!existsSync(o.baseDir)) return { ...base, ok: false, stage: "base", message: `The boilerplate ${o.baseDir} does not exist.` };
-    if (o.dryRun) return { ...base, ok: true, stage: "done", message: `Would create ${out} from ${o.baseDir}.` };
+    // Your own boilerplate when given, else the template that comes with Forge.
+    const baseDir = o.baseDir ?? bundledBase(pack);
+    const from = o.baseDir ?? `Forge's built-in ${pack.name} template`;
+    if (!baseDir) return { ...base, ok: false, stage: "base", message: `${out} is empty, and Forge has no built-in template for ${pack.name}: give a boilerplate (--base).` };
+    if (!existsSync(baseDir)) return { ...base, ok: false, stage: "base", message: `The boilerplate ${baseDir} does not exist.` };
+    if (o.dryRun) return { ...base, ok: true, stage: "done", message: `Would create ${out} from ${from}.` };
     try {
-      const copied = copyBase({ baseDir: resolvePath(o.baseDir), outDir: out, pack, project });
-      log(`Created ${out} from ${o.baseDir} (${copied.length} files).`);
+      const copied = copyBase({ baseDir: resolvePath(baseDir), outDir: out, pack, project });
+      log(`Created ${out} from ${from} (${copied.length} files).`);
     } catch (err) {
       return { ...base, ok: false, stage: "base", message: (err as Error).message };
     }

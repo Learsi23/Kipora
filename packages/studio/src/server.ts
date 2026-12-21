@@ -44,8 +44,8 @@ GEMINI_API_KEY=
 # KIPORA_CREATOR_MODELS=gemini/gemini-2.5-flash
 KIPORA_CREATOR_MODELS=
 
-# Kipora Forge (the Projects tab): the ONLY folder where Studio may create projects,
-# and your boilerplates, as template=folder separated by ";". Empty: Projects is off.
+# Kipora Forge (the Projects tab): the ONLY folder where Studio may create projects. Empty: Projects is off.
+# Forge comes with its template; KIPORA_FORGE_BASES only for a boilerplate of your own (template=folder, ";" between).
 # KIPORA_FORGE_ROOT=C:/Work/projects
 # KIPORA_FORGE_BASES=lear-api=C:/Work/templates/my-api
 KIPORA_FORGE_ROOT=

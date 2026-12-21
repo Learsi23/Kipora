@@ -23,7 +23,6 @@ except where a note says otherwise.
 | [Ollama](https://ollama.com) | runs the AI models on your own computer: nothing leaves it | `ollama list` |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | runs the database of the generated API | `docker version` |
 | [.NET SDK 10](https://dotnet.microsoft.com/download) | builds and runs the generated API | `dotnet --version` |
-| A boilerplate for Forge | the template Forge starts every project from (for the `lear-api` pack: a Lear API boilerplate folder) | it is a folder on your disk |
 
 The models (download once, a few GB each):
 
@@ -113,15 +112,15 @@ KIPORA_MODELS=ollama/qwen2.5:14b
 # The model of the assistants (Studio's agent creator and the Forge assistant).
 KIPORA_CREATOR_MODELS=ollama/qwen2.5-coder:32b
 
-# Forge: the ONLY folder where projects may be created, and your boilerplates.
+# Forge: the ONLY folder where projects may be created.
 KIPORA_FORGE_ROOT=C:/Work/my-shop/projects
-KIPORA_FORGE_BASES=lear-api=C:/Templates/LearApi
 ```
 
 - `KIPORA_FORGE_ROOT` is a fence: Studio and Forge will not create or touch anything outside it.
   If it is empty, the **Projects** tab is off.
-- `KIPORA_FORGE_BASES` says where each template lives, as `name=folder`, several separated by `;`.
-  Forge copies the boilerplate the first time, never changes the original.
+- Forge comes with the template it starts every project from, so there is nothing else to install.
+  Only if you have a boilerplate of your own: `KIPORA_FORGE_BASES=lear-api=C:/Templates/MyApi`
+  (`name=folder`, several separated by `;`). Forge copies it the first time and never changes the original.
 - With Gemini (free tier, **only with test data**): put your key in `GEMINI_API_KEY=` and use
   `gemini/gemini-2.5-flash` as the first model.
 
@@ -210,7 +209,7 @@ npx kipora forge generate shop.forge.json --out projects/my-shop-api --verify
 
 Forge:
 
-- copies the boilerplate into `projects/my-shop-api` the first time (with its own names, port and secrets id);
+- copies the template into `projects/my-shop-api` the first time (with its own names, port and secrets id);
 - adds each entity: database table, validation, service, endpoints, and **tests**;
 - writes a database migration with **row-level security** (each tenant only ever sees its own rows);
 - protects every endpoint: nothing is public unless the design says so;
@@ -397,7 +396,7 @@ Also:
 | Studio: `That key is not this Studio's admin key` | Paste the key from `kipora-data/admin-key.txt` of the folder where you started Kipora. `FORGE_API_KEY` is the key of your generated API, not of Studio. |
 | `Port 4400 is already in use` | Kipora is already running in another window, or use `--port 4401`. |
 | The **Projects** tab is missing | `KIPORA_FORGE_ROOT` is empty in `.env`. Fill it and restart Kipora. |
-| `generate` says the base is missing | Add the template's folder to `KIPORA_FORGE_BASES`, or pass `--base <folder>`. |
+| `generate` says the base is missing | `KIPORA_FORGE_BASES` points to a folder that does not exist: fix it, or empty it to use the built-in template. |
 | The API does not start: signing key | Run `npx kipora forge setup .` in the project folder (step 6). |
 | No administrator to log in with | `npx kipora forge setup .` (step 6), then start the API again. It only creates the administrator if none exists yet. |
 | The agent says it has no permission | The key lacks that scope (step 7), or it expired or was revoked. |

@@ -12,3 +12,4 @@ export { checkForge, runForge, runCommand, type ForgeCheck, type ForgeRunOptions
 export { assistantForm, diffForge, formToInput, inputToForm, proposeSchema, forgeAssistant, forgeContext, FORGE_ASSISTANT, FORGE_INSTRUCTIONS, type AssistantForm, type AssistantFormInput, type ForgeDiff, type ForgeProposal, type ForgeSession, type ForgeAssistantOptions } from "./assistant.ts";
 export { examForge, type ExamResult, type EntityExam } from "./exam.ts";
 export { apiAgent, apiOperations, openApiTools, API_AGENT_INSTRUCTIONS, type ApiAgentOptions, type ApiOperation, type OpenApiToolsOptions } from "./openapi.ts";
+export { bundledBase, baseInfo, TEMPLATE_INFO, type BaseInfo } from "./bundled.ts";

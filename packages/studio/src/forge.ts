@@ -13,7 +13,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Kipora } from "@kipora/core";
 import {
-  checkForge, forgeAssistant, forgeContext, kebab, runForge, FORGE_ASSISTANT,
+  bundledBase, checkForge, forgeAssistant, forgeContext, kebab, runForge, FORGE_ASSISTANT, PACKS,
   type ForgeDiff, type ForgeInput, type ForgeIssue, type ForgeProject, type ForgeProposal, type ForgeRunResult, type ForgeSession, type Runner,
 } from "@kipora/forge";
 import type { RouterConfig } from "@kipora/models";
@@ -25,7 +25,10 @@ export interface ForgeStudioOptions {
   model: RouterConfig;
   /** The only folder Studio writes projects into. */
   root: string;
-  /** Template pack name -> its boilerplate folder ("lear-api" -> C:/Source/MyProjects/Kundkollen). */
+  /**
+   * Template pack name -> its boilerplate folder ("lear-api" -> C:/Source/MyProjects/Kundkollen).
+   * A pack that is not here uses the template that comes with Forge, if it has one.
+   */
   bases: Record<string, string>;
   /** Runs dotnet: replaceable in tests. */
   runner?: Runner;
@@ -99,8 +102,10 @@ export class ForgeStudio {
     return resolve(this.o.root);
   }
 
+  /** The packs a project can be created with: your boilerplates, and the ones with a template that comes with Forge. */
   get bases(): string[] {
-    return Object.keys(this.o.bases);
+    const builtIn = Object.values(PACKS).filter((pack) => bundledBase(pack)).map((pack) => pack.name);
+    return [...new Set([...Object.keys(this.o.bases), ...builtIn])];
   }
 
   /** The project's folder: always <root>/<id>. */
@@ -110,7 +115,7 @@ export class ForgeStudio {
 
   check(form: unknown): ProjectCheck {
     const c = checkForge(form);
-    if (c.project && !this.o.bases[c.project.template]) {
+    if (c.project && !this.o.bases[c.project.template] && !(c.pack && bundledBase(c.pack))) {
       c.issues.push({ code: "no_boilerplate", severity: "error", path: "template", message: `This server has no boilerplate for "${c.project.template}". Configured: ${this.bases.join(", ") || "none"} (KIPORA_FORGE_BASES).` });
       c.ok = false;
     }
