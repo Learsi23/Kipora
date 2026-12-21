@@ -1,0 +1,44 @@
+name: Publish Kipora.Client to NuGet
+
+# Run it by hand: Actions → "Publish Kipora.Client to NuGet" → Run workflow.
+# No API key is stored anywhere: nuget.org trusts this workflow (Trusted Publishing)
+# and gives it a key that lasts one hour.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # lets nuget.org check that this is the Kipora repository's own workflow
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Test
+        run: dotnet test clients/csharp/Kipora.Client.slnx
+
+      - name: Pack
+        run: dotnet pack clients/csharp/Kipora.Client/Kipora.Client.csproj -c Release -o .nupkg
+
+      - name: NuGet login (a key that lasts one hour)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: Lear23 # the nuget.org profile name that owns the package
+
+      - name: Push
+        # The symbols package (.snupkg) next to it is pushed too. A version that is already there is skipped.
+        run: dotnet nuget push ".nupkg/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
