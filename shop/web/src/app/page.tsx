@@ -37,7 +37,7 @@ export default async function Home() {
 
       {newest.ok && newest.data.items.length > 0 && (
         <section>
-          <h2 className="mb-4 text-xl font-semibold">Novedades</h2>
+          <h2 className="mb-4 text-xl font-semibold">New arrivals</h2>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {newest.data.items.map((p) => <ProductCard key={p.id} product={p} />)}
           </div>
