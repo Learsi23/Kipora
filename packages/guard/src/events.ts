@@ -132,7 +132,8 @@ export function normalize(e: GuardEventInput, source: string, now = new Date()):
     tags: [...tags],
   };
   const out = [base];
-  if (e.type === "http.request" && base.method === "POST" && e.path && LOGIN_PATH.test(e.path.split("?")[0]!) && [400, 401, 403].includes(e.status ?? 0)) {
+  // A middleware may report a failed login as a plain request, a 401 or a 403: all count.
+  if (["http.request", "token.rejected", "access.denied"].includes(e.type) && base.method === "POST" && e.path && LOGIN_PATH.test(e.path.split("?")[0]!) && [400, 401, 403].includes(e.status ?? 0)) {
     out.push({ ...base, extId: base.extId ? `${base.extId}#login` : null, type: "login.failed", findings: [], tags: [] });
   }
   return out;

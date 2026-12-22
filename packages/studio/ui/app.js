@@ -90,8 +90,11 @@ function loginView(reason) {
       state.info = await api("GET", "/studio/api/info");
       sessionStorage.setItem(KEY_STORE, state.key);
       await loadAgents();
+      if (state.info.guard) {
+        await openLinkedIncident();
+        startAlertWatch();
+      }
       render();
-      if (state.info.guard) startAlertWatch();
     } catch (e) {
       if (e.message !== "unauthorized") render("Could not connect: " + e.message);
     }
@@ -520,6 +523,7 @@ const EVENT_NAMES = {
   "handoff.created": "A handover to the team (complaint, emergency...)",
   "agent.published": "An agent was published",
   "security.incident": "A security alert (Kipora Guard)",
+  "security.digest": "The daily security digest (Kipora Guard)",
   ping: "Test",
 };
 const DELIVERY_NAMES = { ok: "delivered", pending: "pending", failed: "failed" };
@@ -637,6 +641,7 @@ async function render(reason) {
       await loadAgents();
       if (state.info.guard) {
         await loadSecurity().catch(() => {});
+        await openLinkedIncident();
         startAlertWatch();
       }
     } catch {
@@ -1015,6 +1020,7 @@ function incidentCard(i) {
       h("button", { onclick: () => { sec.incident = null; render(); } }, "Close")),
     h("p", {}, i.summary),
     h("p", { class: "hint" }, i.explain),
+    aiNoteBox(i),
     h("p", { class: "hint" }, `Status: ${STATUS_TEXT[i.status]}`, i.decidedBy ? ` · by ${i.decidedBy}, ${when(i.decidedAt)}` : "", i.note ? ` · ${i.note}` : ""),
     h("div", { class: "actions" },
       i.status !== "acknowledged" ? h("button", { class: "primary", onclick: () => decide("acknowledged") }, "I have seen it") : null,
@@ -1160,7 +1166,125 @@ async function securityView() {
     permissionsCard(d.permissions),
     await alertDesignCard(),
     sourcesCard(d.sources),
+    await aiCard(),
+    await reviewCard(),
     rules);
+}
+
+// ---------- Kipora Guard G3: the AI explains (it never acts) ----------
+
+function aiNoteBox(i) {
+  const n = i.aiNote;
+  const busy = h("span", { class: "hint" });
+  const ask = async (btn) => {
+    btn.disabled = true;
+    busy.textContent = " The AI is reading the incident... (a local model can take a minute the first time)";
+    try {
+      i.aiNote = await api("POST", `/studio/api/security/incidents/${i.id}/explain`);
+      sec.incident = i;
+      render();
+    } catch (e) {
+      busy.textContent = ` ${e.message}`;
+      btn.disabled = false;
+    }
+  };
+  const btn = h("button", { onclick: () => ask(btn) }, n ? "Explain again" : "Explain with AI");
+  return h("div", { class: "ai-note" },
+    n ? h("div", {},
+      h("div", { class: "hint" }, `What the AI thinks · ${n.model} · ${when(n.createdAt)} · an AI can be wrong: the events below are the facts`),
+      h("div", { class: "ai-text" }, n.text)) : null,
+    h("div", {}, btn, busy));
+}
+
+async function aiCard() {
+  const d = await api("GET", "/studio/api/security/ai");
+  sec.ai = d;
+  const auto = h("input", { type: "checkbox", checked: d.settings.autoExplain });
+  const lang = h("select", {}, ...Object.entries(d.languages).map(([k, v]) => h("option", { value: k, ...(d.settings.language === k ? { selected: true } : {}) }, v)));
+  const hour = h("select", {}, h("option", { value: "", ...(d.settings.digestHour === null ? { selected: true } : {}) }, "No daily digest"),
+    ...Array.from({ length: 24 }, (_, n) => h("option", { value: String(n), ...(d.settings.digestHour === n ? { selected: true } : {}) }, `Every day at ${String(n).padStart(2, "0")}:00`)));
+  const save = () => secAct("PUT", "/studio/api/security/ai", { autoExplain: auto.checked, language: lang.value, digestHour: hour.value === "" ? null : Number(hour.value) });
+  const digestBtn = h("button", {}, "Make a digest now");
+  digestBtn.onclick = async () => {
+    digestBtn.disabled = true;
+    digestBtn.textContent = "Writing the digest...";
+    await secAct("POST", "/studio/api/security/digest");
+  };
+  const last = d.digests[0];
+  return h("div", { class: "card" },
+    h("h2", {}, "The AI helper"),
+    h("p", { class: "hint" }, "A model on this computer explains incidents in plain words and writes a short daily digest. It only explains: it cannot block, lift, close or change anything, and the rules decide what is an attack."),
+    h("p", {}, "Explains: ", h("code", {}, d.model || "no model"), " · Reviews code: ", h("code", {}, d.reviewModel || "no model (fixed checks only)")),
+    ...d.notes.map((n) => h("div", { class: "notice" }, n)),
+    h("label", {}, auto, " Explain high and critical incidents as soon as they open"),
+    h("div", { class: "row" }, h("div", {}, h("label", {}, "Language of the AI's text"), lang), h("div", {}, h("label", {}, "Daily digest (this computer's time)"), hour)),
+    h("div", { class: "actions" }, h("button", { class: "primary", onclick: save }, "Save"), digestBtn),
+    last ? h("div", {},
+      h("h3", { class: "mt" }, `Last digest · ${when(last.createdAt)}`),
+      h("div", { class: "ai-text" }, last.text),
+      last.aiText ? h("div", {}, h("div", { class: "hint" }, `In short (${last.model}, an AI can be wrong):`), h("div", { class: "ai-text" }, last.aiText)) : null) : null);
+}
+
+async function reviewCard() {
+  const d = sec.ai || await api("GET", "/studio/api/security/ai");
+  const path = h("input", { placeholder: d.reviewRoots[0] ? `${d.reviewRoots[0]}\\MyProject` : "C:\\Projects\\MyProject" });
+  const useAi = h("input", { type: "checkbox", checked: !!d.reviewModel, ...(d.reviewModel ? {} : { disabled: true }) });
+  const start = () => secAct("POST", "/studio/api/security/reviews", { path: path.value, ai: useAi.checked }, (r) => { sec.review = r; pollReview(r.id); });
+  const open = async (id) => { sec.review = await api("GET", `/studio/api/security/reviews/${id}`); render(); };
+  const r = sec.review;
+  return h("div", { class: "card" },
+    h("h2", {}, "Review a project (read-only)"),
+    h("p", { class: "hint" }, "Guard reads a project's files and lists security problems: secrets in files, CORS open to everyone, token checks turned off, SQL built from text, HTML shown without escaping... It only reads: it never changes a file."),
+    h("p", { class: "hint" }, "Studio may review folders inside: ", ...d.reviewRoots.map((x) => h("code", {}, x, " ")), "For any other folder: ", h("code", {}, "npx kipora guard review <folder>")),
+    h("div", { class: "row" }, h("div", { class: "grow" }, h("label", {}, "Project folder"), path)),
+    h("label", {}, useAi, ` Also let the AI read the most important files${d.reviewModel ? ` (${d.reviewModel}, slower)` : " (no code model)"}`),
+    h("div", { class: "actions" }, h("button", { class: "primary", onclick: start }, "Review")),
+    d.reviews.length ? h("table", {},
+      h("tr", {}, h("th", {}, "When"), h("th", {}, "Folder"), h("th", {}, "Found"), h("th", {}, "")),
+      ...d.reviews.map((x) => h("tr", {},
+        h("td", {}, when(x.createdAt)),
+        h("td", {}, h("code", {}, x.root)),
+        h("td", {}, x.status === "running" ? "reading..." : x.status === "failed" ? `failed: ${x.error}` : `${x.high} high, ${x.medium} medium, ${x.low} low · ${x.files} files${x.model ? " · with AI" : ""}`),
+        h("td", {}, x.status === "done" ? h("button", { onclick: () => open(x.id) }, "Open") : null)))) : null,
+    r && r.status === "done" ? reviewDetails(r) : null);
+}
+
+function reviewDetails(r) {
+  return h("div", {},
+    h("div", { class: "head-row" }, h("h3", { class: "mt" }, `${r.root} · ${r.findings.length} finding${r.findings.length === 1 ? "" : "s"}`),
+      h("div", {},
+        h("button", { onclick: () => downloadReview(r) }, "Download report (.md)"),
+        h("button", { onclick: () => { sec.review = null; render(); } }, "Close"))),
+    h("p", { class: "hint" }, "\"rule\" = a fixed check. \"AI\" = the model's opinion: check it. Nothing was changed in the project."),
+    r.findings.length ? h("table", {},
+      h("tr", {}, h("th", {}, "How serious"), h("th", {}, "What"), h("th", {}, "Where"), h("th", {}, "What to do")),
+      ...r.findings.map((f) => h("tr", {},
+        h("td", {}, severityBadge(f.severity), " ", h("span", { class: "badge off" }, f.by === "ai" ? "AI" : "rule")),
+        h("td", {}, h("b", {}, f.title), h("div", { class: "hint" }, f.why)),
+        h("td", {}, h("code", {}, f.line ? `${f.file}:${f.line}` : f.file)),
+        h("td", {}, f.fix)))) :
+      h("div", { class: "empty" }, "Nothing found. Good, but no tool can prove a project is safe."));
+}
+
+async function downloadReview(r) {
+  const res = await fetch(`/studio/api/security/reviews/${r.id}/report.md`, { headers: { Authorization: `Bearer ${state.key}` } });
+  const blob = await res.blob();
+  const a = h("a", { href: URL.createObjectURL(blob), download: `kipora-guard-review-${r.createdAt.slice(0, 10)}.md` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+function pollReview(id) {
+  const t = setInterval(async () => {
+    const r = await api("GET", `/studio/api/security/reviews/${id}`).catch(() => null);
+    if (!r || r.status === "running") return;
+    clearInterval(t);
+    if (state.view === "security") {
+      sec.review = r;
+      render();
+    }
+  }, 3000);
 }
 
 // ---------- Kipora Guard: the alert pop-up ----------
@@ -1361,4 +1485,15 @@ async function alertDesignCard() {
       h("button", { class: "primary", onclick: save }, "Save design")));
   refresh();
   return card;
+}
+
+/** A link like /studio#security/inc_... (the button of the pop-up in another system's admin panel) opens that incident. */
+async function openLinkedIncident() {
+  const m = /^#security\/(inc_[a-f0-9]{16})$/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  state.view = "security";
+  sec.incident = await api("GET", `/studio/api/security/incidents/${m[1]}`).catch(() => null);
+  // You came from that incident's pop-up in another system: Studio does not show it again.
+  if (sec.incident) markSeen([{ id: sec.incident.id, notifiedAt: sec.incident.notifiedAt }]);
 }

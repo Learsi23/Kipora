@@ -15,6 +15,7 @@ import { openaiEmbedder, providersFromEnv, router } from "@kipora/models";
 import { generateApiKey, hashApiKey, startServer, type ApiKey, type Scope } from "@kipora/server";
 import { sqliteStore, sqliteVectorStore } from "@kipora/store-sqlite";
 import { ForgeStudio } from "./forge.ts";
+import type { GuardModel } from "@kipora/guard";
 import { createStudioGuard } from "./guard.ts";
 import { StudioRuntime } from "./runtime.ts";
 import { studioRoutes } from "./routes.ts";
@@ -145,6 +146,8 @@ export interface StartOptions {
   /** Default "127.0.0.1" (only this computer). In a container: "0.0.0.0", behind HTTPS. */
   hostname?: string;
   env?: Record<string, string | undefined>;
+  /** Tests: replace Guard's AI models (null = none). */
+  guardModels?: { model?: GuardModel | null; reviewModel?: GuardModel | null };
 }
 
 /**
@@ -208,7 +211,7 @@ Run "npx kipora key rotate" for a real one, then start with --host ${o.hostname}
   // The notices to your systems (webhooks): it starts now and also sends what was pending from before.
   const sender = new WebhookSender(store);
   // Kipora Guard: on unless KIPORA_GUARD=off. It watches Kipora itself and whatever reports to it.
-  const guard = env.KIPORA_GUARD?.toLowerCase() === "off" ? undefined : createStudioGuard({ dir, env, kipora, store });
+  const guard = env.KIPORA_GUARD?.toLowerCase() === "off" ? undefined : createStudioGuard({ dir, env, kipora, store, providers, reviewRoots: [o.cwd ?? process.cwd()], ...(o.guardModels ? { models: o.guardModels } : {}) });
 
   const server = await startServer({
     kipora,

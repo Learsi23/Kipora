@@ -1,4 +1,6 @@
 <Solution>
   <Project Path="Kipora.Client/Kipora.Client.csproj" />
   <Project Path="Kipora.Client.Tests/Kipora.Client.Tests.csproj" />
+  <Project Path="Kipora.Guard/Kipora.Guard.csproj" />
+  <Project Path="Kipora.Guard.Tests/Kipora.Guard.Tests.csproj" />
 </Solution>

@@ -1,5 +1,7 @@
 using System.Security.Claims;
 
+using Kipora.Guard;
+
 using Starter.Api.Modules.Identity.Contracts;
 using Starter.Api.Modules.Identity.Services;
 using Starter.Api.Shared.Errors;
@@ -28,10 +30,15 @@ public static class AuthEndpoints
                 HttpContext context,
                 CancellationToken cancellationToken) =>
             {
+                // Kipora Guard counts a failed login for this account too, not only for the address.
+                context.SetGuardUser(request.Email);
+
                 var result = await authService.LoginAsync(request, cancellationToken);
 
                 return result.ToHttpResult(tokens =>
                 {
+                    // Guard notices a login that works right after many failures.
+                    context.ReportToGuard("login.succeeded");
                     SetRefreshCookie(context, tokens);
                     return TypedResults.Ok(tokens.Response);
                 });

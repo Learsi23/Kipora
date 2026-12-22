@@ -1,3 +1,5 @@
+using Kipora.Guard;
+
 using Starter.Api.Shared.Middleware;
 using Starter.Api.Shared.MultiTenancy;
 using Starter.Api.Shared.Security;
@@ -17,6 +19,10 @@ public static class ApplicationBuilderExtensions
     {
         // First of all: every later step (rate limiting, logs) must see the real client address.
         app.UseForwardedHeaders();
+
+        // Right after: blocked addresses are refused before anything else runs, and every
+        // failed login, rejected token or scan further down is reported to Kipora Guard.
+        app.UseKiporaGuard();
 
         app.UseExceptionHandler();
         app.UseStatusCodePages();

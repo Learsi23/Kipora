@@ -33,6 +33,7 @@
   },
   "files": [
     "dist",
+    "widget",
     "!dist/.tsbuildinfo"
   ],
   "dependencies": {

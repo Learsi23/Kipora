@@ -6,11 +6,13 @@
  *   npx kipora key server --name <app> [--agent <id>] a key for your app's server (never in a browser)
  *   npx kipora key rotate                             a new admin key in place of the old one
  */
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { generateApiKey } from "@kipora/server";
-import { Guard } from "@kipora/guard";
+import { Guard, makeDigest, runReview, reviewMarkdown, type AiLanguage } from "@kipora/guard";
+import { providersFromEnv } from "@kipora/models";
+import { guardModelFrom } from "./guard.ts";
 import { DEFAULT_DIR, DEFAULT_PORT, DEV_ADMIN_KEY, addKey, initStudio, missingOllamaModels, rotateAdminKey, startStudio, usesDevKey } from "./server.ts";
 
 const { positionals, values } = parseArgs({
@@ -24,6 +26,8 @@ const { positionals, values } = parseArgs({
     name: { type: "string" },
     dev: { type: "boolean" },
     heartbeat: { type: "string" },
+    ai: { type: "boolean" },
+    lang: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -44,7 +48,9 @@ if (values.help || command === "help") {
   npx kipora forge                                    Kipora Forge: check, generate, assist, agent
   npx kipora guard status                             Kipora Guard: open incidents and active blocks
   npx kipora guard source add --name <system> [--heartbeat 15]   A system that sends signed events
-  npx kipora guard unblock <ip|account|key>           Lift every block on it (also if Studio is out of reach)`);
+  npx kipora guard unblock <ip|account|key>           Lift every block on it (also if Studio is out of reach)
+  npx kipora guard review <folder> [--ai] [--lang sv]  Read a project (read-only) and list security problems
+  npx kipora guard digest [--ai]                      The last 24 hours, now`);
   process.exit(0);
 }
 
@@ -188,8 +194,29 @@ The secret is shown only now. No restart needed.
       let n = 0;
       for (const b of guard.store.blocks({ active: true })) if (b.value === value && guard.lift(b.id, "admin:console")) n++;
       console.log(n ? `Lifted ${n} block${n === 1 ? "" : "s"} on ${value}.` : `Nothing is blocked for ${value}.`);
+    } else if (sub === "review" && positionals[2]) {
+      const root = resolve(positionals[2]);
+      const lang = (["en", "sv", "es"].includes(values.lang ?? "") ? values.lang : "en") as AiLanguage;
+      const picked = values.ai ? guardModelFrom(process.env.KIPORA_GUARD_REVIEW_MODEL ?? "ollama/qwen2.5-coder:32b", providersFromEnv(process.env), process.env, 300_000) : { model: null };
+      if (values.ai && !picked.model) console.log(`No AI: ${"note" in picked ? picked.note : "no model"}. Only the fixed checks run.`);
+      console.log(`\nKipora Guard: reviewing ${root} (read-only: no file is changed)${picked.model ? ` with ${picked.model.name}` : ""}\n`);
+      const r = await runReview(guard, root, { ...(picked.model ? { model: picked.model } : {}), language: lang, onProgress: (m) => console.log(`  ${m}`) });
+      if (r.status === "failed") throw new Error(r.error ?? "The review failed");
+      const count = (sev: string) => r.findings.filter((f) => f.severity === sev).length;
+      console.log(`\n${r.files} files read: ${count("high")} high, ${count("medium")} medium, ${count("low")} low.\n`);
+      for (const f of r.findings.slice(0, 30)) console.log(`  [${f.severity.toUpperCase()}] ${f.by === "ai" ? "(AI) " : ""}${f.title} - ${f.file}${f.line ? `:${f.line}` : ""}`);
+      if (r.findings.length > 30) console.log(`  ... and ${r.findings.length - 30} more`);
+      const outDir = join(dir, "guard-reviews");
+      mkdirSync(outDir, { recursive: true });
+      const file = join(outDir, `${basename(root) || "project"}-${r.createdAt.slice(0, 10)}-${r.id.slice(-6)}.md`);
+      writeFileSync(file, reviewMarkdown(r));
+      console.log(`\nThe whole report: ${file}\nAlso in Studio > Security > Review a project.\n`);
+    } else if (sub === "digest") {
+      const picked = values.ai ? guardModelFrom(process.env.KIPORA_GUARD_MODEL ?? "ollama/qwen2.5:14b", providersFromEnv(process.env), process.env, 180_000) : { model: null };
+      const d = await makeDigest(guard, picked.model ? { model: picked.model } : {});
+      console.log(`\n${d.text}${d.aiText ? `\n\nIn short (${d.model}, an AI can be wrong): ${d.aiText}` : ""}\n`);
     } else {
-      console.error("Usage: npx kipora guard status | guard source add --name <system> | guard unblock <value>");
+      console.error("Usage: npx kipora guard status | source add --name <system> | unblock <value> | review <folder> [--ai] | digest [--ai]");
       process.exit(1);
     }
   } catch (err) {

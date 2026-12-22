@@ -11,7 +11,8 @@ import { blankSpec, loadTemplate, TEMPLATES } from "./templates.ts";
 import { pascal } from "@kipora/forge";
 import type { ForgeStudio } from "./forge.ts";
 import type { StudioGuard } from "./guard.ts";
-import type { StudioRuntime } from "./runtime.ts";
+import { AI_LANGUAGES, alertStyle, alertStyleSchema, openAlerts, reviewMarkdown, setAlertStyle } from "@kipora/guard";
+import { explainModelError, type StudioRuntime } from "./runtime.ts";
 import { WEBHOOK_EVENTS } from "./store.ts";
 import { webhookUrlError } from "./webhooks.ts";
 
@@ -296,6 +297,13 @@ export function studioRoutes(runtime: StudioRuntime, info: { models: string[]; c
 // ---------- Kipora Guard: Studio > Security ----------
 
 const INC = /^inc_[a-f0-9]{16}$/;
+const REV = /^rev_[a-f0-9]{8,30}$/;
+const aiSettingsBody = z.object({
+  autoExplain: z.boolean(),
+  language: z.enum(["en", "sv", "es"]),
+  digestHour: z.number().int().min(0).max(23).nullable(),
+}).strict();
+const reviewBody = z.object({ path: z.string().trim().min(1).max(500), ai: z.boolean().default(false) }).strict();
 const BLK = /^blk_[a-f0-9]{16}$/;
 const SRC = /^src_[a-f0-9]{16}$/;
 const minutes = z.number().int().min(1).max(366 * 24 * 60).nullable();
@@ -311,30 +319,6 @@ const permissionsBody = z.object({
   allowlist: z.array(z.string().trim().min(2).max(64)).max(200),
 });
 const sourceBody = z.object({ name: z.string().regex(ID), heartbeatMin: z.number().int().min(1).max(7 * 24 * 60).nullable().default(null) });
-/** How the alert pop-up looks in Studio. Kept in Guard's settings so every admin sees the same design. */
-export const ALERT_ICONS = ["robot", "shield", "siren", "eye", "bell", "symbol", "image"] as const;
-const IMAGE_DATA = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
-const alertStyleBody = z.object({
-  icon: z.enum(ALERT_ICONS),
-  /** A symbol or emoji when icon is "symbol". */
-  symbol: z.string().trim().max(8).default("!"),
-  /** Your own picture when icon is "image" (PNG, JPEG, WebP, GIF or SVG, at most about 300 KB). */
-  image: z.string().max(420_000).regex(IMAGE_DATA, "the picture must be a PNG, JPEG, WebP, GIF or SVG file").nullable().default(null),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-  title: z.string().trim().min(1).max(60),
-  button: z.string().trim().min(1).max(40),
-  later: z.string().trim().min(1).max(40),
-  /** The least serious incident that opens the pop-up. */
-  minSeverity: z.enum(["low", "medium", "high", "critical"]),
-  position: z.enum(["center", "corner"]),
-  sound: z.boolean(),
-  animate: z.boolean(),
-}).refine((s) => s.icon !== "image" || !!s.image, { message: "choose a picture for the icon", path: ["image"] });
-export type AlertStyle = z.infer<typeof alertStyleBody>;
-export const DEFAULT_ALERT_STYLE: AlertStyle = {
-  icon: "robot", symbol: "!", image: null, color: "#a32d2d", title: "Kipora Guard", button: "See what happened", later: "Later",
-  minSeverity: "high", position: "center", sound: false, animate: true,
-};
 const sourcePatch = z.object({ active: z.boolean().optional(), heartbeatMin: z.number().int().min(1).max(7 * 24 * 60).nullable().optional() });
 
 function securityRoutes(app: Parameters<NonNullable<NonNullable<ApiOptions["routes"]>["private"]>>[0], sg: StudioGuard): void {
@@ -368,27 +352,66 @@ function securityRoutes(app: Parameters<NonNullable<NonNullable<ApiOptions["rout
     });
   });
 
-  const alertStyle = (): AlertStyle => ({ ...DEFAULT_ALERT_STYLE, ...(g.store.getSetting<Partial<AlertStyle>>("alertStyle") ?? {}) });
-
   // What the pop-up needs, asked every few seconds by Studio: the design and the open incidents.
-  app.get("/studio/api/security/alerts", (c) => c.json({
-    style: alertStyle(),
-    incidents: g.store.incidents({ status: "open", limit: 20 }).map((i) => ({
-      id: i.id, title: i.title, severity: i.severity, notifiedAt: i.notifiedAt, lastAt: i.lastAt, summary: g.summary(i), explain: g.explain(i.rule),
-    })),
-  }));
+  app.get("/studio/api/security/alerts", (c) => c.json({ style: alertStyle(g), incidents: openAlerts(g) }));
 
-  app.put("/studio/api/security/alert-style", async (c) => {
-    const style = await body(c, alertStyleBody);
-    g.store.setSetting("alertStyle", style.icon === "image" ? style : { ...style, image: null });
-    return c.json(alertStyle());
-  });
+  app.put("/studio/api/security/alert-style", async (c) => c.json(setAlertStyle(g, await body(c, alertStyleSchema))));
 
   app.get("/studio/api/security/incidents/:id", (c) => {
     const id = param(c, INC, "incident");
     const i = g.store.incident(id);
     if (!i) throw new HttpError(404, "No such incident");
-    return c.json({ ...i, summary: g.summary(i), explain: g.explain(i.rule), events: g.store.incidentEvents(id, 100), blocks: g.store.blocksOf(id) });
+    return c.json({ ...i, summary: g.summary(i), explain: g.explain(i.rule), events: g.store.incidentEvents(id, 100), blocks: g.store.blocksOf(id), aiNote: g.store.aiNote(id) ?? null });
+  });
+
+  // ---------- G3: the AI helper. It explains; it never acts. ----------
+
+  app.get("/studio/api/security/ai", (c) => c.json({
+    model: sg.ai.model?.name ?? null,
+    reviewModel: sg.ai.reviewModel?.name ?? null,
+    notes: sg.ai.notes,
+    settings: sg.ai.settings(),
+    languages: AI_LANGUAGES,
+    reviewRoots: sg.ai.reviewRoots,
+    digests: g.store.digests(5),
+    reviews: g.store.reviews(10).map((r) => ({ id: r.id, root: r.root, createdAt: r.createdAt, status: r.status, files: r.files, model: r.model, error: r.error,
+      high: r.findings.filter((f) => f.severity === "high").length, medium: r.findings.filter((f) => f.severity === "medium").length, low: r.findings.filter((f) => f.severity === "low").length })),
+  }));
+
+  app.put("/studio/api/security/ai", async (c) => c.json(sg.ai.setSettings(await body(c, aiSettingsBody))));
+
+  app.post("/studio/api/security/incidents/:id/explain", async (c) => {
+    const id = param(c, INC, "incident");
+    if (!g.store.incident(id)) throw new HttpError(404, "No such incident");
+    try {
+      return c.json(await sg.ai.explain(id));
+    } catch (err) {
+      throw new HttpError(409, `The AI could not explain it: ${err instanceof Error ? explainModelError(err.message) : String(err)}`);
+    }
+  });
+
+  app.post("/studio/api/security/digest", async (c) => c.json(await sg.ai.digestNow()));
+
+  app.post("/studio/api/security/reviews", async (c) => {
+    const b = await body(c, reviewBody);
+    try {
+      return c.json(sg.ai.startReview(b.path, b.ai), 202);
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  app.get("/studio/api/security/reviews/:id", (c) => {
+    const r = g.store.review(param(c, REV, "review"));
+    if (!r) throw new HttpError(404, "No such review");
+    return c.json(r);
+  });
+
+  app.get("/studio/api/security/reviews/:id/report.md", (c) => {
+    const r = g.store.review(param(c, REV, "review"));
+    if (!r) throw new HttpError(404, "No such review");
+    c.header("Content-Disposition", `attachment; filename="kipora-guard-review-${r.createdAt.slice(0, 10)}.md"`);
+    return c.text(reviewMarkdown(r), 200, { "content-type": "text/markdown; charset=utf-8" });
   });
 
   app.post("/studio/api/security/incidents/:id", async (c) => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { guardClient } from "@kipora/guard";
@@ -11,10 +11,10 @@ afterEach(async () => {
   for (const s of running.splice(0)) await new Promise((r) => s.server.close(r));
 });
 
-async function start() {
+async function start(o: { guardModels?: Parameters<typeof startStudio>[0] extends infer T ? T extends { guardModels?: infer G } ? G : never : never } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "kipora-guard-studio-"));
   initStudio({ cwd, dev: true });
-  const s = await startStudio({ cwd, port: 0, env: { KIPORA_MODELS: "ollama/none:1b" } });
+  const s = await startStudio({ cwd, port: 0, env: { KIPORA_MODELS: "ollama/none:1b" }, ...(o.guardModels ? { guardModels: o.guardModels } : {}) });
   running.push(s);
   const url = `http://127.0.0.1:${s.port}`;
   const call = async (method: string, path: string, body?: unknown, key = DEV_ADMIN_KEY) => {
@@ -124,5 +124,62 @@ describe("Kipora Guard in Studio", () => {
     expect(after.body.style.image).toBe(png);
     expect(after.body.incidents[0]).toMatchObject({ title: "Looking for secret files and admin panels", severity: "high" });
     expect(after.body.incidents[0].notifiedAt).toBeTruthy();
+  });
+
+  it("G3: the AI explains serious incidents by itself, writes the digest and reviews a folder read-only", async () => {
+    const prompts: string[] = [];
+    const model = { name: "fake/explainer", local: true, generate: async (o: { prompt: string }) => { prompts.push(o.prompt); return "Someone is looking for secret files. Block the address for a day."; } };
+    const reviewModel = { name: "fake/coder", local: true, generate: async () => '[{"line":1,"severity":"medium","title":"Admin route without a role check","why":"Anyone signed in can call it.","fix":"Require the Admin role."}]' };
+    const { s, url, call } = await start({ guardModels: { model, reviewModel } });
+
+    const ai = await call("GET", "/studio/api/security/ai");
+    expect(ai.body).toMatchObject({ model: "fake/explainer", reviewModel: "fake/coder", settings: { autoExplain: true, language: "en", digestHour: 8 } });
+
+    for (const p of ["/.env", "/.git/config", "/wp-login.php", "/phpmyadmin/", "/.aws/credentials"]) await fetch(url + p);
+    await sleep(1500);
+    const list = await call("GET", "/studio/api/security");
+    const inc = list.body.incidents.find((i: any) => i.rule === "probing");
+    expect(inc).toBeTruthy();
+    const detail = await call("GET", `/studio/api/security/incidents/${inc.id}`);
+    expect(detail.body.aiNote).toMatchObject({ model: "fake/explainer", text: expect.stringContaining("secret files") });
+    expect(prompts[0]).toContain("<untrusted>");
+    // The AI explained; it did not act: nothing was blocked (no permission was given).
+    expect(detail.body.blocks).toEqual([]);
+    expect(detail.body.status).toBe("open");
+
+    expect((await call("PUT", "/studio/api/security/ai", { autoExplain: false, language: "sv", digestHour: null })).body).toMatchObject({ language: "sv", digestHour: null });
+    const again = await call("POST", `/studio/api/security/incidents/${inc.id}/explain`);
+    expect(again.body.model).toBe("fake/explainer");
+
+    const digest = await call("POST", "/studio/api/security/digest");
+    expect(digest.body.text).toContain("Looking for secret files and admin panels");
+    expect(digest.body.aiText).toContain("secret files");
+
+    // Reviews: only inside the allowed folders (here: Kipora's own folder); any other path is refused.
+    const project = join(s.dir, "..", "shop");
+    mkdirSync(project);
+    writeFileSync(join(project, "app.js"), 'app.get("/admin", (req, res) => res.send(req.query.q));\nconst c = cors({ origin: "*" });');
+    const before = readdirSync(project);
+    expect((await call("POST", "/studio/api/security/reviews", { path: join(s.dir, "..", "..") })).status).toBe(400);
+    const started = await call("POST", "/studio/api/security/reviews", { path: project, ai: true });
+    expect(started.status).toBe(202);
+    let review = started.body;
+    for (let i = 0; i < 20 && review.status === "running"; i++) {
+      await sleep(100);
+      review = (await call("GET", `/studio/api/security/reviews/${started.body.id}`)).body;
+    }
+    expect(review.status).toBe("done");
+    expect(review.findings.map((f: any) => `${f.by}:${f.check}`)).toEqual(expect.arrayContaining(["rule:cors-any-origin", "ai:ai", "rule:no-gitignore"]));
+    expect(readdirSync(project)).toEqual(before);
+    const md = await fetch(`${url}/studio/api/security/reviews/${review.id}/report.md`, { headers: { authorization: `Bearer ${DEV_ADMIN_KEY}` } });
+    expect(await md.text()).toContain("Admin route without a role check");
+  });
+
+  it("G3: with no usable model the AI parts say why, and the digest still works", async () => {
+    const { call } = await start({ guardModels: { model: null, reviewModel: null } });
+    const ai = await call("GET", "/studio/api/security/ai");
+    expect(ai.body.model).toBeNull();
+    const d = await call("POST", "/studio/api/security/digest");
+    expect(d.body).toMatchObject({ aiText: null, text: expect.stringContaining("No incidents") });
   });
 });

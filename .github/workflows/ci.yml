@@ -77,8 +77,10 @@ jobs:
             8.0.x
             10.0.x
 
-      - name: Test the .NET client (Kipora.Client)
+      - name: Test the .NET packages (Kipora.Client, Kipora.Guard)
         run: dotnet test clients/csharp/Kipora.Client.slnx
 
-      - name: Pack it, as it would go to NuGet
-        run: dotnet pack clients/csharp/Kipora.Client/Kipora.Client.csproj -c Release -o .nupkg
+      - name: Pack them, as they would go to NuGet
+        run: |
+          dotnet pack clients/csharp/Kipora.Client/Kipora.Client.csproj -c Release -o .nupkg
+          dotnet pack clients/csharp/Kipora.Guard/Kipora.Guard.csproj -c Release -o .nupkg

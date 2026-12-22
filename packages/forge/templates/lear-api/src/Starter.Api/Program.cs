@@ -4,6 +4,8 @@ using Starter.Api.Modules.Identity.Endpoints;
 using Starter.Api.Shared.Extensions;
 using Starter.Api.Shared.RateLimiting;
 
+using Kipora.Guard;
+
 using Scalar.AspNetCore;
 
 using Serilog;
@@ -27,11 +29,18 @@ builder.Services
 // <forge:services>
 // </forge:services>
 
+// Kipora Guard: tells Kipora about attacks and refuses the addresses the admin blocked.
+// Off until KiporaGuard:Url, KiporaGuard:Source and KiporaGuard:Secret are set (user secrets).
+builder.Services.AddKiporaGuard(builder.Configuration);
+
 var app = builder.Build();
 
 app.UseCustomPipeline();
 
 app.MapAuthEndpoints();
+
+// The alert pop-up for the admin panel: /kipora-guard/widget.js and /kipora-guard/alerts (role Admin).
+app.MapKiporaGuard();
 
 // <forge:endpoints>
 // </forge:endpoints>

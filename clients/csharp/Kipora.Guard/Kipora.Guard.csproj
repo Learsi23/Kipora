@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <RootNamespace>Kipora.Guard</RootNamespace>
+
+    <PackageId>Kipora.Guard</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Isra Morales Lara</Authors>
+    <Description>Kipora Guard for ASP.NET Core: refuses addresses the admin blocked, tells Kipora Guard about failed logins, rejected tokens, scans and attack attempts, and shows Guard's alert pop-up in your admin panel. It never changes your app or your data.</Description>
+    <PackageTags>kipora;security;intrusion-detection;brute-force;aspnetcore;middleware</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/Learsi23/Kipora</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Learsi23/Kipora.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <!-- One widget for every language: the same file the Node package serves. -->
+    <EmbeddedResource Include="..\..\..\packages\guard\widget\guard-widget.js" LogicalName="Kipora.Guard.guard-widget.js" Link="guard-widget.js" />
+    <InternalsVisibleTo Include="Kipora.Guard.Tests" />
+  </ItemGroup>
+
+</Project>

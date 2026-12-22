@@ -46,6 +46,55 @@ export interface Incident {
   note: string | null;
 }
 
+export interface AiNote {
+  incidentId: string;
+  model: string;
+  language: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface Digest {
+  id: string;
+  createdAt: string;
+  since: string;
+  /** Fixed text, always there. */
+  text: string;
+  /** The AI's short reading of it, when a model was available. */
+  aiText: string | null;
+  model: string | null;
+}
+
+export type ReviewSeverity = "info" | "low" | "medium" | "high";
+
+export interface ReviewFinding {
+  /** "rule" = a fixed check (certain); "ai" = the model's opinion (check it). */
+  by: "rule" | "ai";
+  check: string;
+  severity: ReviewSeverity;
+  file: string;
+  line: number | null;
+  title: string;
+  why: string;
+  fix: string;
+}
+
+export interface Review {
+  id: string;
+  root: string;
+  createdAt: string;
+  status: "running" | "done" | "failed";
+  files: number;
+  findings: ReviewFinding[];
+  model: string | null;
+  error: string | null;
+}
+
+const reviewRow = (r: Record<string, string | number | null>): Review => ({
+  id: String(r.id), root: String(r.root), createdAt: String(r.created_at), status: r.status as Review["status"], files: Number(r.files),
+  findings: JSON.parse(String(r.findings)) as ReviewFinding[], model: (r.model as string | null) ?? null, error: (r.error as string | null) ?? null,
+});
+
 export interface Block {
   id: string;
   kind: BlockKind;
@@ -121,6 +170,16 @@ export class GuardStore {
       );
       CREATE INDEX IF NOT EXISTS blocks_lookup ON blocks (kind, value);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS ai_notes (
+        incident_id TEXT PRIMARY KEY, model TEXT NOT NULL, language TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS digests (
+        id TEXT PRIMARY KEY, created_at TEXT NOT NULL, since TEXT NOT NULL, text TEXT NOT NULL, ai_text TEXT, model TEXT
+      );
+      CREATE TABLE IF NOT EXISTS reviews (
+        id TEXT PRIMARY KEY, root TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL, files INTEGER NOT NULL,
+        findings TEXT NOT NULL, model TEXT, error TEXT
+      );
     `);
   }
 
@@ -253,6 +312,13 @@ export class GuardStore {
       : this.db.prepare("SELECT * FROM incidents WHERE status = ? ORDER BY last_at DESC LIMIT ?").all(st, o.limit ?? 200)).map(incidentRow);
   }
 
+  /** Open incidents with at least one event from this source, or about it (silence). */
+  openIncidentsOf(source: string, limit = 20): Incident[] {
+    return this.db.prepare(`SELECT * FROM incidents i WHERE i.status = 'open' AND (i.source = ? OR (i.subject_kind = 'source' AND i.subject_value = ?)
+      OR EXISTS (SELECT 1 FROM incident_events ie JOIN events e ON e.seq = ie.event_seq WHERE ie.incident_id = i.id AND e.source = ?))
+      ORDER BY i.last_at DESC LIMIT ?`).all(source, source, source, limit).map(incidentRow);
+  }
+
   incidentEvents(id: string, limit = 100): StoredEvent[] {
     return this.db.prepare(`SELECT e.* FROM incident_events ie JOIN events e ON e.seq = ie.event_seq WHERE ie.incident_id = ?
       ORDER BY e.seq DESC LIMIT ?`).all(id, limit).map(eventRow);
@@ -316,6 +382,46 @@ export class GuardStore {
     this.db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
   }
 
+  // ---------- AI notes, digests and reviews (G3) ----------
+
+  aiNote(incidentId: string): AiNote | undefined {
+    const r = this.db.prepare("SELECT * FROM ai_notes WHERE incident_id = ?").get(incidentId) as Record<string, string> | undefined;
+    return r ? { incidentId: r.incident_id!, model: r.model!, language: r.language!, text: r.text!, createdAt: r.created_at! } : undefined;
+  }
+
+  setAiNote(n: AiNote): void {
+    this.db.prepare(`INSERT INTO ai_notes (incident_id, model, language, text, created_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (incident_id) DO UPDATE SET model = excluded.model, language = excluded.language, text = excluded.text, created_at = excluded.created_at`)
+      .run(n.incidentId, n.model, n.language, n.text, n.createdAt);
+  }
+
+  addDigest(d: Omit<Digest, "id">): Digest {
+    const id = newId("dig");
+    this.db.prepare("INSERT INTO digests (id, created_at, since, text, ai_text, model) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, d.createdAt, d.since, d.text, d.aiText, d.model);
+    return { id, ...d };
+  }
+
+  digests(limit = 10): Digest[] {
+    return (this.db.prepare("SELECT * FROM digests ORDER BY created_at DESC LIMIT ?").all(limit) as Array<Record<string, string | null>>)
+      .map((r) => ({ id: r.id!, createdAt: r.created_at!, since: r.since!, text: r.text!, aiText: r.ai_text ?? null, model: r.model ?? null }));
+  }
+
+  saveReview(r: Review): void {
+    this.db.prepare(`INSERT INTO reviews (id, root, created_at, status, files, findings, model, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET status = excluded.status, files = excluded.files, findings = excluded.findings, model = excluded.model, error = excluded.error`)
+      .run(r.id, r.root, r.createdAt, r.status, r.files, JSON.stringify(r.findings), r.model, r.error);
+  }
+
+  reviews(limit = 20): Review[] {
+    return (this.db.prepare("SELECT * FROM reviews ORDER BY created_at DESC LIMIT ?").all(limit) as Array<Record<string, string | number | null>>).map(reviewRow);
+  }
+
+  review(id: string): Review | undefined {
+    const r = this.db.prepare("SELECT * FROM reviews WHERE id = ?").get(id) as Record<string, string | number | null> | undefined;
+    return r ? reviewRow(r) : undefined;
+  }
+
   // ---------- retention (privacy) ----------
 
   /** Deletes events older than `before` and hides the IP addresses of old incidents and blocks. */
@@ -324,6 +430,9 @@ export class GuardStore {
     try {
       this.db.prepare("DELETE FROM incident_events WHERE event_seq IN (SELECT seq FROM events WHERE received_at < ?)").run(before);
       const n = Number(this.db.prepare("DELETE FROM events WHERE received_at < ?").run(before).changes);
+      // AI notes and digests quote addresses and accounts: they go with the events.
+      this.db.prepare("DELETE FROM ai_notes WHERE created_at < ?").run(before);
+      this.db.prepare("DELETE FROM digests WHERE created_at < ?").run(before);
       this.db.prepare("UPDATE incidents SET subject_value = '(removed after 30 days)' WHERE subject_kind = 'ip' AND last_at < ? AND status != 'open'").run(before);
       this.db.prepare(`UPDATE blocks SET value = '(removed after 30 days)' WHERE kind = 'ip' AND created_at < ?
         AND (lifted_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at < ?))`).run(before, before);

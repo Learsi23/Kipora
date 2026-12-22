@@ -18,4 +18,8 @@ Proyecto_Real_Kipora.pdf
 # .NET client: build output and packed NuGet packages
 clients/csharp/**/bin/
 clients/csharp/**/obj/
+
+# Forge templates: build output from opening them in Visual Studio
+packages/forge/templates/**/bin/
+packages/forge/templates/**/obj/
 .nupkg/

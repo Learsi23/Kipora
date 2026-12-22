@@ -1,6 +1,7 @@
-name: Publish Kipora.Client to NuGet
+name: Publish Kipora.Client and Kipora.Guard to NuGet
 
-# Run it by hand: Actions → "Publish Kipora.Client to NuGet" → Run workflow.
+# Run it by hand: Actions → "Publish Kipora.Client and Kipora.Guard to NuGet" → Run workflow.
+# A version that is already on nuget.org is skipped, so it only publishes what changed.
 # No API key is stored anywhere: nuget.org trusts this workflow (Trusted Publishing)
 # and gives it a key that lasts one hour.
 
@@ -31,7 +32,9 @@ jobs:
         run: dotnet test clients/csharp/Kipora.Client.slnx
 
       - name: Pack
-        run: dotnet pack clients/csharp/Kipora.Client/Kipora.Client.csproj -c Release -o .nupkg
+        run: |
+          dotnet pack clients/csharp/Kipora.Client/Kipora.Client.csproj -c Release -o .nupkg
+          dotnet pack clients/csharp/Kipora.Guard/Kipora.Guard.csproj -c Release -o .nupkg
 
       - name: NuGet login (a key that lasts one hour)
         uses: NuGet/login@v1
