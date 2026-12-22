@@ -46,6 +46,7 @@
   "dependencies": {
     "@kipora/core": "workspace:*",
     "@kipora/forge": "workspace:*",
+    "@kipora/guard": "workspace:*",
     "@kipora/ledger": "workspace:*",
     "@kipora/models": "workspace:*",
     "@kipora/server": "workspace:*",

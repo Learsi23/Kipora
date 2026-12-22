@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { generateApiKey } from "@kipora/server";
+import { Guard } from "@kipora/guard";
 import { DEFAULT_DIR, DEFAULT_PORT, DEV_ADMIN_KEY, addKey, initStudio, missingOllamaModels, rotateAdminKey, startStudio, usesDevKey } from "./server.ts";
 
 const { positionals, values } = parseArgs({
@@ -22,6 +23,7 @@ const { positionals, values } = parseArgs({
     origin: { type: "string" },
     name: { type: "string" },
     dev: { type: "boolean" },
+    heartbeat: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -39,7 +41,10 @@ if (values.help || command === "help") {
   npx kipora key widget --agent <id> --origin <url>   Key for the chat widget on a web page
   npx kipora key server --name <app> [--agent <id>]   Key for your app's server to call the API
   npx kipora key rotate                               A new admin key (the old one stops working)
-  npx kipora forge                                    Kipora Forge: check, generate, assist, agent`);
+  npx kipora forge                                    Kipora Forge: check, generate, assist, agent
+  npx kipora guard status                             Kipora Guard: open incidents and active blocks
+  npx kipora guard source add --name <system> [--heartbeat 15]   A system that sends signed events
+  npx kipora guard unblock <ip|account|key>           Lift every block on it (also if Studio is out of reach)`);
   process.exit(0);
 }
 
@@ -89,7 +94,8 @@ ${err.message}
   Panel:   http://localhost:${s.port}/panel
   Models:  ${s.models.join(" -> ")}
   Published agents: ${s.loaded.length ? s.loaded.join(", ") : "none yet"}
-  Projects (Forge): ${s.forge ? `on, in ${process.env.KIPORA_FORGE_ROOT}` : "off (set KIPORA_FORGE_ROOT in .env)"}${s.devKey ? `
+  Projects (Forge): ${s.forge ? `on, in ${process.env.KIPORA_FORGE_ROOT}` : "off (set KIPORA_FORGE_ROOT in .env)"}
+  Security (Guard): ${s.guard ? `on, watching Kipora${s.guard.logs.length ? ` and the logs ${s.guard.logs.map((l) => l.name).join(", ")}` : ""}; alerts in Studio > Security` : "off (KIPORA_GUARD=off)"}${s.devKey ? `
 
   Admin key: the TEST key (${DEV_ADMIN_KEY}). Fine on this computer; run "npx kipora key rotate" before anyone else can reach it.` : ""}
 \nCtrl+C to stop.`);
@@ -145,6 +151,53 @@ Server key "${values.name}"${values.agent ? ` (only agent "${values.agent}")` : 
 `);
   console.log("Put it in your app's server settings (.env.local, appsettings, secrets), NEVER in browser code.");
   console.log("It is shown only now. Restart Kipora so it reads the new key.\n");
+} else if (command === "guard") {
+  if (!existsSync(join(dir, "keys.json"))) {
+    console.error(`${dir} is not ready: run "npx kipora init" first`);
+    process.exit(1);
+  }
+  // Works with the server running or stopped: it opens Guard's own database.
+  const guard = new Guard({ store: join(dir, "guard.db") });
+  const sub = positionals[1];
+  try {
+    if (sub === "status" || !sub) {
+      const open = guard.store.incidents({ status: "open" });
+      const blocks = guard.store.blocks({ active: true });
+      console.log(`\nKipora Guard: ${open.length} open incident${open.length === 1 ? "" : "s"}, ${blocks.length} active block${blocks.length === 1 ? "" : "s"}\n`);
+      for (const i of open.slice(0, 20)) console.log(`  ${guard.summary(i)}`);
+      for (const b of blocks) console.log(`  blocked ${b.kind} ${b.value} (${b.reason}) ${b.expiresAt ? `until ${b.expiresAt}` : "until lifted"}`);
+      console.log("\nDecide in Studio > Security.\n");
+    } else if (sub === "source" && positionals[2] === "add") {
+      const heartbeat = values.heartbeat ? Number(values.heartbeat) : null;
+      if (!values.name || (heartbeat !== null && !(heartbeat >= 1))) {
+        console.error("Usage: npx kipora guard source add --name my-shop [--heartbeat 15]");
+        process.exit(1);
+      }
+      const s = guard.addSource(values.name, heartbeat);
+      console.log(`
+Source "${s.name}". Put these lines in that system's server settings, never in browser code:
+
+  KIPORA_GUARD_URL=http://localhost:${values.port ?? DEFAULT_PORT}
+  KIPORA_GUARD_SOURCE=${s.id}
+  KIPORA_GUARD_SECRET=${s.secret}
+
+The secret is shown only now. No restart needed.
+`);
+    } else if (sub === "unblock" && positionals[2]) {
+      const value = positionals[2];
+      let n = 0;
+      for (const b of guard.store.blocks({ active: true })) if (b.value === value && guard.lift(b.id, "admin:console")) n++;
+      console.log(n ? `Lifted ${n} block${n === 1 ? "" : "s"} on ${value}.` : `Nothing is blocked for ${value}.`);
+    } else {
+      console.error("Usage: npx kipora guard status | guard source add --name <system> | guard unblock <value>");
+      process.exit(1);
+    }
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  } finally {
+    guard.close();
+  }
 } else {
   console.error(`Unknown command "${positionals.join(" ")}". Try: npx kipora help`);
   process.exit(1);

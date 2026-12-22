@@ -144,6 +144,9 @@ export function buildTimeline(events: KiporaEvent[]): Timeline {
         kind = "status"; title = `Personal data of ${p.erasedRef} erased by ${p.by}`;
         detail = Array.isArray(p.knowledgeBases) ? p.knowledgeBases.map((k: { name: string; removed: number }) => `${k.name}: ${k.removed} memories deleted`).join(" · ") || undefined : undefined;
         break;
+      case "audit.recorded":
+        kind = "status"; title = `Recorded: ${String(p.fact ?? "fact")}`;
+        break;
       case "budget.exceeded":
         kind = "status"; title = "Budget exceeded"; detail = p.message ? String(p.message) : undefined;
         break;

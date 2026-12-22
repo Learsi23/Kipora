@@ -29,6 +29,9 @@
       "path": "packages/client/tsconfig.build.json"
     },
     {
+      "path": "packages/guard/tsconfig.build.json"
+    },
+    {
       "path": "packages/studio/tsconfig.build.json"
     }
   ]

@@ -38,6 +38,15 @@ export interface ApiOptions {
    * like /panel). `private`: after it, so every request already has a valid key: use `need(scope)` to require a scope,
    * and `c.get("apiKey")` to see which key it was.
    */
+  /**
+   * A security guard (Kipora Guard). `blocked` is asked before every request except /health and /guard/* and answers
+   * 403 for an address the admin (or Guard, with the admin's permission) blocked; `observe` hears every answer, so
+   * attacks against this server are noticed too.
+   */
+  guard?: {
+    blocked(req: { ip: string; path: string }): { reason: string; until: string | null } | undefined;
+    observe?(req: { ip: string; method: string; path: string; status: number }): void;
+  };
   routes?: {
     public?: (app: Hono<ApiEnv>) => void;
     private?: (app: Hono<ApiEnv>, helpers: { need: (scope: Scope) => MiddlewareHandler<ApiEnv> }) => void;
@@ -111,6 +120,24 @@ export function createApi(opts: ApiOptions): Hono<Env> {
   const strict = secureHeaders();
   const widgetHeaders = secureHeaders({ crossOriginResourcePolicy: "cross-origin", crossOriginOpenerPolicy: false });
   app.use("*", (c, next) => (c.req.path === "/widget.js" || c.req.path === "/widget/chat" ? widgetHeaders(c, next) : strict(c, next)));
+  if (opts.guard) {
+    const guard = opts.guard;
+    app.use("*", async (c, next) => {
+      if (c.req.path === "/health" || c.req.path.startsWith("/guard/")) return next();
+      const ip = clientIp(c, opts.trustProxy);
+      const b = guard.blocked({ ip, path: c.req.path });
+      if (b) return c.json({ error: "blocked", message: "This address is blocked. If you think it is a mistake, contact the site's owner." }, 403);
+      await next();
+      if (guard.observe) {
+        const url = new URL(c.req.url);
+        try {
+          guard.observe({ ip, method: c.req.method, path: url.pathname + url.search, status: c.res.status });
+        } catch {
+          // Watching must never break an answer.
+        }
+      }
+    });
+  }
   app.use("*", bodyLimit({
     maxSize: opts.maxBodyBytes ?? 1024 * 1024,
     onError: (c) => c.json({ error: "payload_too_large", message: "Request body is too large" }, 413),

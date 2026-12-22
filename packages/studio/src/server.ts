@@ -15,6 +15,7 @@ import { openaiEmbedder, providersFromEnv, router } from "@kipora/models";
 import { generateApiKey, hashApiKey, startServer, type ApiKey, type Scope } from "@kipora/server";
 import { sqliteStore, sqliteVectorStore } from "@kipora/store-sqlite";
 import { ForgeStudio } from "./forge.ts";
+import { createStudioGuard } from "./guard.ts";
 import { StudioRuntime } from "./runtime.ts";
 import { studioRoutes } from "./routes.ts";
 import { StudioStore } from "./store.ts";
@@ -206,6 +207,8 @@ Run "npx kipora key rotate" for a real one, then start with --host ${o.hostname}
     : undefined;
   // The notices to your systems (webhooks): it starts now and also sends what was pending from before.
   const sender = new WebhookSender(store);
+  // Kipora Guard: on unless KIPORA_GUARD=off. It watches Kipora itself and whatever reports to it.
+  const guard = env.KIPORA_GUARD?.toLowerCase() === "off" ? undefined : createStudioGuard({ dir, env, kipora, store });
 
   const server = await startServer({
     kipora,
@@ -214,10 +217,12 @@ Run "npx kipora key rotate" for a real one, then start with --host ${o.hostname}
     hostname: o.hostname ?? "127.0.0.1",
     // Knowledge documents can be long.
     maxBodyBytes: 2_000_000,
-    routes: studioRoutes(runtime, { models: tiers, creatorModels: creatorModel.tiers, embedder: `ollama/${embedModel}` }, forge),
+    routes: studioRoutes(runtime, { models: tiers, creatorModels: creatorModel.tiers, embedder: `ollama/${embedModel}` }, forge, guard),
+    ...(guard ? { guard: guard.serverHook } : {}),
     shutdown: {
       onClose: async () => {
         await sender.stop();
+        await guard?.stop();
         store.close();
         ledger.close();
       },
@@ -226,5 +231,5 @@ Run "npx kipora key rotate" for a real one, then start with --host ${o.hostname}
   sender.start();
   // Every Ollama model Kipora may call: the agents', the assistant's and the one that reads documents.
   const ollamaModels = [...tiers, ...creatorModel.tiers, `ollama/${embedModel}`];
-  return { server, port: server.kipora!.port, kipora, runtime, forge, sender, models: tiers, ollamaModels, loaded, dir, devKey };
+  return { server, port: server.kipora!.port, kipora, runtime, forge, guard, sender, models: tiers, ollamaModels, loaded, dir, devKey };
 }

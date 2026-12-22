@@ -703,6 +703,25 @@ export class Kipora {
     return { ref, keyDeleted: erased, knowledgeBases, auditRunId };
   }
 
+  /**
+   * Records facts that are not part of a run (a security incident, an admin's decision...) as a completed audit run
+   * named `name` (it must start with "_"). Each fact is one "audit.recorded" event: hash-chained, and signed when
+   * there is a signer, so nobody can change or remove one later without it showing. Keep personal data out.
+   */
+  async recordAudit(name: string, facts: Array<Record<string, unknown>>, opts: { tenantId?: string } = {}): Promise<string> {
+    if (!/^_[a-z0-9_-]{1,40}$/.test(name)) throw new Error('recordAudit(): the name must start with "_" (for example "_guard")');
+    if (!facts.length) throw new Error("recordAudit(): nothing to record");
+    const id = await this.createRunRecord(name, { facts: facts.length }, undefined, opts.tenantId ? { tenantId: opts.tenantId } : {});
+    await this.withLock(id, async () => {
+      for (const f of facts) await this.ledger.append(id, "audit.recorded", f);
+      const output = { recorded: facts.length };
+      await this.ledger.append(id, "run.completed", { output });
+      await this.store.updateRun(id, { status: "completed", output });
+      return { status: "completed" };
+    });
+    return id;
+  }
+
   /** The run step by step, with the conversation as the model saw it at each point (time travel). */
   async timeline(runId: string): Promise<Timeline> {
     if (!(await this.store.getRun(runId))) throw new Error(`Run ${runId} does not exist`);

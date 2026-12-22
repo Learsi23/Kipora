@@ -5,7 +5,7 @@
 const KEY_STORE = "kipora.studio.key";
 const state = {
   key: sessionStorage.getItem(KEY_STORE),
-  view: "agents",       // "agents" | "inbox" | "webhooks" | "projects"
+  view: "agents",       // "agents" | "inbox" | "webhooks" | "projects" | "security"
   agents: [],
   current: null,        // id of the agent being edited
   draft: null,          // the spec being edited (an object)
@@ -36,6 +36,8 @@ function h(tag, attrs, ...children) {
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "value") el.value = v;
     else if (k === "checked") el.checked = !!v;
+    // Through the CSSOM: the page's CSP forbids style="..." attributes, not this.
+    else if (k === "style") el.style.cssText = String(v);
     else el.setAttribute(k, v === true ? "" : String(v));
   }
   for (const c of children.flat()) {
@@ -89,6 +91,7 @@ function loginView(reason) {
       sessionStorage.setItem(KEY_STORE, state.key);
       await loadAgents();
       render();
+      if (state.info.guard) startAlertWatch();
     } catch (e) {
       if (e.message !== "unauthorized") render("Could not connect: " + e.message);
     }
@@ -516,6 +519,7 @@ const EVENT_NAMES = {
   "request.created": "A new request (booking, order...)",
   "handoff.created": "A handover to the team (complaint, emergency...)",
   "agent.published": "An agent was published",
+  "security.incident": "A security alert (Kipora Guard)",
   ping: "Test",
 };
 const DELIVERY_NAMES = { ok: "delivered", pending: "pending", failed: "failed" };
@@ -610,16 +614,19 @@ async function webhooksView() {
 async function render(reason) {
   const app = document.getElementById("app");
   if (!state.key) return app.replaceChildren(loginView(reason));
+  // The page first: the Security view refreshes the count of open incidents shown on its tab.
+  const body = state.view === "inbox" ? await inboxView() : state.view === "webhooks" ? await webhooksView()
+    : state.view === "projects" ? await projectsView() : state.view === "security" ? await securityView() : agentsView();
+  if (state.info && state.info.guard && state.view !== "security") await loadSecurity().catch(() => {});
   const tab = (id, text) => h("button", { class: state.view === id ? "on" : "", onclick: () => { state.view = id; render(); } }, text);
   const header = h("header", {},
     h("h1", {}, "Kipora Studio"),
-    h("nav", {}, tab("agents", "Agents"), tab("inbox", "Inbox"), tab("webhooks", "Webhooks"), tab("projects", "Projects")),
+    h("nav", {}, tab("agents", "Agents"), tab("inbox", "Inbox"), tab("webhooks", "Webhooks"), tab("projects", "Projects"),
+      state.info && state.info.guard ? tab("security", sec.open ? `Security (${sec.open})` : "Security") : null),
     h("span", { class: "grow" }),
     h("span", { class: "who" }, state.info ? "Models: " + state.info.models.join(" → ") +
       (state.info.creatorModels && state.info.creatorModels.join() !== state.info.models.join() ? " · Assistant: " + state.info.creatorModels.join(" → ") : "") : ""),
     h("button", { onclick: () => logout() }, "Sign out"));
-  const body = state.view === "inbox" ? await inboxView() : state.view === "webhooks" ? await webhooksView()
-    : state.view === "projects" ? await projectsView() : agentsView();
   app.replaceChildren(header, body);
 }
 
@@ -628,6 +635,10 @@ async function render(reason) {
     try {
       state.info = await api("GET", "/studio/api/info");
       await loadAgents();
+      if (state.info.guard) {
+        await loadSecurity().catch(() => {});
+        startAlertWatch();
+      }
     } catch {
       return;
     }
@@ -949,4 +960,405 @@ async function projectsView() {
   if (pj.creating) return h("main", {}, list, newProjectView(), h("div"));
   if (!pj.current || !pj.data) return h("main", {}, list, h("div", { class: "card empty" }, "Open a project or create a new one."), h("div"));
   return h("main", {}, list, projectEditorView(), generateView());
+}
+
+// ---------- Kipora Guard: Security ----------
+
+const sec = {
+  data: null,         // GET /studio/api/security
+  open: 0,            // open incidents (shown on the tab)
+  incident: null,     // the incident being looked at (GET /incidents/:id)
+  newSource: null,    // { id, name, secret } just created: shown once
+  showRules: false,
+};
+
+const SEVERITY_CLASS = { critical: "bad", high: "bad", medium: "warn", low: "off" };
+const STATUS_TEXT = { open: "open", acknowledged: "seen", "false-alarm": "false alarm" };
+const KIND_TEXT = { ip: "Address", user: "Account", key: "API key", source: "Source" };
+const when = (iso) => (iso ? new Date(iso).toLocaleString() : "");
+const until = (b) => (b.expiresAt ? when(b.expiresAt) : "until you lift it");
+
+async function loadSecurity() {
+  sec.data = await api("GET", "/studio/api/security");
+  sec.open = sec.data.open;
+  return sec.data;
+}
+
+async function secAct(method, path, body, after) {
+  try {
+    const r = await api(method, path, body);
+    if (after) after(r);
+  } catch (e) {
+    alert(e.message);
+  }
+  if (sec.incident) sec.incident = await api("GET", `/studio/api/security/incidents/${sec.incident.id}`).catch(() => null);
+  render();
+}
+
+function severityBadge(s) {
+  return h("span", { class: `badge ${SEVERITY_CLASS[s] || "off"}` }, s.toUpperCase());
+}
+
+function blockButtons(kind, value, incidentId, reason) {
+  const block = (minutes) => secAct("POST", "/studio/api/security/blocks", { kind, value, minutes, reason, ...(incidentId ? { incidentId } : {}) });
+  return h("div", { class: "actions" },
+    h("button", { onclick: () => block(60) }, `Block this ${KIND_TEXT[kind].toLowerCase()} 1 hour`),
+    h("button", { onclick: () => block(24 * 60) }, "24 hours"),
+    h("button", { class: "danger", onclick: () => confirm(`Block ${value} until you lift it?`) && block(null) }, "Until I lift it"));
+}
+
+function incidentCard(i) {
+  const decide = (status) => secAct("POST", `/studio/api/security/incidents/${i.id}`, { status });
+  const canBlock = ["ip", "user", "key"].includes(i.subjectKind) && !/removed/.test(i.subjectValue);
+  return h("div", { class: "card" },
+    h("div", { class: "head-row" }, h("h2", {}, severityBadge(i.severity), " ", i.title),
+      h("button", { onclick: () => { sec.incident = null; render(); } }, "Close")),
+    h("p", {}, i.summary),
+    h("p", { class: "hint" }, i.explain),
+    h("p", { class: "hint" }, `Status: ${STATUS_TEXT[i.status]}`, i.decidedBy ? ` · by ${i.decidedBy}, ${when(i.decidedAt)}` : "", i.note ? ` · ${i.note}` : ""),
+    h("div", { class: "actions" },
+      i.status !== "acknowledged" ? h("button", { class: "primary", onclick: () => decide("acknowledged") }, "I have seen it") : null,
+      i.status !== "false-alarm" ? h("button", { onclick: () => decide("false-alarm") }, "False alarm") : null,
+      i.status !== "open" ? h("button", { class: "link", onclick: () => decide("open") }, "Open again") : null),
+    i.blocks.length ? h("div", {}, h("h3", { class: "mt" }, "Blocks"),
+      ...i.blocks.map((b) => h("div", { class: "hint" }, `${KIND_TEXT[b.kind]} ${b.value} · by ${b.by} · ${b.liftedAt ? `lifted by ${b.liftedBy}` : until(b)}`))) : null,
+    canBlock ? blockButtons(i.subjectKind, i.subjectValue, i.id, i.title) : null,
+    h("h3", { class: "mt" }, "What happened (newest first)"),
+    i.events.length ? h("table", {},
+      h("tr", {}, h("th", {}, "When"), h("th", {}, "What"), h("th", {}, "From"), h("th", {}, "Details")),
+      ...i.events.map((e) => h("tr", {},
+        h("td", {}, when(e.at)),
+        h("td", {}, e.type, e.status ? ` (${e.status})` : ""),
+        h("td", {}, e.ip || "", e.user ? h("div", { class: "hint" }, e.user) : null, e.key ? h("div", { class: "hint" }, `key ${e.key}`) : null),
+        h("td", {},
+          e.path ? h("code", {}, `${e.method || ""} ${e.path}`) : null,
+          e.field ? h("div", { class: "hint" }, `field: ${e.field}`) : null,
+          e.sample ? h("div", {}, h("code", {}, e.sample)) : null,
+          e.detail ? h("div", { class: "hint" }, e.detail) : null,
+          e.findings.length ? h("div", {}, ...e.findings.map((f) => h("span", { class: "badge bad" }, f.kind))) : null)))) :
+      h("div", { class: "empty" }, "The events were deleted after 30 days."));
+}
+
+function permissionsCard(p) {
+  const rows = ["ip", "user", "key"].map((k) => {
+    const on = h("input", { type: "checkbox", checked: p.block[k].enabled });
+    const max = h("input", { type: "number", min: 1, max: 10080, value: p.block[k].maxMinutes, style: "width:90px" });
+    return { k, on, max };
+  });
+  const allow = h("textarea", { rows: 2 }, p.allowlist.join("\n"));
+  const save = () => secAct("PUT", "/studio/api/security/permissions", {
+    block: Object.fromEntries(rows.map((r) => [r.k, { enabled: r.on.checked, maxMinutes: Number(r.max.value) }])),
+    allowlist: allow.value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean),
+  });
+  const what = { ip: "Block an attacking address", user: "Block an account that seems taken over", key: "Block an API key used from a new place" };
+  const anyOn = rows.some((r) => r.on.checked);
+  return h("div", { class: "card" },
+    h("h2", {}, "What Guard may do on its own"),
+    h("p", { class: "hint" }, "Guard always tells you. With your permission it can also block an attack at once, for a limited time; then you decide whether the block stays. It never changes code, data or settings of your systems."),
+    anyOn ? null : h("div", { class: "notice" }, "Automatic blocks are off: Guard only warns you."),
+    h("table", {},
+      h("tr", {}, h("th", {}, "Allowed"), h("th", {}, "What"), h("th", {}, "Longest block (minutes)")),
+      ...rows.map((r) => h("tr", {}, h("td", {}, r.on), h("td", {}, what[r.k]), h("td", {}, r.max)))),
+    h("label", {}, "Never block these addresses on its own"),
+    h("p", { class: "hint" }, "Your office, your servers. One per line; ranges like 10.0.0.0/8 work. 127.0.0.1 and ::1 are this computer."),
+    allow,
+    h("div", { class: "actions" }, h("button", { class: "primary", onclick: save }, "Save permissions")));
+}
+
+function sourcesCard(sources) {
+  const name = h("input", { placeholder: "name, for example: my-shop" });
+  const hb = h("input", { type: "number", min: 1, placeholder: "minutes (empty: no alarm)" });
+  const create = () => secAct("POST", "/studio/api/security/sources", { name: name.value.trim(), heartbeatMin: hb.value ? Number(hb.value) : null },
+    (r) => { sec.newSource = r; });
+  const kindText = { push: "sends events", log: "log file", internal: "Kipora itself" };
+  const secretBox = sec.newSource && h("div", { class: "notice" },
+    h("b", {}, `Copy the secret of "${sec.newSource.name}" now. It will not be shown again:`),
+    h("pre", {}, `KIPORA_GUARD_URL=${location.origin}\nKIPORA_GUARD_SOURCE=${sec.newSource.id}\nKIPORA_GUARD_SECRET=${sec.newSource.secret}`),
+    h("p", { class: "hint" }, "Put these three lines in that system's settings (never in browser code). From Node.js: guardClient({ url, source, secret }).send([...]) from @kipora/guard. Every call is signed with HMAC-SHA256: see the guide."),
+    h("button", { onclick: () => { sec.newSource = null; render(); } }, "I have copied it"));
+  return h("div", { class: "card" },
+    h("h2", {}, "What Guard watches"),
+    h("p", { class: "hint" }, "Kipora itself is always watched. Log files come from KIPORA_GUARD_LOGS in .env (read only). Other systems send signed events."),
+    secretBox,
+    h("table", {},
+      h("tr", {}, h("th", {}, "Name"), h("th", {}, "How"), h("th", {}, "Last 24 h"), h("th", {}, "Last event"), h("th", {}, "Silence alarm"), h("th", {}, "")),
+      ...sources.map((s) => h("tr", {},
+        h("td", {}, s.name, s.active ? null : h("span", { class: "badge off" }, "paused"), s.quiet ? h("span", { class: "badge bad" }, "quiet") : null),
+        h("td", {}, kindText[s.kind] || s.kind, s.log ? h("div", { class: "hint" }, h("code", {}, `${s.log.format}: ${s.log.path}`)) : null),
+        h("td", {}, String(s.events24h)),
+        h("td", {}, when(s.lastEventAt) || "never"),
+        h("td", {}, s.heartbeatMin ? `after ${s.heartbeatMin} min` : "off"),
+        h("td", {}, s.kind === "push" ? h("div", { class: "actions" },
+          h("button", { onclick: () => secAct("POST", `/studio/api/security/sources/${s.id}`, { active: !s.active }) }, s.active ? "Pause" : "Resume"),
+          h("button", { class: "danger", onclick: () => confirm(`Delete "${s.name}"? Its secret stops working.`) && secAct("DELETE", `/studio/api/security/sources/${s.id}`) }, "Delete")) : null)))),
+    h("label", {}, "Add a system that sends events"),
+    h("div", { class: "row" }, name, hb, h("button", { class: "fit primary", onclick: create }, "Add")),
+    h("p", { class: "hint" }, "Silence alarm: if it sends nothing for that many minutes, Guard warns you (a sensor may have been turned off)."));
+}
+
+function blocksCard(blocks) {
+  const kind = h("select", {}, h("option", { value: "ip" }, "Address (IP)"), h("option", { value: "user" }, "Account"), h("option", { value: "key" }, "API key"));
+  const value = h("input", { placeholder: "203.0.113.7, anna@example.com, my-key..." });
+  const dur = h("select", {}, h("option", { value: "60" }, "1 hour"), h("option", { value: "1440" }, "24 hours"), h("option", { value: "10080" }, "7 days"), h("option", { value: "" }, "Until I lift it"));
+  const reason = h("input", { placeholder: "Why (you will see it later)" });
+  const add = () => secAct("POST", "/studio/api/security/blocks", { kind: kind.value, value: value.value.trim(), minutes: dur.value ? Number(dur.value) : null, reason: reason.value.trim() || "blocked by hand" });
+  return h("div", { class: "card" },
+    h("h2", {}, "Active blocks"),
+    h("p", { class: "hint" }, "Kipora refuses blocked addresses itself; your systems ask Guard (POST /guard/check) or keep a copy (GET /guard/blocks)."),
+    blocks.length ? h("table", {},
+      h("tr", {}, h("th", {}, "What"), h("th", {}, "Why"), h("th", {}, "By"), h("th", {}, "Until"), h("th", {}, "")),
+      ...blocks.map((b) => h("tr", {},
+        h("td", {}, `${KIND_TEXT[b.kind]} `, h("code", {}, b.value)),
+        h("td", {}, b.reason),
+        h("td", {}, b.by === "guard" ? "Guard (with your permission)" : b.by),
+        h("td", {}, until(b)),
+        h("td", {}, h("div", { class: "actions" },
+          h("button", { onclick: () => secAct("POST", `/studio/api/security/blocks/${b.id}/lift`) }, "Lift"),
+          h("button", { onclick: () => secAct("POST", `/studio/api/security/blocks/${b.id}`, { minutes: 24 * 60 }) }, "24 h more"),
+          b.expiresAt ? h("button", { onclick: () => secAct("POST", `/studio/api/security/blocks/${b.id}`, { minutes: null }) }, "Keep it") : null))))) :
+      h("div", { class: "empty" }, "Nothing is blocked."),
+    h("label", {}, "Block by hand"),
+    h("div", { class: "row" }, kind, value, dur),
+    h("div", { class: "row mt" }, reason, h("button", { class: "fit", onclick: add }, "Block")));
+}
+
+async function securityView() {
+  const d = await loadSecurity();
+  const openOnes = d.incidents.filter((i) => i.status === "open");
+  const list = d.incidents.length ? h("table", {},
+    h("tr", {}, h("th", {}, "Last seen"), h("th", {}, "How serious"), h("th", {}, "What"), h("th", {}, "Who"), h("th", {}, "Events"), h("th", {}, "Status"), h("th", {}, "")),
+    ...d.incidents.map((i) => h("tr", {},
+      h("td", {}, when(i.lastAt)),
+      h("td", {}, severityBadge(i.severity)),
+      h("td", {}, i.title),
+      h("td", {}, `${KIND_TEXT[i.subjectKind] || ""} `, h("code", {}, i.subjectKind === "source" ? (d.sources.find((s) => s.id === i.subjectValue) || {}).name || i.subjectValue : i.subjectValue)),
+      h("td", {}, String(i.count)),
+      h("td", {}, h("span", { class: `badge ${i.status === "open" ? "bad" : "off"}` }, STATUS_TEXT[i.status])),
+      h("td", {}, h("button", { onclick: async () => { sec.incident = await api("GET", `/studio/api/security/incidents/${i.id}`); render(); } }, "Open"))))) :
+    h("div", { class: "empty" }, "Nothing suspicious so far.");
+
+  const rules = h("div", { class: "card" },
+    h("div", { class: "head-row" }, h("h2", {}, "The rules"),
+      h("button", { onclick: () => { sec.showRules = !sec.showRules; render(); } }, sec.showRules ? "Hide" : "Show")),
+    h("p", { class: "hint" }, "Fixed rules decide what is an attack, not an AI: they answer in milliseconds and nobody can talk them out of it."),
+    sec.showRules ? h("table", {},
+      h("tr", {}, h("th", {}, "Rule"), h("th", {}, "When"), h("th", {}, "How serious"), h("th", {}, "May block")),
+      ...d.rules.map((r) => h("tr", {},
+        h("td", {}, h("b", {}, r.title), h("div", { class: "hint" }, r.explain)),
+        h("td", {}, r.count ? `${r.count} in ${r.windowMin} min` : "—"),
+        h("td", {}, severityBadge(r.severity)),
+        h("td", {}, r.block ? `${KIND_TEXT[r.block.kind]}, ${r.block.minutes} min` : "no")))) : null);
+
+  return h("main", { class: "single" },
+    sec.incident ? incidentCard(sec.incident) : null,
+    h("div", { class: "card" },
+      h("div", { class: "head-row" }, h("h2", {}, "Security (Kipora Guard)"), h("button", { onclick: () => render() }, "Refresh")),
+      h("p", { class: "hint" }, "Guard watches and warns you at once. It only blocks what you allowed, for a limited time, and you decide afterwards."),
+      openOnes.length ? h("div", { class: "errors" }, `${openOnes.length} open incident${openOnes.length === 1 ? "" : "s"}: open each one and decide.`) : null,
+      list),
+    blocksCard(d.blocks),
+    permissionsCard(d.permissions),
+    await alertDesignCard(),
+    sourcesCard(d.sources),
+    rules);
+}
+
+// ---------- Kipora Guard: the alert pop-up ----------
+
+const SEVERITY_ORDER = ["low", "medium", "high", "critical"];
+const SEEN_STORE = "kipora.guard.seen";
+const alerts = { style: null, timer: null, showing: null, preview: false };
+
+/** The built-in pictures, drawn in the chosen colour. */
+function iconSvg(name, color) {
+  const c = color;
+  const shapes = {
+    robot: `<rect x="14" y="20" width="36" height="30" rx="8" fill="${c}"/><circle cx="26" cy="34" r="5" fill="#fff"/><circle cx="38" cy="34" r="5" fill="#fff"/>
+      <circle cx="26" cy="34" r="2" fill="${c}"/><circle cx="38" cy="34" r="2" fill="${c}"/><rect x="25" y="43" width="14" height="3" rx="1.5" fill="#fff"/>
+      <line x1="32" y1="20" x2="32" y2="11" stroke="${c}" stroke-width="3"/><circle cx="32" cy="9" r="4" fill="${c}"/>
+      <rect x="8" y="30" width="6" height="12" rx="3" fill="${c}"/><rect x="50" y="30" width="6" height="12" rx="3" fill="${c}"/>`,
+    shield: `<path d="M32 6 L54 14 V30 C54 44 44 54 32 58 C20 54 10 44 10 30 V14 Z" fill="${c}"/>
+      <path d="M22 32 L29 39 L43 24" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+    siren: `<path d="M18 46 V32 C18 24 24 18 32 18 C40 18 46 24 46 32 V46 Z" fill="${c}"/><rect x="12" y="46" width="40" height="8" rx="3" fill="${c}"/>
+      <path d="M26 32 C26 28 28 26 32 26" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <g stroke="${c}" stroke-width="3" stroke-linecap="round"><line x1="32" y1="4" x2="32" y2="11"/><line x1="10" y1="12" x2="15" y2="17"/>
+      <line x1="54" y1="12" x2="49" y2="17"/><line x1="4" y1="30" x2="10" y2="30"/><line x1="60" y1="30" x2="54" y2="30"/></g>`,
+    eye: `<path d="M4 32 C14 16 50 16 60 32 C50 48 14 48 4 32 Z" fill="${c}"/><circle cx="32" cy="32" r="10" fill="#fff"/><circle cx="32" cy="32" r="5" fill="${c}"/>`,
+    bell: `<path d="M32 8 C22 8 16 16 16 26 V38 L10 46 H54 L48 38 V26 C48 16 42 8 32 8 Z" fill="${c}"/><circle cx="32" cy="52" r="6" fill="${c}"/>
+      <rect x="29" y="4" width="6" height="6" rx="3" fill="${c}"/>`,
+  };
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${shapes[name] || shapes.robot}</svg>`)}`;
+}
+
+function alertIcon(style) {
+  if (style.icon === "symbol") return h("div", { class: "alert-symbol", style: `color:${style.color}` }, style.symbol || "!");
+  const src = style.icon === "image" && style.image ? style.image : iconSvg(style.icon, style.color);
+  return h("img", { class: "alert-icon", src, alt: "" });
+}
+
+function seenMap() {
+  try { return JSON.parse(localStorage.getItem(SEEN_STORE) || "{}"); } catch { return {}; }
+}
+function markSeen(list) {
+  const seen = seenMap();
+  for (const i of list) seen[i.id] = i.notifiedAt;
+  const keep = Object.entries(seen).slice(-300);
+  localStorage.setItem(SEEN_STORE, JSON.stringify(Object.fromEntries(keep)));
+}
+
+/** A short two-tone beep (no sound file: the page loads nothing from outside). */
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [880, 660].forEach((f, n) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.15, ctx.currentTime + n * 0.25);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + n * 0.25 + 0.22);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + n * 0.25);
+      o.stop(ctx.currentTime + n * 0.25 + 0.24);
+    });
+  } catch { /* no sound: the pop-up is enough */ }
+}
+
+function closeAlert() {
+  document.getElementById("guard-alert")?.remove();
+  alerts.showing = null;
+}
+
+/** Shows the pop-up: the most serious new incident first, "and N more" for the rest. */
+function showAlert(style, list, preview) {
+  closeAlert();
+  const sorted = [...list].sort((a, b) => SEVERITY_ORDER.indexOf(b.severity) - SEVERITY_ORDER.indexOf(a.severity));
+  const first = sorted[0];
+  alerts.showing = sorted;
+  const later = () => { if (!preview) markSeen(sorted); closeAlert(); };
+  const open = async () => {
+    if (!preview) markSeen(sorted);
+    closeAlert();
+    if (preview) return;
+    state.view = "security";
+    sec.incident = await api("GET", `/studio/api/security/incidents/${first.id}`).catch(() => null);
+    await render();
+    window.scrollTo(0, 0);
+  };
+  const box = h("div", { class: `alert-box ${style.animate ? "pulse" : ""}`, role: "alertdialog", "aria-modal": "true", "aria-labelledby": "guard-alert-title", style: `border-top:6px solid ${style.color}` },
+    alertIcon(style),
+    h("h2", { id: "guard-alert-title", style: `color:${style.color}` }, style.title),
+    h("div", {}, severityBadge(first.severity), " ", h("b", {}, first.title)),
+    h("p", {}, first.summary),
+    h("p", { class: "hint" }, first.explain),
+    sorted.length > 1 ? h("p", { class: "hint" }, `And ${sorted.length - 1} more open incident${sorted.length === 2 ? "" : "s"}.`) : null,
+    preview ? h("p", { class: "hint" }, "This is a preview with an example.") : null,
+    h("div", { class: "actions" },
+      h("button", { class: "primary", style: `background:${style.color};border-color:${style.color}`, onclick: open }, style.button),
+      h("button", { onclick: later }, style.later)));
+  const overlay = h("div", { id: "guard-alert", class: `alert-overlay ${style.position === "corner" ? "corner" : ""}`,
+    onclick: (e) => { if (e.target === overlay && style.position !== "corner") later(); } }, box);
+  overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") later(); });
+  document.body.append(overlay);
+  box.querySelector("button.primary").focus();
+  if (style.sound) beep();
+}
+
+/** Every 10 seconds: is there an open incident, serious enough, that this browser has not shown yet? */
+async function checkAlerts() {
+  if (!state.key || alerts.showing) return;
+  let data;
+  try { data = await api("GET", "/studio/api/security/alerts"); } catch { return; }
+  alerts.style = data.style;
+  const seen = seenMap();
+  const min = SEVERITY_ORDER.indexOf(data.style.minSeverity);
+  const fresh = data.incidents.filter((i) => SEVERITY_ORDER.indexOf(i.severity) >= min && seen[i.id] !== i.notifiedAt);
+  if (sec.open !== data.incidents.length) {
+    sec.open = data.incidents.length;
+    const t = [...document.querySelectorAll("header nav button")].find((b) => b.textContent.startsWith("Security"));
+    if (t) t.textContent = sec.open ? `Security (${sec.open})` : "Security";
+  }
+  if (fresh.length) showAlert(data.style, fresh, false);
+}
+
+function startAlertWatch() {
+  if (alerts.timer) return;
+  checkAlerts();
+  alerts.timer = setInterval(checkAlerts, 10_000);
+}
+
+// ---------- Kipora Guard: the pop-up designer ----------
+
+const ICON_NAMES = { robot: "Robot", shield: "Shield", siren: "Siren", eye: "Eye", bell: "Bell", symbol: "A symbol or emoji", image: "My own picture" };
+const EXAMPLE = { id: "inc_example", title: "Password guessing from one address", severity: "high", notifiedAt: "",
+  summary: "[High] Password guessing from one address: address 203.0.113.7, 25 events since 2026-12-22 17:04 UTC.",
+  explain: "Many failed logins from the same IP address, usually against several accounts: a program trying passwords." };
+
+async function alertDesignCard() {
+  if (!alerts.style) alerts.style = (await api("GET", "/studio/api/security/alerts")).style;
+  const st = { ...alerts.style };
+  const msg = h("div");
+  const iconSel = h("select", {}, ...Object.entries(ICON_NAMES).map(([v, t]) => h("option", { value: v, ...(st.icon === v ? { selected: true } : {}) }, t)));
+  const symbol = h("input", { value: st.symbol, maxlength: 8, placeholder: "! 🛡️ 🤖 🚨" });
+  const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/svg+xml" });
+  const color = h("input", { type: "color", value: st.color, style: "width:70px;padding:2px" });
+  const title = h("input", { value: st.title, maxlength: 60 });
+  const button = h("input", { value: st.button, maxlength: 40 });
+  const later = h("input", { value: st.later, maxlength: 40 });
+  const minSev = h("select", {}, ...[["critical", "Only critical"], ["high", "High and critical"], ["medium", "Medium and up"], ["low", "Everything"]]
+    .map(([v, t]) => h("option", { value: v, ...(st.minSeverity === v ? { selected: true } : {}) }, t)));
+  const pos = h("select", {}, h("option", { value: "center", ...(st.position === "center" ? { selected: true } : {}) }, "In the middle (covers the page)"),
+    h("option", { value: "corner", ...(st.position === "corner" ? { selected: true } : {}) }, "In a corner"));
+  const sound = h("input", { type: "checkbox", checked: st.sound });
+  const animate = h("input", { type: "checkbox", checked: st.animate });
+  const thumb = h("div", { class: "alert-thumb" });
+
+  const read = () => ({
+    ...st, icon: iconSel.value, symbol: symbol.value.trim() || "!", color: color.value, title: title.value.trim() || "Kipora Guard",
+    button: button.value.trim() || "See what happened", later: later.value.trim() || "Later",
+    minSeverity: minSev.value, position: pos.value, sound: sound.checked, animate: animate.checked,
+  });
+  const refresh = () => {
+    const now = read();
+    thumb.replaceChildren(alertIcon(now));
+    symbol.parentElement.style.display = now.icon === "symbol" ? "" : "none";
+    file.parentElement.style.display = now.icon === "image" ? "" : "none";
+  };
+  for (const el of [iconSel, symbol, color, title, button, later, minSev, pos, sound, animate]) el.addEventListener("input", refresh);
+  file.addEventListener("change", () => {
+    const f = file.files[0];
+    if (!f) return;
+    if (f.size > 300 * 1024) { msg.replaceChildren(h("div", { class: "errors" }, "The picture is too big: at most 300 KB.")); return; }
+    const reader = new FileReader();
+    reader.onload = () => { st.image = reader.result; msg.replaceChildren(); refresh(); };
+    reader.readAsDataURL(f);
+  });
+  const save = async () => {
+    try {
+      alerts.style = await api("PUT", "/studio/api/security/alert-style", read());
+      msg.replaceChildren(h("div", { class: "notice" }, "Saved. Every admin sees the new pop-up."));
+    } catch (e) {
+      msg.replaceChildren(h("div", { class: "errors" }, e.message));
+    }
+  };
+
+  const card = h("div", { class: "card" },
+    h("h2", {}, "The alert pop-up"),
+    h("p", { class: "hint" }, "When a serious incident opens, Studio shows a pop-up on any tab, with a button that takes you to it. Design it here."),
+    h("div", { class: "alert-design" },
+      thumb,
+      h("div", { class: "grow" },
+        h("label", {}, "Picture"), iconSel,
+        h("div", {}, h("label", {}, "Symbol or emoji"), symbol),
+        h("div", {}, h("label", {}, "Your picture (PNG, JPEG, WebP, GIF or SVG, up to 300 KB)"), file),
+        h("label", {}, "Colour"), color)),
+    h("div", { class: "row" }, h("div", {}, h("label", {}, "Title"), title), h("div", {}, h("label", {}, "Main button"), button), h("div", {}, h("label", {}, "Second button"), later)),
+    h("div", { class: "row" }, h("div", {}, h("label", {}, "Show it for"), minSev), h("div", {}, h("label", {}, "Where"), pos)),
+    h("label", {}, sound, " Play a short sound"),
+    h("label", {}, animate, " Pulse to catch the eye"),
+    msg,
+    h("div", { class: "actions" },
+      h("button", { onclick: () => showAlert(read(), [EXAMPLE], true) }, "Try it"),
+      h("button", { class: "primary", onclick: save }, "Save design")));
+  refresh();
+  return card;
 }

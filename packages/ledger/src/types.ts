@@ -38,7 +38,8 @@ export type EventType =
   | "child.finished"
   | "budget.exceeded"
   | "run.signed"
-  | "subject.erased";
+  | "subject.erased"
+  | "audit.recorded";
 
 export interface KiporaEvent {
   id: string;

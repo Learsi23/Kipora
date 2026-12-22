@@ -1,0 +1,41 @@
+{
+  "name": "@kipora/guard",
+  "version": "0.1.0",
+  "description": "Kipora Guard: watches any system's security signals and logs, opens incidents with fixed rules, blocks only with the admin's permission and tells the admin at once",
+  "license": "MIT",
+  "keywords": [
+    "security",
+    "intrusion-detection",
+    "brute-force",
+    "audit",
+    "kipora"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Learsi23/Kipora.git",
+    "directory": "packages/guard"
+  },
+  "homepage": "https://github.com/Learsi23/Kipora#readme",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo"
+  ],
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

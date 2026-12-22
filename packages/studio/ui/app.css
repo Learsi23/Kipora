@@ -82,3 +82,19 @@ code { font-family: Consolas, monospace; font-size: 12px; word-break: break-all;
 textarea.mono { font-family: Consolas, monospace; font-size: 12px; }
 .block table { margin-top: 6px; font-size: 12px; }
 .block th, .block td { padding: 4px 6px; }
+
+/* Kipora Guard: the alert pop-up */
+.alert-overlay { position: fixed; inset: 0; background: rgba(20, 20, 30, .45); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+.alert-overlay.corner { background: none; pointer-events: none; align-items: flex-end; justify-content: flex-end; }
+.alert-overlay.corner .alert-box { pointer-events: auto; max-width: 380px; }
+.alert-box { background: #fff; border-radius: 14px; padding: 20px 22px; max-width: 520px; width: 100%; box-shadow: 0 18px 50px rgba(0,0,0,.25); text-align: center; }
+.alert-box h2 { margin: 6px 0 10px; font-size: 18px; }
+.alert-box .actions { justify-content: center; }
+.alert-icon { width: 72px; height: 72px; object-fit: contain; }
+.alert-symbol { font-size: 54px; line-height: 72px; height: 72px; font-weight: 700; }
+.alert-box.pulse .alert-icon, .alert-box.pulse .alert-symbol { animation: guard-pulse 1.2s ease-in-out infinite; }
+@keyframes guard-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .alert-box.pulse .alert-icon, .alert-box.pulse .alert-symbol { animation: none; } }
+.alert-design { display: flex; gap: 16px; align-items: flex-start; }
+.alert-design .grow { flex: 1; }
+.alert-thumb { width: 96px; height: 96px; border: 1px solid var(--line); border-radius: 12px; display: flex; align-items: center; justify-content: center; background: #fcfbf8; }

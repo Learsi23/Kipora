@@ -292,6 +292,12 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/guard:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/ledger: {}
 
   packages/models:
@@ -376,6 +382,9 @@ importers:
       '@kipora/forge':
         specifier: workspace:*
         version: link:../forge
+      '@kipora/guard':
+        specifier: workspace:*
+        version: link:../guard
       '@kipora/ledger':
         specifier: workspace:*
         version: link:../ledger

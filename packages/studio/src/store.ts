@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID } from "node:crypto";
 
 /** What a webhook can be told about. "ping" is only the test button. */
-export const WEBHOOK_EVENTS = ["request.created", "handoff.created", "agent.published"] as const;
+export const WEBHOOK_EVENTS = ["request.created", "handoff.created", "agent.published", "security.incident"] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number] | "ping";
 
 export interface Webhook {

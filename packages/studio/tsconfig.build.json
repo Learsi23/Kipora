@@ -35,6 +35,9 @@
     },
     {
       "path": "../forge/tsconfig.build.json"
+    },
+    {
+      "path": "../guard/tsconfig.build.json"
     }
   ]
 }
