@@ -110,6 +110,8 @@ public class GuardTests
                         return Results.Unauthorized();
                     });
                     e.MapGet("/products", () => "ok");
+                    // Echoes the body: the app must get it untouched after Guard looked at it.
+                    e.MapPost("/api/contact", async (HttpContext c) => { var t = await new StreamReader(c.Request.Body).ReadToEndAsync(); return Results.Text(t); });
                 });
             })).StartAsync();
         var guard = host.Services.GetRequiredService<KiporaGuardService>();
@@ -195,5 +197,47 @@ public class GuardTests
         await http.SendAsync(Get("/.env"));
         await guard.FlushAsync();
         Assert.Empty(kipora.Events);
+    }
+
+    static HttpRequestMessage Post(string url, string body, string contentType, string ip = "198.51.100.30")
+    {
+        var r = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body, System.Text.Encoding.UTF8, contentType) };
+        r.Headers.Add("X-Test-Ip", ip);
+        return r;
+    }
+
+    [Fact]
+    public async Task Attacks_in_form_and_json_fields_are_reported_never_passwords_and_the_app_gets_the_body_untouched()
+    {
+        var (host, http, kipora, guard) = await Start();
+        using var _h = host;
+        var json = """{"name":"Anna","message":"<script>alert(1)</script>","password":"<script>x</script>","items":[{"note":"' OR 1=1 --"}]}""";
+        var echo = await http.SendAsync(Post("/api/contact", json, "application/json"));
+        Assert.Equal(json, await echo.Content.ReadAsStringAsync());
+        await http.SendAsync(Post("/api/contact", "name=Anna&kg_website=http%3A%2F%2Fspam.test", "application/x-www-form-urlencoded"));
+        await http.SendAsync(Post("/api/contact", "name=O'Brien&note=Hello", "application/x-www-form-urlencoded"));
+        await guard.FlushAsync();
+
+        var inputs = kipora.Events.Where(e => e.GetProperty("type").GetString() == "input.suspicious").ToList();
+        Assert.Equal(["message", "items[0].note"], inputs.Select(e => e.GetProperty("field").GetString()));
+        Assert.Equal("198.51.100.30", inputs[0].GetProperty("ip").GetString());
+        Assert.DoesNotContain(kipora.Events, e => e.TryGetProperty("field", out var f) && f.GetString() == "password");
+        Assert.Single(kipora.Events, e => e.GetProperty("type").GetString() == "form.bot");
+    }
+
+    [Fact]
+    public async Task The_browser_sensor_is_served_and_its_reports_count_with_the_server_s_address_only_when_clean()
+    {
+        var (host, http, kipora, guard) = await Start();
+        using var _h = host;
+        Assert.Contains("browser sensor", await (await http.SendAsync(Get("/kipora-guard/sensor.js"))).Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NoContent, (await http.SendAsync(Post("/kipora-guard/sensor", """{"kind":"too-fast","form":"signup<b>","ms":212.4}""", "application/json", "198.51.100.40"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(Post("/kipora-guard/sensor", """{"kind":"delete-everything"}""", "application/json"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(Post("/kipora-guard/sensor", new string('x', 3000), "application/json"))).StatusCode);
+        await guard.FlushAsync();
+        var bot = Assert.Single(kipora.Events, e => e.GetProperty("type").GetString() == "form.bot");
+        Assert.Equal("198.51.100.40", bot.GetProperty("ip").GetString());
+        Assert.Contains("212 ms", bot.GetProperty("detail").GetString());
+        Assert.Contains("(form signupb)", bot.GetProperty("detail").GetString());
     }
 }

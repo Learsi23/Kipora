@@ -12,7 +12,7 @@ import type { Kipora } from "@kipora/core";
 import type { ApiOptions } from "@kipora/server";
 import {
   AI_LANGUAGES, Guard, GuardGate, LogWatcher, explainIncident, inspectPath, makeDigest, parseLogList, runReview,
-  type AiLanguage, type Alert, type Digest, type GuardEventInput, type GuardModel, type Review,
+  type AiCheck, type AiLanguage, type Alert, type Digest, type GuardEventInput, type GuardModel, type Review,
 } from "@kipora/guard";
 import type { ModelProvider } from "@kipora/models";
 import type { StudioStore } from "./store.ts";
@@ -52,7 +52,7 @@ export interface GuardAi {
   reviewRoots: string[];
   settings(): AiSettings;
   setSettings(s: AiSettings): AiSettings;
-  explain(incidentId: string): Promise<{ text: string; model: string; createdAt: string }>;
+  explain(incidentId: string): Promise<{ text: string; model: string; createdAt: string; checks: AiCheck | null }>;
   digestNow(): Promise<Digest>;
   startReview(path: string, useAi: boolean): Review;
 }
@@ -74,10 +74,10 @@ export function guardModelFrom(ref: string | undefined, providers: ModelProvider
     model: {
       name: ref,
       local: provider.local,
-      async generate({ system, prompt, maxTokens, signal }) {
+      async generate({ system, prompt, maxTokens, temperature, signal }) {
         const timeout = AbortSignal.timeout(timeoutMs);
         const r = await provider.generate({
-          model: name, system, maxTokens, messages: [{ role: "user", content: prompt }],
+          model: name, system, maxTokens, messages: [{ role: "user", content: prompt }], ...(temperature !== undefined ? { temperature } : {}),
           signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
         return r.text;
@@ -238,7 +238,7 @@ export function createStudioGuard(o: {
     async explain(id) {
       if (!aiModel) throw new Error(notes[0] ?? "No model for explanations");
       const n = await explainIncident(guard, aiModel, id, aiSettings().language);
-      return { text: n.text, model: n.model, createdAt: n.createdAt };
+      return { text: n.text, model: n.model, createdAt: n.createdAt, checks: n.checks };
     },
     digestNow,
     startReview(path, useAi) {

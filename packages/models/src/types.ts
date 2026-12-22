@@ -39,6 +39,11 @@ export interface ModelRequest {
   messages: Message[];
   tools?: ToolSpec[];
   maxTokens?: number;
+  /**
+   * 0 = the most predictable answer (good for facts and checks), higher = more varied. Used by OpenAI-compatible
+   * servers (Ollama, LM Studio, OpenAI, Gemini...); ignored where the model does not accept it.
+   */
+  temperature?: number;
   signal?: AbortSignal;
   /**
    * Streaming: called with each piece of the answer's text as the model writes it. Providers that can stream use it;

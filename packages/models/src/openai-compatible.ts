@@ -79,6 +79,7 @@ export function openaiCompatible(opts: OpenAICompatibleOptions): ModelProvider {
 
       const body: Record<string, unknown> = { model: req.model, messages };
       if (req.maxTokens) body.max_tokens = req.maxTokens;
+      if (req.temperature !== undefined) body.temperature = req.temperature;
       if (req.tools?.length) {
         body.tools = req.tools.map((t) => ({
           type: "function",

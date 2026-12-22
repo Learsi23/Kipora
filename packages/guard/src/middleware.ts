@@ -7,14 +7,18 @@
  * What it does, and only this:
  *  - refuses requests from a blocked address (403), from a copy of Guard's block list refreshed every 30 seconds;
  *  - tells Guard about requests that matter (errors, 401, 403, 404, 429, attack-looking addresses), in batches;
- *  - serves the alert pop-up for your admin panel: /kipora-guard/widget.js and /kipora-guard/alerts (admins only).
- * It never reads request bodies or passwords, and it never changes your app. If Guard cannot be reached, your app
+ *  - looks at the form and JSON fields your body parser already read (put it after express.json() /
+ *    express.urlencoded() to use this) and sends Guard only fields that look like an attack, never password-like ones;
+ *  - serves the alert pop-up for your admin panel: /kipora-guard/widget.js and /kipora-guard/alerts (admins only);
+ *  - serves the browser sensor for your public pages: /kipora-guard/sensor.js, which reports to /kipora-guard/sensor.
+ * It never reads passwords, never changes a request, and never changes your app. If Guard cannot be reached, your app
  * keeps working (it never blocks everyone because Guard is down).
  */
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import { inspectPath } from "./detect.ts";
+import { fieldEvents, parseSensorReport, rateLimiter, sensorEvent } from "./forms.ts";
 import type { GuardEventInput } from "./events.ts";
 import { guardClient } from "./ingest.ts";
 
@@ -38,6 +42,10 @@ export interface KiporaGuardOptions {
   trustProxy?: boolean;
   /** How often the block list is refreshed. Default 30 seconds. */
   blockRefreshSec?: number;
+  /** Look at the fields of parsed request bodies (req.body). Default true. */
+  inspectBodies?: boolean;
+  /** Serve the browser sensor and accept its reports. Default true. */
+  sensor?: boolean;
   fetch?: typeof fetch;
   /** Problems talking to Guard (it is down, a wrong secret). Default: one console warning per minute. */
   onError?: (err: unknown) => void;
@@ -53,13 +61,15 @@ export interface KiporaGuard {
   close: () => Promise<void>;
 }
 
-const WIDGET = (() => {
+const asset = (name: string) => {
   try {
-    return readFileSync(new URL("../widget/guard-widget.js", import.meta.url), "utf8");
+    return readFileSync(new URL(`../widget/${name}`, import.meta.url), "utf8");
   } catch {
-    return "/* Kipora Guard widget not found in the package */";
+    return `/* Kipora Guard: ${name} not found in the package */`;
   }
-})();
+};
+const WIDGET = asset("guard-widget.js");
+const SENSOR = asset("guard-sensor.js");
 
 const MAX_QUEUE = 5000;
 
@@ -143,16 +153,39 @@ export function kiporaGuard(o: KiporaGuardOptions): KiporaGuard {
     res.end(JSON.stringify(body));
   };
 
+  const sensorLimit = rateLimiter(20);
+  const script = (res: ServerResponse, body: string) => {
+    res.statusCode = 200;
+    res.setHeader("content-type", "text/javascript; charset=utf-8");
+    res.setHeader("cache-control", "public, max-age=3600");
+    res.end(body);
+  };
+
   const middleware: KiporaGuard["middleware"] = (req, res, next) => {
     const url = req.originalUrl ?? req.url ?? "/";
     const path = url.split("?")[0] ?? "/";
     const ip = ipOf(req);
 
-    if (path === `${mount}/widget.js` && req.method === "GET") {
-      res.statusCode = 200;
-      res.setHeader("content-type", "text/javascript; charset=utf-8");
-      res.setHeader("cache-control", "public, max-age=3600");
-      res.end(WIDGET);
+    if (path === `${mount}/widget.js` && req.method === "GET") return script(res, WIDGET);
+    if (o.sensor !== false && path === `${mount}/sensor.js` && req.method === "GET") return script(res, SENSOR);
+    if (o.sensor !== false && path === `${mount}/sensor` && req.method === "POST") {
+      if (!sensorLimit(ip ?? "?")) return json(res, 429, { error: "too_many" });
+      const parsed = (req as { body?: unknown }).body;
+      const done = (raw: string) => {
+        const r = parseSensorReport(raw);
+        if (!r) return json(res, 400, { error: "bad_report" });
+        report(sensorEvent(r, ip));
+        res.statusCode = 204;
+        res.end();
+      };
+      if (parsed && typeof parsed === "object") return done(JSON.stringify(parsed));
+      let raw = "";
+      req.setEncoding("utf8");
+      req.on("data", (c: string) => {
+        raw += c;
+        if (raw.length > 2048) req.destroy();
+      });
+      req.on("end", () => done(raw));
       return;
     }
     if (path === `${mount}/alerts` && req.method === "GET") {
@@ -173,6 +206,11 @@ export function kiporaGuard(o: KiporaGuardOptions): KiporaGuard {
 
     res.on("finish", () => {
       const status = res.statusCode;
+      const body = (req as { body?: unknown }).body;
+      if (o.inspectBodies !== false && body && typeof body === "object" && req.method !== "GET") {
+        const events = fieldEvents(body, { ...(ip ? { ip } : {}), method: req.method ?? "POST", path: url.split("?")[0]!.slice(0, 500), status });
+        if (events.length) report(events);
+      }
       const attack = inspectPath(url).length > 0;
       if (!attack && status < 400) return;
       const base = { ...(ip ? { ip } : {}), method: req.method ?? "GET", path: url.slice(0, 500), status };

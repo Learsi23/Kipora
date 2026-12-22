@@ -60,6 +60,29 @@ public static class KiporaGuardExtensions
             return Results.Text(Widget.Value, "text/javascript; charset=utf-8");
         }).AllowAnonymous();
 
+        if (o.Sensor)
+        {
+            // The browser sensor for public pages: a hidden field for bots, and forms sent too fast.
+            group.MapGet("/sensor.js", (HttpContext context) =>
+            {
+                context.Response.Headers.CacheControl = "public, max-age=3600";
+                return Results.Text(SensorScript.Value, "text/javascript; charset=utf-8");
+            }).AllowAnonymous();
+
+            group.MapPost("/sensor", async (HttpContext context, IKiporaGuard guard) =>
+            {
+                var ip = KiporaGuardMiddleware.IpOf(context);
+                if (!SensorLimit.Allow(ip ?? "?")) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+                if (context.Request.ContentLength is null or > 2048) return Results.BadRequest();
+                string raw;
+                using (var reader = new StreamReader(context.Request.Body)) raw = await reader.ReadToEndAsync(context.RequestAborted);
+                var report = SensorReport.Parse(raw);
+                if (report is null) return Results.BadRequest();
+                if (guard.Enabled) guard.Report(report.ToEvent(ip));
+                return Results.NoContent();
+            }).AllowAnonymous().DisableAntiforgery();
+        }
+
         var alerts = group.MapGet("/alerts", async (GuardClient client, HttpContext context, CancellationToken ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -103,11 +126,15 @@ public static class KiporaGuardExtensions
 
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
 
-    private static readonly Lazy<string> Widget = new(() =>
+    private static readonly Lazy<string> Widget = new(() => Resource("Kipora.Guard.guard-widget.js"));
+    private static readonly Lazy<string> SensorScript = new(() => Resource("Kipora.Guard.guard-sensor.js"));
+    private static readonly RateLimit SensorLimit = new(20);
+
+    private static string Resource(string name)
     {
-        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Kipora.Guard.guard-widget.js");
-        if (stream is null) return "/* Kipora Guard widget missing */";
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+        if (stream is null) return $"/* Kipora Guard: {name} missing */";
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
-    });
+    }
 }

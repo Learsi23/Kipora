@@ -298,6 +298,13 @@ export function studioRoutes(runtime: StudioRuntime, info: { models: string[]; c
 
 const INC = /^inc_[a-f0-9]{16}$/;
 const REV = /^rev_[a-f0-9]{8,30}$/;
+const ruleTuningBody = z.object({
+  enabled: z.boolean(),
+  count: z.number().int().min(1).max(10_000),
+  windowMin: z.number().int().min(1).max(1440),
+  severity: z.enum(["low", "medium", "high", "critical"]),
+}).strict();
+const quietBody = z.object({ days: z.number().int().min(1).max(90), note: z.string().trim().max(300).optional() }).strict();
 const aiSettingsBody = z.object({
   autoExplain: z.boolean(),
   language: z.enum(["en", "sv", "es"]),
@@ -349,7 +356,50 @@ function securityRoutes(app: Parameters<NonNullable<NonNullable<ApiOptions["rout
       incidents: incidents.map((i) => ({ ...i, summary: g.summary(i) })),
       blocks: g.store.blocks({ active: true }),
       open: incidents.filter((i) => i.status === "open").length,
+      quiets: g.quiets(),
+      advice: g.tuningAdvice(),
     });
+  });
+
+  // ---------- G4: tuning the fixed rules, and false alarms ----------
+
+  app.put("/studio/api/security/rules/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!/^[a-z0-9-]{2,60}$/.test(id)) throw new HttpError(400, "Invalid rule id");
+    const t = await body(c, ruleTuningBody);
+    try {
+      g.tuneRule(id, t, who(c));
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : String(err));
+    }
+    return c.json(g.rulesInfo().find((r) => r.id === id));
+  });
+
+  app.delete("/studio/api/security/rules/:id", (c) => {
+    const id = c.req.param("id");
+    try {
+      g.tuneRule(id, null, who(c));
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : String(err));
+    }
+    return c.json(g.rulesInfo().find((r) => r.id === id));
+  });
+
+  app.post("/studio/api/security/incidents/:id/quiet", async (c) => {
+    const id = param(c, INC, "incident");
+    const b = await body(c, quietBody);
+    try {
+      return c.json(g.quiet(id, b.days, who(c), b.note));
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  app.delete("/studio/api/security/quiets/:id", (c) => {
+    const id = c.req.param("id");
+    if (!/^qt_[a-z0-9]{4,30}$/.test(id)) throw new HttpError(400, "Invalid id");
+    if (!g.unquiet(id, who(c))) throw new HttpError(404, "Not on the quiet list");
+    return c.json({ ok: true });
   });
 
   // What the pop-up needs, asked every few seconds by Studio: the design and the open incidents.
@@ -374,7 +424,7 @@ function securityRoutes(app: Parameters<NonNullable<NonNullable<ApiOptions["rout
     languages: AI_LANGUAGES,
     reviewRoots: sg.ai.reviewRoots,
     digests: g.store.digests(5),
-    reviews: g.store.reviews(10).map((r) => ({ id: r.id, root: r.root, createdAt: r.createdAt, status: r.status, files: r.files, model: r.model, error: r.error,
+    reviews: g.store.reviews(10).map((r) => ({ id: r.id, root: r.root, createdAt: r.createdAt, status: r.status, files: r.files, model: r.model, error: r.error, aiDropped: r.aiDropped,
       high: r.findings.filter((f) => f.severity === "high").length, medium: r.findings.filter((f) => f.severity === "medium").length, low: r.findings.filter((f) => f.severity === "low").length })),
   }));
 

@@ -57,6 +57,24 @@ npx kipora guard digest [--ai]
 
 In code: `explainIncident`, `makeDigest`, `reviewFolder` / `runReview` and `reviewMarkdown`, with any `GuardModel` (`{ name, local, generate }`).
 
+Keeping small local models honest: the model only gets facts Guard computed, strict behaviour rules (`HONESTY_RULES`) and temperature 0. `factCheck` then rejects any address, account, path, file name, number or CVE that is not in the facts, and claims of a break-in, a block or a higher severity that the facts do not support (English, Swedish, Spanish). The model is asked once more with its mistakes listed; what is still wrong is removed and reported next to the text. Code-review findings must quote the exact code (Guard checks it is in the file), use one of twelve security categories, and pass a second, sceptical reading.
+
+## Forms
+
+The middlewares look at the form and JSON fields your server received and send Guard only fields that look like an attack, never password-like ones; the request is not changed. In Node, put the middleware after `express.json()` / `express.urlencoded()`.
+
+For bots, add the browser sensor to public pages:
+
+```html
+<script src="/kipora-guard/sensor.js" defer></script>
+```
+
+It adds a hidden field (`kg_website`) people never fill in, notices forms sent in under 1.5 seconds, and reports to your server (`POST /kipora-guard/sensor`), which adds the visitor's address. It never reads what people type. `data-honeypot="off"` if your server refuses unknown fields.
+
+## Tuning and false alarms
+
+In Studio the admin can change a rule's count, window and severity (or turn it off), keep a false alarm quiet for some days (still recorded, no alert, no block), and gets suggestions computed from their own false alarms. In code: `guard.tuneRule`, `guard.quiet`, `guard.tuningAdvice`.
+
 ## Any other language
 
 Sign each call with the source's secret:

@@ -31,5 +31,16 @@ public sealed class KiporaGuardOptions
 
     public int BlockRefreshSeconds { get; set; } = 30;
 
+    /// <summary>
+    /// Look at form and JSON fields (bodies up to MaxBodyBytes) and send Guard only those that look like an attack.
+    /// Password-like fields are never read. Default true.
+    /// </summary>
+    public bool InspectBodies { get; set; } = true;
+
+    public int MaxBodyBytes { get; set; } = 64 * 1024;
+
+    /// <summary>Serve the browser sensor ({mount}/sensor.js) and accept its reports ({mount}/sensor). Default true.</summary>
+    public bool Sensor { get; set; } = true;
+
     public bool Enabled => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(Source) && !string.IsNullOrWhiteSpace(Secret);
 }

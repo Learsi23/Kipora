@@ -46,12 +46,25 @@ export interface Incident {
   note: string | null;
 }
 
+/** What Guard's own fact check found in a model's text (G4). */
+export interface AiCheck {
+  /** True when every name, address, path and number the model wrote is in the facts it was given. */
+  ok: boolean;
+  /** The model was asked once more, with its mistakes listed. */
+  retried: boolean;
+  /** Sentences Guard took out because they still said things the facts do not support. */
+  removed: number;
+  /** What was wrong, in plain words (empty when ok). */
+  issues: string[];
+}
+
 export interface AiNote {
   incidentId: string;
   model: string;
   language: string;
   text: string;
   createdAt: string;
+  checks: AiCheck | null;
 }
 
 export interface Digest {
@@ -63,6 +76,7 @@ export interface Digest {
   /** The AI's short reading of it, when a model was available. */
   aiText: string | null;
   model: string | null;
+  aiChecks: AiCheck | null;
 }
 
 export type ReviewSeverity = "info" | "low" | "medium" | "high";
@@ -77,6 +91,10 @@ export interface ReviewFinding {
   title: string;
   why: string;
   fix: string;
+  /** AI findings: the exact code the model pointed at (Guard checked it is really in the file). */
+  evidence?: string;
+  /** AI findings: what a second, sceptical reading said. */
+  verified?: "real" | "unsure";
 }
 
 export interface Review {
@@ -88,11 +106,14 @@ export interface Review {
   findings: ReviewFinding[];
   model: string | null;
   error: string | null;
+  /** AI suggestions Guard threw away: quoted code not in the file, not a security problem, or a second reading said "not real". */
+  aiDropped: number;
 }
 
 const reviewRow = (r: Record<string, string | number | null>): Review => ({
   id: String(r.id), root: String(r.root), createdAt: String(r.created_at), status: r.status as Review["status"], files: Number(r.files),
   findings: JSON.parse(String(r.findings)) as ReviewFinding[], model: (r.model as string | null) ?? null, error: (r.error as string | null) ?? null,
+  aiDropped: Number(r.ai_dropped ?? 0),
 });
 
 export interface Block {
@@ -181,6 +202,12 @@ export class GuardStore {
         findings TEXT NOT NULL, model TEXT, error TEXT
       );
     `);
+    // G4 columns, also for databases made before them.
+    for (const [table, column] of [["ai_notes", "checks TEXT"], ["digests", "ai_checks TEXT"], ["reviews", "ai_dropped INTEGER NOT NULL DEFAULT 0"]] as const) {
+      const name = column.split(" ")[0]!;
+      const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      if (!cols.some((c) => c.name === name)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
+    }
   }
 
   // ---------- sources ----------
@@ -386,31 +413,32 @@ export class GuardStore {
 
   aiNote(incidentId: string): AiNote | undefined {
     const r = this.db.prepare("SELECT * FROM ai_notes WHERE incident_id = ?").get(incidentId) as Record<string, string> | undefined;
-    return r ? { incidentId: r.incident_id!, model: r.model!, language: r.language!, text: r.text!, createdAt: r.created_at! } : undefined;
+    return r ? { incidentId: r.incident_id!, model: r.model!, language: r.language!, text: r.text!, createdAt: r.created_at!, checks: r.checks ? JSON.parse(r.checks) as AiCheck : null } : undefined;
   }
 
   setAiNote(n: AiNote): void {
-    this.db.prepare(`INSERT INTO ai_notes (incident_id, model, language, text, created_at) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (incident_id) DO UPDATE SET model = excluded.model, language = excluded.language, text = excluded.text, created_at = excluded.created_at`)
-      .run(n.incidentId, n.model, n.language, n.text, n.createdAt);
+    this.db.prepare(`INSERT INTO ai_notes (incident_id, model, language, text, created_at, checks) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (incident_id) DO UPDATE SET model = excluded.model, language = excluded.language, text = excluded.text, created_at = excluded.created_at, checks = excluded.checks`)
+      .run(n.incidentId, n.model, n.language, n.text, n.createdAt, n.checks ? JSON.stringify(n.checks) : null);
   }
 
   addDigest(d: Omit<Digest, "id">): Digest {
     const id = newId("dig");
-    this.db.prepare("INSERT INTO digests (id, created_at, since, text, ai_text, model) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(id, d.createdAt, d.since, d.text, d.aiText, d.model);
+    this.db.prepare("INSERT INTO digests (id, created_at, since, text, ai_text, model, ai_checks) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, d.createdAt, d.since, d.text, d.aiText, d.model, d.aiChecks ? JSON.stringify(d.aiChecks) : null);
     return { id, ...d };
   }
 
   digests(limit = 10): Digest[] {
     return (this.db.prepare("SELECT * FROM digests ORDER BY created_at DESC LIMIT ?").all(limit) as Array<Record<string, string | null>>)
-      .map((r) => ({ id: r.id!, createdAt: r.created_at!, since: r.since!, text: r.text!, aiText: r.ai_text ?? null, model: r.model ?? null }));
+      .map((r) => ({ id: r.id!, createdAt: r.created_at!, since: r.since!, text: r.text!, aiText: r.ai_text ?? null, model: r.model ?? null,
+        aiChecks: r.ai_checks ? JSON.parse(r.ai_checks) as AiCheck : null }));
   }
 
   saveReview(r: Review): void {
-    this.db.prepare(`INSERT INTO reviews (id, root, created_at, status, files, findings, model, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET status = excluded.status, files = excluded.files, findings = excluded.findings, model = excluded.model, error = excluded.error`)
-      .run(r.id, r.root, r.createdAt, r.status, r.files, JSON.stringify(r.findings), r.model, r.error);
+    this.db.prepare(`INSERT INTO reviews (id, root, created_at, status, files, findings, model, error, ai_dropped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET status = excluded.status, files = excluded.files, findings = excluded.findings, model = excluded.model, error = excluded.error, ai_dropped = excluded.ai_dropped`)
+      .run(r.id, r.root, r.createdAt, r.status, r.files, JSON.stringify(r.findings), r.model, r.error, r.aiDropped);
   }
 
   reviews(limit = 20): Review[] {
@@ -420,6 +448,13 @@ export class GuardStore {
   review(id: string): Review | undefined {
     const r = this.db.prepare("SELECT * FROM reviews WHERE id = ?").get(id) as Record<string, string | number | null> | undefined;
     return r ? reviewRow(r) : undefined;
+  }
+
+  /** Per rule since a date: how many incidents, and how many of them the admin called a false alarm. */
+  ruleStats(since: string): Record<string, { incidents: number; falseAlarms: number }> {
+    const rows = this.db.prepare(`SELECT rule, COUNT(*) AS n, SUM(CASE WHEN status = 'false-alarm' AND decided_by NOT LIKE 'guard%' THEN 1 ELSE 0 END) AS fa
+      FROM incidents WHERE first_at >= ? GROUP BY rule`).all(since) as Array<{ rule: string; n: number; fa: number }>;
+    return Object.fromEntries(rows.map((r) => [r.rule, { incidents: Number(r.n), falseAlarms: Number(r.fa ?? 0) }]));
   }
 
   // ---------- retention (privacy) ----------

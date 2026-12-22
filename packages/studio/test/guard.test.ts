@@ -129,7 +129,8 @@ describe("Kipora Guard in Studio", () => {
   it("G3: the AI explains serious incidents by itself, writes the digest and reviews a folder read-only", async () => {
     const prompts: string[] = [];
     const model = { name: "fake/explainer", local: true, generate: async (o: { prompt: string }) => { prompts.push(o.prompt); return "Someone is looking for secret files. Block the address for a day."; } };
-    const reviewModel = { name: "fake/coder", local: true, generate: async () => '[{"line":1,"severity":"medium","title":"Admin route without a role check","why":"Anyone signed in can call it.","fix":"Require the Admin role."}]' };
+    const reviewModel = { name: "fake/coder", local: true, generate: async (o: { system: string }) => o.system.includes("strict second") ? '{"verdict":"real","reason":"no role check"}'
+      : '[{"line":1,"category":"authorization","severity":"medium","evidence":"app.get(\\"/admin\\", (req, res)","attacker":"Any visitor opens /admin.","title":"Admin route without a role check","why":"Anyone signed in can call it.","fix":"Require the Admin role."}]' };
     const { s, url, call } = await start({ guardModels: { model, reviewModel } });
 
     const ai = await call("GET", "/studio/api/security/ai");
@@ -169,7 +170,7 @@ describe("Kipora Guard in Studio", () => {
       review = (await call("GET", `/studio/api/security/reviews/${started.body.id}`)).body;
     }
     expect(review.status).toBe("done");
-    expect(review.findings.map((f: any) => `${f.by}:${f.check}`)).toEqual(expect.arrayContaining(["rule:cors-any-origin", "ai:ai", "rule:no-gitignore"]));
+    expect(review.findings.map((f: any) => `${f.by}:${f.check}`)).toEqual(expect.arrayContaining(["rule:cors-any-origin", "ai:ai:authorization", "rule:no-gitignore"]));
     expect(readdirSync(project)).toEqual(before);
     const md = await fetch(`${url}/studio/api/security/reviews/${review.id}/report.md`, { headers: { authorization: `Bearer ${DEV_ADMIN_KEY}` } });
     expect(await md.text()).toContain("Admin route without a role check");
@@ -181,5 +182,32 @@ describe("Kipora Guard in Studio", () => {
     expect(ai.body.model).toBeNull();
     const d = await call("POST", "/studio/api/security/digest");
     expect(d.body).toMatchObject({ aiText: null, text: expect.stringContaining("No incidents") });
+  });
+
+  it("G4: the admin tunes rules, keeps a false alarm quiet, and sees Guard's fact check of the AI", async () => {
+    const lie = "What happened: Hackers from 198.51.100.4 got in.";
+    let n = 0;
+    const model = { name: "fake/liar", local: true, generate: async () => (n++ % 2 === 0 ? lie : "What happened: Someone looked for secret files from this computer.") };
+    const { url, call } = await start({ guardModels: { model, reviewModel: null } });
+
+    const tuned = await call("PUT", "/studio/api/security/rules/scanning", { enabled: true, count: 120, windowMin: 5, severity: "low" });
+    expect(tuned.body).toMatchObject({ id: "scanning", count: 120, severity: "low", tuned: true, shipped: { count: 60 } });
+    expect((await call("PUT", "/studio/api/security/rules/scanning", { enabled: true, count: 0, windowMin: 5, severity: "low" })).status).toBe(400);
+    expect((await call("PUT", "/studio/api/security/rules/nope", { enabled: true, count: 5, windowMin: 5, severity: "low" })).status).toBe(400);
+    expect((await call("DELETE", "/studio/api/security/rules/scanning")).body).toMatchObject({ count: 60, tuned: false });
+
+    for (const p of ["/.env", "/.git/config", "/wp-login.php", "/phpmyadmin/", "/.aws/credentials"]) await fetch(url + p);
+    await sleep(1500);
+    const inc = (await call("GET", "/studio/api/security")).body.incidents.find((i: any) => i.rule === "probing");
+    const detail = (await call("GET", `/studio/api/security/incidents/${inc.id}`)).body;
+    expect(detail.aiNote).toMatchObject({ text: "What happened: Someone looked for secret files from this computer.", checks: { ok: true, retried: true } });
+
+    const q = await call("POST", `/studio/api/security/incidents/${inc.id}/quiet`, { days: 7, note: "my own test" });
+    expect(q.body).toMatchObject({ rule: "probing", subjectKind: "ip", by: "admin:admin" });
+    const sec = (await call("GET", "/studio/api/security")).body;
+    expect(sec.quiets).toHaveLength(1);
+    expect(sec.incidents.find((i: any) => i.id === inc.id).status).toBe("false-alarm");
+    expect((await call("DELETE", `/studio/api/security/quiets/${q.body.id}`)).body).toEqual({ ok: true });
+    expect((await call("GET", "/studio/api/security")).body.quiets).toEqual([]);
   });
 });

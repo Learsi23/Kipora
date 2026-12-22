@@ -1025,6 +1025,10 @@ function incidentCard(i) {
     h("div", { class: "actions" },
       i.status !== "acknowledged" ? h("button", { class: "primary", onclick: () => decide("acknowledged") }, "I have seen it") : null,
       i.status !== "false-alarm" ? h("button", { onclick: () => decide("false-alarm") }, "False alarm") : null,
+      i.status !== "false-alarm" && i.subjectKind !== "source" ? h("button", {
+        title: "Marks it as a false alarm. For 7 days the same rule about the same address, account or key is still recorded, but gives no alert and blocks nothing.",
+        onclick: () => secAct("POST", `/studio/api/security/incidents/${i.id}/quiet`, { days: 7 }),
+      }, "False alarm, stay quiet 7 days") : null,
       i.status !== "open" ? h("button", { class: "link", onclick: () => decide("open") }, "Open again") : null),
     i.blocks.length ? h("div", {}, h("h3", { class: "mt" }, "Blocks"),
       ...i.blocks.map((b) => h("div", { class: "hint" }, `${KIND_TEXT[b.kind]} ${b.value} · by ${b.by} · ${b.liftedAt ? `lifted by ${b.liftedBy}` : until(b)}`))) : null,
@@ -1147,13 +1151,48 @@ async function securityView() {
     h("div", { class: "head-row" }, h("h2", {}, "The rules"),
       h("button", { onclick: () => { sec.showRules = !sec.showRules; render(); } }, sec.showRules ? "Hide" : "Show")),
     h("p", { class: "hint" }, "Fixed rules decide what is an attack, not an AI: they answer in milliseconds and nobody can talk them out of it."),
-    sec.showRules ? h("table", {},
-      h("tr", {}, h("th", {}, "Rule"), h("th", {}, "When"), h("th", {}, "How serious"), h("th", {}, "May block")),
-      ...d.rules.map((r) => h("tr", {},
-        h("td", {}, h("b", {}, r.title), h("div", { class: "hint" }, r.explain)),
-        h("td", {}, r.count ? `${r.count} in ${r.windowMin} min` : "—"),
-        h("td", {}, severityBadge(r.severity)),
-        h("td", {}, r.block ? `${KIND_TEXT[r.block.kind]}, ${r.block.minutes} min` : "no")))) : null);
+    ...d.advice.map((a) => h("div", { class: "notice" }, h("b", {}, a.title), `: ${a.text} `,
+      h("button", { onclick: () => {
+        const r = d.rules.find((x) => x.id === a.rule);
+        secAct("PUT", `/studio/api/security/rules/${a.rule}`, { enabled: r.enabled, count: a.suggest.count, windowMin: r.windowMin, severity: r.severity });
+      } }, `Use ${a.suggest.count}`))),
+    d.rules.some((r) => !r.enabled) ? h("div", { class: "errors" }, `Turned off: ${d.rules.filter((r) => !r.enabled).map((r) => r.title).join(", ")}. Guard does not watch for these.`) : null,
+    sec.showRules ? h("div", {},
+      h("p", { class: "hint" }, "You can change how many events open an incident, in how many minutes, and how serious it is. The rule itself stays the same. Every change is in the audit log."),
+      h("table", {},
+        h("tr", {}, h("th", {}, "Rule"), h("th", {}, "Events"), h("th", {}, "Within (min)"), h("th", {}, "How serious"), h("th", {}, "On"), h("th", {}, "May block"), h("th", {}, "")),
+        ...d.rules.map((r) => {
+          if (!r.count) {
+            return h("tr", {}, h("td", {}, h("b", {}, r.title), h("div", { class: "hint" }, r.explain)), h("td", {}, "—"), h("td", {}, "—"), h("td", {}, severityBadge(r.severity)), h("td", {}, "always"), h("td", {}, "no"), h("td", {}));
+          }
+          const count = h("input", { type: "number", min: 1, max: 10000, value: r.count, style: "width:80px" });
+          const win = h("input", { type: "number", min: 1, max: 1440, value: r.windowMin, style: "width:80px" });
+          const sevSel = h("select", { style: "min-width:105px" }, ...["low", "medium", "high", "critical"].map((v) => h("option", { value: v, ...(v === r.severity ? { selected: true } : {}) }, v)));
+          const on = h("input", { type: "checkbox", checked: r.enabled });
+          return h("tr", {},
+            h("td", {}, h("b", {}, r.title), h("div", { class: "hint" }, r.explain),
+              r.tuned && r.shipped ? h("div", { class: "hint" }, `Changed by you. As shipped: ${r.shipped.count} in ${r.shipped.windowMin} min, ${r.shipped.severity}.`) : null),
+            h("td", {}, count), h("td", {}, win), h("td", {}, sevSel), h("td", {}, on),
+            h("td", {}, r.block ? `${KIND_TEXT[r.block.kind]}, ${r.block.minutes} min` : "no"),
+            h("td", {},
+              h("button", { onclick: () => {
+                if (!on.checked && !confirm(`Turn off "${r.title}"? Guard will not watch for it until you turn it on again.`)) return;
+                secAct("PUT", `/studio/api/security/rules/${r.id}`, { enabled: on.checked, count: Number(count.value), windowMin: Number(win.value), severity: sevSel.value });
+              } }, "Save"),
+              r.tuned ? h("button", { class: "link", onclick: () => secAct("DELETE", `/studio/api/security/rules/${r.id}`) }, "As shipped") : null));
+        }))) : null);
+
+  const quiet = d.quiets.length ? h("div", { class: "card" },
+    h("h2", {}, "Quiet list (false alarms)"),
+    h("p", { class: "hint" }, "Guard still records these and shows them in the list, but gives no alert and blocks nothing until the date."),
+    h("table", {},
+      h("tr", {}, h("th", {}, "Rule"), h("th", {}, "About"), h("th", {}, "Until"), h("th", {}, "Asked by"), h("th", {}, "")),
+      ...d.quiets.map((q) => h("tr", {},
+        h("td", {}, (d.rules.find((r) => r.id === q.rule) || {}).title || q.rule),
+        h("td", {}, `${KIND_TEXT[q.subjectKind] || ""} `, h("code", {}, q.subjectValue)),
+        h("td", {}, when(q.until)),
+        h("td", {}, q.by, q.note ? h("div", { class: "hint" }, q.note) : null),
+        h("td", {}, h("button", { onclick: () => secAct("DELETE", `/studio/api/security/quiets/${q.id}`) }, "Watch again")))))) : null;
 
   return h("main", { class: "single" },
     sec.incident ? incidentCard(sec.incident) : null,
@@ -1168,6 +1207,7 @@ async function securityView() {
     sourcesCard(d.sources),
     await aiCard(),
     await reviewCard(),
+    quiet,
     rules);
 }
 
@@ -1192,8 +1232,17 @@ function aiNoteBox(i) {
   return h("div", { class: "ai-note" },
     n ? h("div", {},
       h("div", { class: "hint" }, `What the AI thinks · ${n.model} · ${when(n.createdAt)} · an AI can be wrong: the events below are the facts`),
-      h("div", { class: "ai-text" }, n.text)) : null,
+      h("div", { class: "ai-text" }, n.text),
+      aiCheckLine(n.checks)) : null,
     h("div", {}, btn, busy));
+}
+
+function aiCheckLine(c) {
+  if (!c) return null;
+  if (c.ok) return h("div", { class: "hint" }, c.retried
+    ? "Guard checked it against the facts. The first answer said things that were not in them, so the AI was asked again."
+    : "Guard checked it against the facts: every address, account, path and number is in them.");
+  return h("div", { class: "ai-warn" }, `Guard removed ${c.removed} sentence${c.removed === 1 ? "" : "s"} that said things not in the facts: ${c.issues.join("; ")}.`);
 }
 
 async function aiCard() {
@@ -1214,6 +1263,7 @@ async function aiCard() {
   return h("div", { class: "card" },
     h("h2", {}, "The AI helper"),
     h("p", { class: "hint" }, "A model on this computer explains incidents in plain words and writes a short daily digest. It only explains: it cannot block, lift, close or change anything, and the rules decide what is an attack."),
+    h("p", { class: "hint" }, "To keep it honest, the model only gets facts Guard computed, strict rules (no guessing, no inventing, never worse than the rule) and temperature 0. Guard then checks every address, account, path and number it writes against the facts; if something is not there, the AI is asked again, and what is still wrong is removed."),
     h("p", {}, "Explains: ", h("code", {}, d.model || "no model"), " · Reviews code: ", h("code", {}, d.reviewModel || "no model (fixed checks only)")),
     ...d.notes.map((n) => h("div", { class: "notice" }, n)),
     h("label", {}, auto, " Explain high and critical incidents as soon as they open"),
@@ -1222,7 +1272,7 @@ async function aiCard() {
     last ? h("div", {},
       h("h3", { class: "mt" }, `Last digest · ${when(last.createdAt)}`),
       h("div", { class: "ai-text" }, last.text),
-      last.aiText ? h("div", {}, h("div", { class: "hint" }, `In short (${last.model}, an AI can be wrong):`), h("div", { class: "ai-text" }, last.aiText)) : null) : null);
+      last.aiText ? h("div", {}, h("div", { class: "hint" }, `In short (${last.model}, an AI can be wrong):`), h("div", { class: "ai-text" }, last.aiText), aiCheckLine(last.aiChecks)) : null) : null);
 }
 
 async function reviewCard() {
@@ -1244,7 +1294,7 @@ async function reviewCard() {
       ...d.reviews.map((x) => h("tr", {},
         h("td", {}, when(x.createdAt)),
         h("td", {}, h("code", {}, x.root)),
-        h("td", {}, x.status === "running" ? "reading..." : x.status === "failed" ? `failed: ${x.error}` : `${x.high} high, ${x.medium} medium, ${x.low} low · ${x.files} files${x.model ? " · with AI" : ""}`),
+        h("td", {}, x.status === "running" ? "reading..." : x.status === "failed" ? `failed: ${x.error}` : `${x.high} high, ${x.medium} medium, ${x.low} low · ${x.files} files${x.model ? ` · with AI${x.aiDropped ? `, ${x.aiDropped} AI guesses thrown away` : ""}` : ""}`),
         h("td", {}, x.status === "done" ? h("button", { onclick: () => open(x.id) }, "Open") : null)))) : null,
     r && r.status === "done" ? reviewDetails(r) : null);
 }
@@ -1255,12 +1305,13 @@ function reviewDetails(r) {
       h("div", {},
         h("button", { onclick: () => downloadReview(r) }, "Download report (.md)"),
         h("button", { onclick: () => { sec.review = null; render(); } }, "Close"))),
-    h("p", { class: "hint" }, "\"rule\" = a fixed check. \"AI\" = the model's opinion: check it. Nothing was changed in the project."),
+    h("p", { class: "hint" }, "\"rule\" = a fixed check. \"AI\" = the model's opinion: check it. For each AI finding Guard made sure the quoted code is really in the file, and a second, sceptical reading kept only what it found real (\"unsure\" ones are shown as low). Nothing was changed in the project."),
+    r.aiDropped ? h("div", { class: "notice" }, `Guard threw away ${r.aiDropped} other AI suggestion${r.aiDropped === 1 ? "" : "s"}: the quoted code was not in the file, it was not a security problem, or the second reading found it not real.`) : null,
     r.findings.length ? h("table", {},
       h("tr", {}, h("th", {}, "How serious"), h("th", {}, "What"), h("th", {}, "Where"), h("th", {}, "What to do")),
       ...r.findings.map((f) => h("tr", {},
-        h("td", {}, severityBadge(f.severity), " ", h("span", { class: "badge off" }, f.by === "ai" ? "AI" : "rule")),
-        h("td", {}, h("b", {}, f.title), h("div", { class: "hint" }, f.why)),
+        h("td", {}, severityBadge(f.severity), " ", h("span", { class: "badge off" }, f.by === "ai" ? (f.verified === "unsure" ? "AI, unsure" : "AI") : "rule")),
+        h("td", {}, h("b", {}, f.title), h("div", { class: "hint" }, f.why), f.evidence ? h("div", {}, h("code", {}, f.evidence)) : null),
         h("td", {}, h("code", {}, f.line ? `${f.file}:${f.line}` : f.file)),
         h("td", {}, f.fix)))) :
       h("div", { class: "empty" }, "Nothing found. Good, but no tool can prove a project is safe."));

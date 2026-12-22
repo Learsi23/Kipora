@@ -34,6 +34,7 @@
     <None Include="README.md" Pack="true" PackagePath="\" />
     <!-- One widget for every language: the same file the Node package serves. -->
     <EmbeddedResource Include="..\..\..\packages\guard\widget\guard-widget.js" LogicalName="Kipora.Guard.guard-widget.js" Link="guard-widget.js" />
+    <EmbeddedResource Include="..\..\..\packages\guard\widget\guard-sensor.js" LogicalName="Kipora.Guard.guard-sensor.js" Link="guard-sensor.js" />
     <InternalsVisibleTo Include="Kipora.Guard.Tests" />
   </ItemGroup>
 

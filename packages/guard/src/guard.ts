@@ -32,6 +32,38 @@ export const DEFAULT_PERMISSIONS: Permissions = {
   allowlist: ["127.0.0.1", "::1"],
 };
 
+/** The admin's changes to one fixed rule (G4). The rule's logic stays in code; only these numbers change. */
+export interface RuleTuning {
+  /** Off: the rule opens no incidents. Studio shows it clearly; it is in the audit log. */
+  enabled: boolean;
+  /** How many matching events open an incident (for "login worked after failures": how many failures). */
+  count: number;
+  windowMin: number;
+  severity: Severity;
+}
+
+/** "Stay quiet about this": after a false alarm, the same rule on the same address/account/key/system does not alert or block. */
+export interface Quiet {
+  id: string;
+  rule: string;
+  subjectKind: string;
+  subjectValue: string;
+  until: string;
+  by: string;
+  note: string | null;
+  createdAt: string;
+}
+
+/** A suggestion computed from the admin's own false alarms. Guard never applies it by itself. */
+export interface TuningAdvice {
+  rule: string;
+  title: string;
+  incidents: number;
+  falseAlarms: number;
+  text: string;
+  suggest: Partial<RuleTuning>;
+}
+
 export type AlertKind = "opened" | "escalated" | "blocked" | "repeat" | "silence";
 
 export interface Alert {
@@ -92,7 +124,8 @@ export function inAllowlist(ip: string, list: string[]): boolean {
 
 export class Guard {
   readonly store: GuardStore;
-  private readonly rules: Rule[];
+  private readonly baseRules: Rule[];
+  private tunedRules: Rule[] | null = null;
   private readonly now: () => Date;
   private auditQueue: Array<Record<string, unknown>> = [];
   private timer: NodeJS.Timeout | null = null;
@@ -100,7 +133,7 @@ export class Guard {
 
   constructor(private o: GuardOptions) {
     this.store = typeof o.store === "string" ? new GuardStore(o.store) : o.store;
-    this.rules = o.rules ?? DEFAULT_RULES;
+    this.baseRules = o.rules ?? DEFAULT_RULES;
     this.now = o.now ?? (() => new Date());
   }
 
@@ -118,6 +151,19 @@ export class Guard {
     }
     await this.flushAudit();
     return { received: inputs.length, stored: stored.length, incidents: [...touched] };
+  }
+
+  /** The rules with the admin's tuning applied (cached until the tuning changes). */
+  get rules(): Rule[] {
+    if (!this.tunedRules) {
+      const t = this.tuning();
+      this.tunedRules = this.baseRules.flatMap((r) => {
+        const x = t[r.id];
+        if (!x) return [r];
+        return x.enabled ? [{ ...r, count: x.count, windowMin: x.windowMin, severity: x.severity }] : [];
+      });
+    }
+    return this.tunedRules;
   }
 
   /** Runs every rule on one stored event. Returns the incidents it opened or updated. */
@@ -138,7 +184,7 @@ export class Guard {
         kind: subject.kind, value: subject.value, source, at: e.at, count: m.count, seqs: m.seqs, current,
       });
       out.push(id);
-      if (rule.block && rule.block.kind === subject.kind && !current) {
+      if (rule.block && rule.block.kind === subject.kind && !current && !this.quietFor(rule.id, subject.kind, subject.value)) {
         await this.autoBlock(this.store.incident(id)!, rule.block.kind, subject.value, rule.block.minutes, rule.title);
       }
     }
@@ -150,7 +196,9 @@ export class Guard {
   }
 
   private async loginAfterFailures(e: StoredEvent): Promise<string | null> {
-    const r = SPECIAL_RULES.loginAfterFailures;
+    const t = this.tuning()[SPECIAL_RULES.loginAfterFailures.id];
+    if (t && !t.enabled) return null;
+    const r = { ...SPECIAL_RULES.loginAfterFailures, ...(t ? { failures: t.count, windowMin: t.windowMin, severity: t.severity } : {}) };
     const since = new Date(new Date(e.at).getTime() - r.windowMin * 60_000).toISOString();
     const byIp = e.ip ? this.store.matching({ types: ["login.failed"], kind: "ip", value: e.ip, since }) : { count: 0, seqs: [] };
     const byUser = e.user ? this.store.matching({ types: ["login.failed"], kind: "user", value: e.user, source: e.source, since }) : { count: 0, seqs: [] };
@@ -163,7 +211,7 @@ export class Guard {
       rule: r.id, title: r.title, explain: r.explain, severity: r.severity, threshold: 1,
       kind, value, source, at: e.at, count: (current?.count ?? 0) + 1, seqs: [e.seq, ...byIp.seqs, ...byUser.seqs].slice(0, 50), current,
     });
-    if (!current) await this.autoBlock(this.store.incident(id)!, kind, value, r.block.minutes, r.title);
+    if (!current && !this.quietFor(r.id, kind, value)) await this.autoBlock(this.store.incident(id)!, kind, value, r.block.minutes, r.title);
     return id;
   }
 
@@ -194,6 +242,12 @@ export class Guard {
     });
     this.store.linkEvents(inc.id, o.seqs);
     this.audit({ fact: "incident.opened", incident: inc.id, rule: o.rule, severity: o.severity, subjectKind: o.kind, count: o.count, at: now.toISOString() });
+    // The admin said this was a false alarm and asked for quiet: it is still recorded and shown, but no alert and no block.
+    const quiet = this.quietFor(o.rule, o.kind, o.value);
+    if (quiet) {
+      this.store.decideIncident(inc.id, "false-alarm", "guard (quiet list)", `Quiet until ${quiet.until.slice(0, 16).replace("T", " ")} UTC, asked by ${quiet.by}${quiet.note ? `: ${quiet.note}` : ""}`, now);
+      return inc.id;
+    }
     await this.alert("opened", inc, o.explain);
     return inc.id;
   }
@@ -284,6 +338,86 @@ export class Guard {
     return this.permissions();
   }
 
+  // ---------- tuning and false alarms (G4) ----------
+
+  /** The admin's changes to the fixed rules, by rule id. */
+  tuning(): Record<string, RuleTuning> {
+    return this.store.getSetting<Record<string, RuleTuning>>("rules") ?? {};
+  }
+
+  /** Changes one rule's numbers (or turns it off). `null` puts it back as shipped. */
+  tuneRule(ruleId: string, t: RuleTuning | null, by: string): void {
+    const known = this.baseRules.some((r) => r.id === ruleId) || ruleId === SPECIAL_RULES.loginAfterFailures.id;
+    if (!known) throw new Error(`Unknown rule "${ruleId}"`);
+    if (t) {
+      if (!(Number.isInteger(t.count) && t.count >= 1 && t.count <= 10_000)) throw new Error("The number of events must be between 1 and 10000");
+      if (!(Number.isInteger(t.windowMin) && t.windowMin >= 1 && t.windowMin <= 1440)) throw new Error("The time window must be between 1 and 1440 minutes");
+      if (!SEVERITIES.includes(t.severity)) throw new Error("Unknown severity");
+    }
+    const all = { ...this.tuning() };
+    if (t) all[ruleId] = t;
+    else delete all[ruleId];
+    this.store.setSetting("rules", all);
+    this.tunedRules = null;
+    this.audit({ fact: t ? (t.enabled ? "rule.tuned" : "rule.turned-off") : "rule.reset", rule: ruleId, by, ...(t ?? {}) });
+    void this.flushAudit();
+  }
+
+  /** The active quiet list. */
+  quiets(): Quiet[] {
+    const now = this.now().toISOString();
+    return (this.store.getSetting<Quiet[]>("quiets") ?? []).filter((q) => q.until > now);
+  }
+
+  private quietFor(rule: string, kind: string, value: string): Quiet | undefined {
+    return this.quiets().find((q) => q.rule === rule && q.subjectKind === kind && q.subjectValue.toLowerCase() === value.toLowerCase());
+  }
+
+  /** Marks an incident as a false alarm and keeps the same rule quiet about the same subject for `days` (1 to 90). */
+  quiet(incidentId: string, days: number, by: string, note?: string): Quiet {
+    const i = this.store.incident(incidentId);
+    if (!i) throw new Error("No such incident");
+    if (!(Number.isInteger(days) && days >= 1 && days <= 90)) throw new Error("Quiet for 1 to 90 days");
+    const now = this.now();
+    const q: Quiet = {
+      id: `qt_${now.getTime().toString(36)}${Math.random().toString(36).slice(2, 6)}`, rule: i.rule, subjectKind: i.subjectKind, subjectValue: i.subjectValue,
+      until: new Date(now.getTime() + days * 86_400_000).toISOString(), by, note: note?.slice(0, 300) ?? null, createdAt: now.toISOString(),
+    };
+    const rest = this.quiets().filter((x) => !(x.rule === q.rule && x.subjectKind === q.subjectKind && x.subjectValue === q.subjectValue));
+    this.store.setSetting("quiets", [...rest, q]);
+    this.store.decideIncident(incidentId, "false-alarm", by, note?.slice(0, 500) ?? `False alarm; quiet for ${days} days`, now);
+    this.audit({ fact: "quiet.added", quiet: q.id, incident: incidentId, rule: q.rule, days, by });
+    void this.flushAudit();
+    return q;
+  }
+
+  unquiet(id: string, by: string): boolean {
+    const all = this.quiets();
+    if (!all.some((q) => q.id === id)) return false;
+    this.store.setSetting("quiets", all.filter((q) => q.id !== id));
+    this.audit({ fact: "quiet.removed", quiet: id, by });
+    void this.flushAudit();
+    return true;
+  }
+
+  /**
+   * Suggestions from the last 30 days: a rule the admin often called a false alarm should need more events.
+   * Computed by Guard (no AI); only the admin can apply them.
+   */
+  tuningAdvice(): TuningAdvice[] {
+    const stats = this.store.ruleStats(new Date(this.now().getTime() - 30 * 86_400_000).toISOString());
+    return this.rulesInfo().flatMap((r) => {
+      const s = stats[r.id];
+      if (!s || !r.count || s.falseAlarms < 3 || s.falseAlarms / s.incidents < 0.5) return [];
+      const count = Math.min(10_000, r.count * 2);
+      return [{
+        rule: r.id, title: r.title, incidents: s.incidents, falseAlarms: s.falseAlarms,
+        text: `${s.falseAlarms} of ${s.incidents} incidents in 30 days were false alarms. Needing ${count} events instead of ${r.count} would make it quieter; real attacks usually send many more.`,
+        suggest: { count },
+      }];
+    });
+  }
+
   // ---------- sources ----------
 
   /** A source that sends signed events. The secret is shown once. */
@@ -352,15 +486,24 @@ export class Guard {
   explain(ruleId: string): string {
     if (ruleId === SPECIAL_RULES.loginAfterFailures.id) return SPECIAL_RULES.loginAfterFailures.explain;
     if (ruleId === SPECIAL_RULES.silence.id) return SPECIAL_RULES.silence.explain;
-    return this.rules.find((r) => r.id === ruleId)?.explain ?? "";
+    return this.baseRules.find((r) => r.id === ruleId)?.explain ?? "";
   }
 
-  rulesInfo(): Array<{ id: string; title: string; explain: string; severity: Severity; count?: number; windowMin?: number; block?: Rule["block"] }> {
+  rulesInfo(): Array<{ id: string; title: string; explain: string; severity: Severity; count?: number; windowMin?: number; block?: Rule["block"]; enabled: boolean; tuned: boolean; shipped?: { count: number; windowMin: number; severity: Severity } }> {
     const s = SPECIAL_RULES;
+    const t = this.tuning();
+    const laf = t[s.loginAfterFailures.id];
     return [
-      ...this.rules.map((r) => ({ id: r.id, title: r.title, explain: r.explain, severity: r.severity, count: r.count, windowMin: r.windowMin, ...(r.block ? { block: r.block } : {}) })),
-      { id: s.loginAfterFailures.id, title: s.loginAfterFailures.title, explain: s.loginAfterFailures.explain, severity: s.loginAfterFailures.severity, count: s.loginAfterFailures.failures, windowMin: s.loginAfterFailures.windowMin, block: s.loginAfterFailures.block },
-      { id: s.silence.id, title: s.silence.title, explain: s.silence.explain, severity: s.silence.severity },
+      ...this.baseRules.map((base) => {
+        const x = t[base.id];
+        const r = x ? { ...base, count: x.count, windowMin: x.windowMin, severity: x.severity } : base;
+        return { id: r.id, title: r.title, explain: r.explain, severity: r.severity, count: r.count, windowMin: r.windowMin, ...(r.block ? { block: r.block } : {}),
+          enabled: x?.enabled ?? true, tuned: !!x, shipped: { count: base.count, windowMin: base.windowMin, severity: base.severity } };
+      }),
+      { id: s.loginAfterFailures.id, title: s.loginAfterFailures.title, explain: s.loginAfterFailures.explain, severity: laf?.severity ?? s.loginAfterFailures.severity,
+        count: laf?.count ?? s.loginAfterFailures.failures, windowMin: laf?.windowMin ?? s.loginAfterFailures.windowMin, block: s.loginAfterFailures.block,
+        enabled: laf?.enabled ?? true, tuned: !!laf, shipped: { count: s.loginAfterFailures.failures, windowMin: s.loginAfterFailures.windowMin, severity: s.loginAfterFailures.severity } },
+      { id: s.silence.id, title: s.silence.title, explain: s.silence.explain, severity: s.silence.severity, enabled: true, tuned: false },
     ];
   }
 

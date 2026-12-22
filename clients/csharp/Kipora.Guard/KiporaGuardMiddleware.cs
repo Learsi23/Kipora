@@ -1,14 +1,16 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
 
 namespace Kipora.Guard;
 
 /// <summary>
-/// Refuses blocked addresses (403) and tells Guard about the requests that matter: errors (4xx/5xx) and
-/// attack-looking addresses. It never reads request bodies. Kipora runs its own detectors on what it gets.
+/// Refuses blocked addresses (403) and tells Guard about the requests that matter: errors (4xx/5xx),
+/// attack-looking addresses, and form or JSON fields that look like an attack (never password-like fields).
+/// Kipora runs its own detectors on what it gets. It never changes a request.
 /// </summary>
-public sealed partial class KiporaGuardMiddleware(RequestDelegate next, IKiporaGuard guard)
+public sealed partial class KiporaGuardMiddleware(RequestDelegate next, IKiporaGuard guard, IOptions<KiporaGuardOptions> options)
 {
     internal const string UserItem = "Kipora.Guard.User";
 
@@ -33,9 +35,37 @@ public sealed partial class KiporaGuardMiddleware(RequestDelegate next, IKiporaG
             return;
         }
 
+        // Read small form and JSON bodies once, then give them back to the app untouched.
+        string? body = null;
+        var o = options.Value;
+        var req = context.Request;
+        if (o.InspectBodies && (HttpMethods.IsPost(req.Method) || HttpMethods.IsPut(req.Method) || HttpMethods.IsPatch(req.Method))
+            && req.ContentLength is > 0 && req.ContentLength <= o.MaxBodyBytes
+            && req.ContentType is { } ct && (ct.Contains("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase) || ct.Contains("json", StringComparison.OrdinalIgnoreCase)))
+        {
+            req.EnableBuffering();
+            using (var reader = new StreamReader(req.Body, leaveOpen: true)) body = await reader.ReadToEndAsync(context.RequestAborted);
+            req.Body.Position = 0;
+        }
+
         await next(context);
 
         var status = context.Response.StatusCode;
+        if (body is not null)
+        {
+            var found = FormInspector.Inspect(body, req.ContentType);
+            foreach (var (field, sample) in found.Suspicious)
+            {
+                guard.Report(new GuardEvent("input.suspicious")
+                {
+                    Ip = ip, User = context.Items[UserItem] as string, Method = req.Method, Path = req.Path.Value, Status = status, Field = field, Sample = sample, FromRequest = true,
+                });
+            }
+            if (found.Honeypot)
+            {
+                guard.Report(new GuardEvent("form.bot") { Ip = ip, Method = req.Method, Path = req.Path.Value, Status = status, Detail = "the hidden field people never see was filled in", FromRequest = true });
+            }
+        }
         var path = context.Request.Path.Value + context.Request.QueryString.Value;
         var attack = Suspicious().IsMatch(Uri.UnescapeDataString(path));
         if (!attack && status < 400) return;
