@@ -133,6 +133,10 @@ app role + migration, typecheck, build and tests (`KIPORA_REQUIRE_PG=1`, so Post
 Everything in this repository is in **English**: code, comments, examples, tests, commits and branch names.
 The only Spanish words are language-support data (for example the guard rules and the creator also understand Spanish-speaking business owners).
 
+## Contributing
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go privately through [SECURITY.md](SECURITY.md).
+
 ## License
 
 [MIT](LICENSE)

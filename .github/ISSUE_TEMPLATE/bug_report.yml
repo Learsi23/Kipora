@@ -1,0 +1,40 @@
+name: Bug report
+description: Something does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Security problems go to SECURITY.md, not here.**
+        Never paste API keys, admin keys or real personal data.
+  - type: input
+    id: package
+    attributes:
+      label: Package and version
+      placeholder: "kipora 0.2.0, @kipora/core 0.1.0, Kipora.Client 0.1.0..."
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      description: The smallest code or the steps that show the problem.
+      render: ts
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model, if it matters
+      placeholder: "ollama/qwen2.5:14b, gemini/gemini-3.5-flash..."
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "Node 24, Windows 11 / .NET 10, Linux..."
