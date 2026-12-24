@@ -36,7 +36,9 @@
     "dist",
     "examples",
     "templates",
-    "!dist/.tsbuildinfo"
+    "!dist/.tsbuildinfo",
+    "!templates/**/obj",
+    "!templates/**/bin"
   ],
   "dependencies": {
     "@kipora/core": "workspace:*",
