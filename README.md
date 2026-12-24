@@ -1,5 +1,8 @@
 # Kipora
 
+[![npm downloads](https://img.shields.io/npm/dw/kipora?label=npm%20downloads)](https://www.npmjs.com/package/kipora)
+[![NuGet downloads](https://img.shields.io/nuget/dt/Kipora.Client?label=NuGet%20downloads)](https://www.nuget.org/packages/Kipora.Client)
+
 AI agent framework with a **durable, auditable ledger**.
 
 - **Ledger**: every step of every run is recorded in order, hash-chained and append-only.
