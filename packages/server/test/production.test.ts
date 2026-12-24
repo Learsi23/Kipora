@@ -36,6 +36,22 @@ describe("production: readiness, metrics, rate limits", () => {
     expect((await down.request("/health")).status).toBe(200); // the process itself is alive
   });
 
+  it("behind proxies, takes the visitor's address the proxy added, not the one the visitor wrote", async () => {
+    const seen: string[] = [];
+    const ask = async (trustProxy: boolean | number, forwarded: string) => {
+      const app = createApi({
+        kipora: setup(), keys: [admin.entry], trustProxy,
+        guard: { blocked: ({ ip }) => { seen.push(ip); return ip === "203.0.113.66" ? { reason: "x", until: null } : undefined; } },
+      });
+      return (await app.request("/ready", { headers: { "x-forwarded-for": forwarded } })).status;
+    };
+    expect(await ask(true, "198.51.100.9, 203.0.113.66")).toBe(403);
+    expect(await ask(2, "198.51.100.9, 203.0.113.66, 10.0.0.2")).toBe(403);
+    expect(await ask(false, "203.0.113.66")).toBe(200);
+    expect(await ask(2, "203.0.113.66")).toBe(200); // fewer entries than proxies: it did not come through them
+    expect(seen).toEqual(["203.0.113.66", "203.0.113.66", "unknown", "unknown"]);
+  });
+
   it("/metrics: runs, model calls, tokens, cost, tools and HTTP routes, only for metrics:read", async () => {
     const metrics = new MetricsCollector();
     const kipora = setup([metrics.observe]);

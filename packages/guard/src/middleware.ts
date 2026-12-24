@@ -38,8 +38,11 @@ export interface KiporaGuardOptions {
   alertLink?: string;
   /** Where the widget and its data are served. Default "/kipora-guard". */
   mountPath?: string;
-  /** Take the visitor's address from X-Forwarded-For (only behind your own proxy). Default false. */
-  trustProxy?: boolean;
+  /**
+   * How many proxies of yours stand in front of this app (true = 1). The visitor's address is then taken from
+   * X-Forwarded-For, counted from the right: what is further to the left was written by the visitor and can be a lie.
+   */
+  trustProxy?: boolean | number;
   /** How often the block list is refreshed. Default 30 seconds. */
   blockRefreshSec?: number;
   /** Look at the fields of parsed request bodies (req.body). Default true. */
@@ -141,7 +144,9 @@ export function kiporaGuard(o: KiporaGuardOptions): KiporaGuard {
   };
 
   const ipOf = (req: Req): string | null => {
-    let ip = o.trustProxy ? String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim() : "";
+    const hops = o.trustProxy === true ? 1 : Number(o.trustProxy || 0);
+    const chain = hops ? String(req.headers["x-forwarded-for"] ?? "").split(",").map((x) => x.trim()).filter(Boolean) : [];
+    let ip = chain[chain.length - hops] ?? "";
     if (!ip) ip = req.socket?.remoteAddress ?? req.ip ?? "";
     ip = ip.replace(/^::ffff:/, "");
     return isIP(ip) ? ip : null;

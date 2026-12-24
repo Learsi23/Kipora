@@ -184,7 +184,7 @@ export class Guard {
         kind: subject.kind, value: subject.value, source, at: e.at, count: m.count, seqs: m.seqs, current,
       });
       out.push(id);
-      if (rule.block && rule.block.kind === subject.kind && !current && !this.quietFor(rule.id, subject.kind, subject.value)) {
+      if (rule.block && rule.block.kind === subject.kind && m.count >= rule.count && this.mayBlock(this.store.incident(id)!)) {
         await this.autoBlock(this.store.incident(id)!, rule.block.kind, subject.value, rule.block.minutes, rule.title);
       }
     }
@@ -253,6 +253,15 @@ export class Guard {
   }
 
   // ---------- blocks ----------
+
+  /**
+   * An attack that comes back after its block ended is blocked again. But a person's answer wins: not after a
+   * false alarm, not on the quiet list, and not when someone lifted a block of this same incident.
+   */
+  private mayBlock(i: Incident): boolean {
+    if (i.status === "false-alarm" || this.quietFor(i.rule, i.subjectKind, i.subjectValue)) return false;
+    return !this.store.blocksOf(i.id).some((b) => b.liftedAt);
+  }
 
   private async autoBlock(incident: Incident, kind: BlockKind, value: string, minutes: number, reason: string): Promise<void> {
     const perm = this.permissions().block[kind];

@@ -16,13 +16,13 @@ const guard = kiporaGuard({
   source: process.env.KIPORA_GUARD_SOURCE,  // src_...
   secret: process.env.KIPORA_GUARD_SECRET,  // kgs_... (server only, never in the browser)
   isAdmin: (req) => req.user?.role === "admin", // who gets the alert pop-up
-  trustProxy: false,                         // true only behind your own proxy
+  trustProxy: false,                         // behind your own proxies: how many there are (true = 1)
 });
 
 app.use(guard.middleware);
 ```
 
-It refuses blocked addresses (403), reports errors, 401/403/404/429 and attack-looking addresses in batches, and serves `/kipora-guard/widget.js` and `/kipora-guard/alerts` (admins only). Requests are never read, and if Kipora is down your app keeps working.
+It refuses blocked addresses (403), reports errors, 401/403/404/429 and attack-looking addresses in batches, and serves `/kipora-guard/widget.js` and `/kipora-guard/alerts` (admins only). It looks at the form and JSON fields your body parser already read, and sends Guard only the ones that look like an attack; password-like fields are never looked at, and `inspectBodies: false` turns it off. If Kipora is down your app keeps working.
 
 Tell Guard what only your app knows:
 

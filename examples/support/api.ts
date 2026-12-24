@@ -23,7 +23,7 @@
  *   pnpm api:key dpo subjects:erase          (the data protection officer's key)
  *
  * Real time and production:
- * KIPORA_API_HOST (0.0.0.0 inside a container; default 127.0.0.1), KIPORA_TRUST_PROXY=1 (behind Caddy/nginx:
+ * KIPORA_API_HOST (0.0.0.0 inside a container; default 127.0.0.1), KIPORA_TRUST_PROXY=1 (how many proxies, Caddy/nginx:
  * the visitor's IP comes in X-Forwarded-For), KIPORA_OLLAMA_URL, KIPORA_RATE_LIMIT (per key, "600/minute"),
  * KIPORA_OTEL_ENDPOINT and KIPORA_OTEL_HEADERS (OpenTelemetry traces: "authorization=Bearer xxx,other=value").
  * Channels (answered by the "public_support" agent: the same one, but it treats what people write as untrusted):
@@ -122,7 +122,7 @@ const port = Number(process.env.KIPORA_API_PORT ?? 4320);
 const hostname = process.env.KIPORA_API_HOST ?? "127.0.0.1";
 await startServer({
   kipora, keys, port, hostname, metrics, channels,
-  trustProxy: process.env.KIPORA_TRUST_PROXY === "1",
+  trustProxy: Number(process.env.KIPORA_TRUST_PROXY) || 0,
   rateLimit: process.env.KIPORA_RATE_LIMIT?.split(",").map((l) => l.trim()),
   // docker stop / Ctrl+C: finishes what is running, flushes the traces and closes the database.
   shutdown: {

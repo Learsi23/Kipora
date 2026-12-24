@@ -19,10 +19,10 @@ export interface ApiOptions {
   /** Where unexpected errors are reported. Default: console.error. */
   onError?: (err: unknown) => void;
   /**
-   * Behind a reverse proxy (Caddy, nginx): take the visitor's IP from X-Forwarded-For. Only turn it on if the proxy
-   * sets that header itself; otherwise anyone can fake it. Default false.
+   * Behind reverse proxies (Caddy, nginx): how many of yours there are (true = 1). The visitor's IP is the
+   * X-Forwarded-For entry the outermost one added. Turn it on only if they set that header. Default false.
    */
-  trustProxy?: boolean;
+  trustProxy?: boolean | number;
   /** Public chat widget: messages allowed per visitor (IP) and widget key. Default ["10/minute", "200/day"]. */
   widgetLimits?: string[];
   /** Requests allowed per API key (a key's own rateLimit wins). Default ["600/minute"]. false: no limit. */
@@ -451,7 +451,6 @@ export function createApi(opts: ApiOptions): Hono<Env> {
   return app;
 }
 
-/** Visitor IP: the socket's, or the first X-Forwarded-For entry behind a trusted proxy. */
 const CHANNEL_THREAD = "channel:";
 const b64 = (s: string) => Buffer.from(s).toString("base64url");
 
@@ -554,9 +553,15 @@ function mountChannels(app: Hono<Env>, opts: ApiOptions): void {
   app.post("/channels/:id", handle);
 }
 
-function clientIp(c: Context<Env>, trustProxy?: boolean): string {
-  if (trustProxy) {
-    const fwd = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+/**
+ * Visitor IP: the socket's, or behind trusted proxies the X-Forwarded-For entry the outermost of them added. It is
+ * counted from the right (true = 1 proxy): what is further to the left was written by the visitor and can be a lie.
+ */
+function clientIp(c: Context<Env>, trustProxy?: boolean | number): string {
+  const hops = trustProxy === true ? 1 : Number(trustProxy || 0);
+  if (hops > 0) {
+    const chain = (c.req.header("x-forwarded-for") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+    const fwd = chain[chain.length - hops];
     if (fwd) return fwd;
   }
   return c.env?.incoming?.socket?.remoteAddress ?? "unknown";

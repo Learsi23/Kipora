@@ -6,7 +6,9 @@ Kipora Guard for ASP.NET Core (.NET 8 or later). [Kipora Guard](https://github.c
 - it tells Guard about failed logins, rejected tokens, forbidden attempts, scans and attack-looking addresses, in batches;
 - it shows Guard's alert pop-up in **your admin panel**, only to admins.
 
-It never reads request bodies and never changes your app or your data. If Kipora cannot be reached, your app keeps working.
+It looks at small form and JSON bodies and sends Guard **only the fields that look like an attack**; password-like fields are never looked at. Turn it off with `KiporaGuard:InspectBodies=false`.
+
+It never changes a request, your app or your data. If Kipora cannot be reached, your app keeps working.
 
 ## Set up
 

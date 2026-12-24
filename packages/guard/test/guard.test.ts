@@ -118,6 +118,23 @@ describe("rules, incidents and blocks", () => {
     expect(() => guard.block({ kind: "ip", value: "nope", minutes: 5, reason: "x", by: "admin" })).toThrow(/not an IP/);
   });
 
+  it("block an attack again when it comes back after the block ended, unless a person lifted it", async () => {
+    const t0 = Date.now();
+    let now = new Date(t0);
+    const { guard, src } = setup({ now: () => now });
+    guard.setPermissions({ ...guard.permissions(), block: { ...guard.permissions().block, ip: { enabled: true, maxMinutes: 1 } } }, "admin");
+    await guard.ingest(src.id, fails(20));
+    expect(guard.isBlocked({ ip: "203.0.113.7" })).toBeDefined();
+    now = new Date(t0 + 90_000);
+    expect(guard.isBlocked({ ip: "203.0.113.7" })).toBeUndefined();
+    await guard.ingest(src.id, fails(1));
+    const again = guard.isBlocked({ ip: "203.0.113.7" });
+    expect(again).toBeDefined();
+    guard.lift(again!.id, "admin");
+    await guard.ingest(src.id, fails(5));
+    expect(guard.isBlocked({ ip: "203.0.113.7" })).toBeUndefined();
+  });
+
   it("raise a CRITICAL alert when a login works right after many failures, and repeat it until seen", async () => {
     let now = new Date("2026-12-22T10:00:00Z");
     const { guard, alerts, src } = setup({ now: () => now });
@@ -371,6 +388,9 @@ describe("Node middleware (kiporaGuard)", () => {
       const b2 = `http://127.0.0.1:${(s2.address() as AddressInfo).port}`;
       expect((await fetch(`${b2}/`, { headers: { "x-forwarded-for": "203.0.113.66" } })).status).toBe(403);
       expect((await fetch(`${b2}/`, { headers: { "x-forwarded-for": "203.0.113.67" } })).status).toBe(200);
+      // The visitor can write the left part: it neither hides a blocked address nor gets somebody else blocked.
+      expect((await fetch(`${b2}/`, { headers: { "x-forwarded-for": "198.51.100.9, 203.0.113.66" } })).status).toBe(403);
+      expect((await fetch(`${b2}/`, { headers: { "x-forwarded-for": "203.0.113.66, 203.0.113.67" } })).status).toBe(200);
     } finally {
       s2.close();
       await behind.close();
